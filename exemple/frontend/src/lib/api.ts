@@ -53,6 +53,9 @@ const DROIT = "kora:droit-necessaire";
  */
 export const DROITS_CHANGES = "kora:droits-changes";
 
+/** Le genre d'erreur par lequel l'API dit que l'élément a changé depuis qu'il a été lu. */
+export const MODIFIE = "kora:modifie-entre-temps";
+
 /** Le genre d'erreur par lequel l'API dit que la base est arrêtée, et la personne connectée. */
 export const SECOURS = "kora:secours";
 /**

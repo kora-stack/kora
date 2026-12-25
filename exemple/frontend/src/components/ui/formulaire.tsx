@@ -125,10 +125,12 @@ export function Formulaire({
 /**
  * Trouve ce que le dernier envoi reproche à un champ.
  *
+ * Pour un champ que {@link Champ} ne sait pas faire. À appeler sous `Formulaire`.
+ *
  * @param nom - Nom du champ.
  * @returns L'erreur, ou `undefined` s'il convient.
  */
-function useRefus(nom: string) {
+export function useRefus(nom: string) {
   // L'API nomme un champ par sa place : « body.mot_de_passe ».
   return useContext(Refus)?.probleme?.erreurs?.find(({ champ }) => champ.split(".").at(-1) === nom);
 }

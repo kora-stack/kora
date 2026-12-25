@@ -147,6 +147,26 @@ class ProblemeError(HTTPException):
         self.erreurs = erreurs
 
 
+MODIFIE = "kora:modifie-entre-temps"
+"""Genre du refus d'une modification faite sur une version dépassée."""
+
+
+class ModifieEntreTempsError(ProblemeError):
+    """L'élément a changé depuis que la personne l'a lu : réponse 409.
+
+    La page montre alors ce qui diffère, au lieu d'effacer le travail d'un autre.
+    """
+
+    def __init__(self) -> None:
+        """Prépare le refus."""
+        super().__init__(
+            409,
+            "Quelqu'un a modifié cet élément entre-temps. Fermez cette fenêtre, puis "
+            "regardez-le avant de recommencer.",
+            genre=MODIFIE,
+        )
+
+
 def installer(api: FastAPI, reglages: Reglages) -> None:
     """Donne à toutes les erreurs d'une application la même forme.
 

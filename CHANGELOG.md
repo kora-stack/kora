@@ -8,9 +8,10 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- `kora update` remplace `kora` par sa dernière version, après accord. `--voir` dit s'il y a du nouveau, `--retour` remet la version d'avant.
 - `kora-wrapper sauvegarde faire` copie la base, le secret et la configuration dans un fichier chiffré, relu avant d'être gardé.
 - `kora-wrapper sauvegarde cle` montre la clé de ces sauvegardes, à garder hors du serveur.
-- `kora-wrapper sauvegarde restaurer` remet une sauvegarde en service, sur le même serveur ou sur un neuf, et garde l'ancienne base. `sauvegarde annuler` y revient, `sauvegarde oublier` l'efface, `sauvegarde lister` montre les fichiers. Essayé sous Linux, pas encore sous Windows.
+- `kora-wrapper sauvegarde restaurer` remet une sauvegarde en service, sur le même serveur ou sur un neuf, et garde l'ancienne base. `sauvegarde annuler` y revient, `sauvegarde oublier` l'efface, `sauvegarde lister` montre les fichiers.
 - Une saisie inachevée revient après une session terminée, une fenêtre de saisie fermée par erreur ou une page rechargée, tant que l'onglet reste ouvert.
 - Deux personnes qui modifient la même fiche voient la différence, champ par champ, et choisissent.
 - Un envoi répété, par un double clic ou une connexion coupée, ne crée plus de doublon.

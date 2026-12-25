@@ -9,6 +9,9 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ### Ajouté
 
 - `kora update` remplace `kora` par sa dernière version, après accord. `--voir` dit s'il y a du nouveau, `--retour` remet la version d'avant.
+- Chaque nuit à 2 heures, le serveur sauvegarde l'application seul, sous Linux et Windows. Restent celles de 7 jours, 4 semaines et 12 mois ; une ancienne n'est effacée qu'après une nouvelle réussie.
+- `kora-wrapper sauvegarde journal` montre une ligne par sauvegarde, réussie ou non.
+- `kora-wrapper sauvegarde second-dossier` choisit un NAS ou un autre disque, où chaque sauvegarde est aussi copiée.
 - `kora-wrapper sauvegarde faire` copie la base, le secret et la configuration dans un fichier chiffré, relu avant d'être gardé.
 - `kora-wrapper sauvegarde cle` montre la clé de ces sauvegardes, à garder hors du serveur.
 - `kora-wrapper sauvegarde restaurer` remet une sauvegarde en service, sur le même serveur ou sur un neuf, et garde l'ancienne base. `sauvegarde annuler` y revient, `sauvegarde oublier` l'efface, `sauvegarde lister` montre les fichiers.

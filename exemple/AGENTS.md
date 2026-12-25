@@ -61,6 +61,7 @@ Le projet contient une application de départ : `backend/` (API FastAPI), `front
 - Une clé étrangère entre deux tables métier contient `tenant_id`.
 - Le modèle hérite de `DuClient` et de `Modele` (`backend/app/base/modeles.py`). Ne remplis ni `tenant_id` ni `id`.
 - Une route reçoit sa session par `SessionDuClient` (`backend/app/base/client.py`), hors requête par `base.session(client)`. N'ouvre jamais une autre connexion. La session est validée toute seule à la fin de la route.
+- Une requête a 30 secondes, et 10 secondes pour attendre une ligne que quelqu'un d'autre change. Au-delà, PostgreSQL l'arrête et l'API répond 503 avec une phrase claire. Cherche d'abord un index ou une requête plus courte. Un vrai long rapport demande plus de temps pour lui seul : `await session.execute(sa.text("set local statement_timeout = '5min'"))`. N'appelle pas un service extérieur au milieu d'un travail de base : il garderait sa connexion.
 - Une base absente donne une réponse 503 : n'attrape pas `BaseIndisponibleError` dans une route.
 - Une migration déjà livrée ne se modifie plus : la suivante la corrige.
 - `backend/app/projet.py` dit où se lit le client d'une demande.

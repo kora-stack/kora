@@ -28,13 +28,16 @@ from fastapi.responses import Response
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.base.connexion import ATTENTE, BaseIndisponibleError
+from app.base.connexion import ATTENTE, BaseIndisponibleError, TravailArreteError
 from app.contrats.commun import ErreurDeChamp, Probleme
 from app.diagnostic import Endroit, expliquer
 from app.reglages import RACINE, Reglages
 from app.saisie import SaisieRefuseeError
 
 journal = logging.getLogger("app")
+
+REQUETE_MONTREE = 500
+"""Longueur, en caractères, de ce que le journal garde d'une requête arrêtée."""
 
 # Nom court de chaque erreur, en français. Un code absent garde son nom anglais.
 TITRES = {
@@ -183,6 +186,7 @@ def installer(api: FastAPI, reglages: Reglages) -> None:
     api.add_exception_handler(RequestValidationError, _donnee_refusee)
     api.add_exception_handler(SaisieRefuseeError, _saisie_refusee)
     api.add_exception_handler(BaseIndisponibleError, _base_indisponible)
+    api.add_exception_handler(TravailArreteError, _travail_arrete)
     # Un middleware plutôt qu'un gestionnaire : Starlette relance toujours
     # l'erreur après un gestionnaire général, et le serveur en écrirait la
     # trace une seconde fois.
@@ -292,6 +296,45 @@ async def _base_indisponible(_: Request, __: Exception) -> Response:
             detail="Les données sont indisponibles pour l'instant. Réessayez dans un moment.",
         ),
         {"retry-after": str(int(ATTENTE))},
+    )
+
+
+async def _travail_arrete(requete: Request, erreur: Exception) -> Response:
+    """Répond quand PostgreSQL a arrêté un travail trop long, et l'écrit au journal.
+
+    Args:
+        requete: La demande reçue, pour la nommer dans le journal.
+        erreur: L'arrêt, toujours une TravailArreteError.
+
+    Returns:
+        Une réponse 503 : la même demande peut réussir plus tard.
+    """
+    assert isinstance(erreur, TravailArreteError)  # noqa: S101
+    cause = (
+        "elle attendait ce que quelqu'un d'autre changeait"
+        if erreur.occupe
+        else "elle durait trop longtemps"
+    )
+    journal.warning(
+        "✗ Requête arrêtée par PostgreSQL sur %s : %s\n  %s",
+        nommer(requete.scope),
+        cause,
+        erreur.requete[:REQUETE_MONTREE],
+    )
+    return repondre(
+        Probleme(
+            type="about:blank",
+            title=_titre(503),
+            status=503,
+            detail=(
+                "Quelqu'un d'autre est en train de changer la même chose. Rien n'a été "
+                "enregistré : réessayez dans un instant."
+                if erreur.occupe
+                else "Cette demande prend trop de temps : elle a été arrêtée, et rien n'a été "
+                "enregistré. Demandez-en moins à la fois, ou réessayez plus tard."
+            ),
+        ),
+        {"retry-after": str(ATTENTE)},
     )
 
 

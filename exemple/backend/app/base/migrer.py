@@ -149,18 +149,21 @@ async def descendre(moteur: AsyncEngine, cible: str) -> None:
         await connexion.run_sync(lambda c: command.downgrade(_reglages(c), cible))
 
 
-async def connecter(adresse: str, delai: int) -> DBAPIConnection:
+async def connecter(adresse: str, delai: int, **reglages: str) -> DBAPIConnection:
     """Ouvre une connexion ; SQLAlchemy l'appelle quand il lui en faut une.
 
     Args:
         adresse: Adresse PostgreSQL. Elle va telle quelle à asyncpg, qui comprend
             les mêmes réglages que les autres outils, comme sslmode.
         delai: Secondes laissées à PostgreSQL pour répondre.
+        **reglages: Réglages de PostgreSQL pour cette connexion, comme « statement_timeout ».
 
     Returns:
         La connexion. Asyncpg ne publie pas ses types : c'est ici qu'on les donne.
     """
-    ouverte = await asyncpg.connect(adresse, timeout=delai)  # pyright: ignore
+    ouverte = await asyncpg.connect(  # pyright: ignore
+        adresse, timeout=delai, server_settings=reglages
+    )
     return cast("DBAPIConnection", ouverte)
 
 

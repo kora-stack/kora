@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from decimal import Decimal
+from typing import cast
 from unittest.mock import AsyncMock
 from uuid import UUID
 
@@ -16,8 +17,14 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 
 from app.base import connexion, migrer
 from app.base.client import ClientCourant, SessionDuClient
-from app.base.connexion import Base, BaseIndisponibleError, OuvrirSession
+from app.base.connexion import (
+    Base,
+    BaseIndisponibleError,
+    OuvrirSession,
+    TravailArreteError,
+)
 from app.base.isolation import IsolationIncompleteError
+from app.comptes.acces import publique
 from app.principal import creer_api
 from app.reglages import Reglages
 from tests.donnees import (
@@ -27,6 +34,7 @@ from tests.donnees import (
     Relais,
     creer_client,
     creer_factures,
+    en_transaction,
     executer,
     mettre_a_jour,
     ouverte,
@@ -231,10 +239,9 @@ async def test_une_contrainte_refusee_remonte_telle_quelle(factures: Adresses) -
     ("ordres", "valeurs"),
     [
         (["select cast(:n as integer)"], {"n": "douze"}),
-        (["set local statement_timeout = 20", "select pg_sleep(5)"], {}),
         (["select 1 / 0"], {}),
     ],
-    ids=["mauvais type", "requete trop longue", "calcul impossible"],
+    ids=["mauvais type", "calcul impossible"],
 )
 async def test_une_requete_refusee_ne_ferme_pas_la_base(
     base_a_jour: Adresses, ordres: list[str], valeurs: dict[str, str]
@@ -244,6 +251,120 @@ async def test_une_requete_refusee_ne_ferme_pas_la_base(
         with pytest.raises(DBAPIError):
             await executer_chez(base, client, *ordres, valeurs=valeurs)
         assert base.prete
+
+
+@pytest.mark.anyio
+async def test_une_requete_trop_longue_est_arretee(
+    base_a_jour: Adresses, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(connexion, "DUREE", 1)
+    async with ouverte(base_a_jour.application) as base:
+        client = await client_par_defaut(base)
+        with pytest.raises(TravailArreteError) as arret:
+            await executer_chez(
+                base,
+                client,
+                "select pg_sleep(cast(cast(:n as text) as float))",
+                valeurs={"n": "20"},
+            )
+        assert not arret.value.occupe
+        # Le journal en garde la requête, jamais les valeurs.
+        assert "pg_sleep" in arret.value.requete
+        assert "20" not in arret.value.requete
+        assert base.prete
+        # Un long rapport demande plus, pour lui seul.
+        await executer_chez(
+            base, client, "set local statement_timeout = '5s'", "select pg_sleep(1.2)"
+        )
+        with pytest.raises(TravailArreteError):
+            await executer_chez(base, client, "select pg_sleep(20)")
+
+
+@pytest.mark.anyio
+async def test_on_n_attend_pas_sans_fin_un_element_tenu_par_un_autre(
+    factures: Adresses, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(connexion, "ATTENTE_ELEMENT", 1)
+    acme = creer_client(factures, "acme")
+    changer = "update factures_de_test set montant = montant + 1"
+    async with ouverte(factures.application) as base:
+        await facturer(base, acme, "1")
+        async with base.session(acme) as session:
+            await session.execute(sa.text(changer))
+            with pytest.raises(TravailArreteError) as arret:
+                await executer_chez(base, acme, changer)
+        assert arret.value.occupe
+        assert base.prete
+        await executer_chez(base, acme, changer)
+        async with base.session(acme) as session:
+            assert await session.scalar(sa.select(Facture.montant)) == Decimal(3)
+
+
+def test_les_migrations_n_ont_pas_de_duree_maximale(base_a_jour: Adresses) -> None:
+    def durees(liee: sa.Connection) -> list[str]:
+        """Lit les deux durées du compte propriétaire.
+
+        Args:
+            liee: Sa connexion.
+
+        Returns:
+            Les durées ; « 0 » veut dire « sans limite ».
+        """
+        return [
+            liee.execute(sa.text(f"show {nom}")).scalar_one()
+            for nom in ("statement_timeout", "lock_timeout")
+        ]
+
+    assert en_transaction(base_a_jour, durees) == ["0", "0"]
+
+
+@pytest.mark.parametrize(
+    ("tenue", "phrase"),
+    [
+        (False, "Cette demande prend trop de temps"),
+        (True, "Quelqu'un d'autre est en train de changer la même chose"),
+    ],
+)
+def test_l_api_dit_pourquoi_un_travail_est_arrete(
+    factures: Adresses,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    tenue: bool,
+    phrase: str,
+) -> None:
+    monkeypatch.setattr(connexion, "DUREE", 2)
+    monkeypatch.setattr(connexion, "ATTENTE_ELEMENT", 1)
+    api = socle(
+        Reglages(
+            hote="127.0.0.1", port=1, secret=SECRET, base=factures.application, resolution="aucune"
+        )
+    )
+    changer = sa.text("update factures_de_test set montant = 2")
+
+    @api.get("/essai", dependencies=[publique()])
+    async def essayer(session: SessionDuClient, client: ClientCourant) -> None:  # pyright: ignore[reportUnusedFunction]
+        """Fait une requête trop longue, ou attend une facture tenue par un autre travail.
+
+        Args:
+            session: Session de la base.
+            client: Client de la demande.
+        """
+        if not tenue:
+            await session.execute(sa.text("select pg_sleep(20)"))
+            return
+        base = cast("Base", api.state.base)
+        session.add(Facture(numero="1", montant=Decimal(1)))
+        await session.commit()
+        async with base.session(client) as autre:
+            await autre.execute(changer)
+            await session.execute(changer)
+
+    with TestClient(api) as visite:
+        reponse = visite.get("/essai")
+        assert reponse.status_code == 503, reponse.text
+        assert reponse.json()["detail"].startswith(phrase)
+        assert visite.get("/api/etat").json()["base"] == "prete"
+    assert "Requête arrêtée par PostgreSQL sur GET /essai" in caplog.text
 
 
 @pytest.mark.anyio

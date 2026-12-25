@@ -31,6 +31,14 @@ ATTENTE = 5
 """Secondes laissées à PostgreSQL pour accepter une connexion, et entre deux
 essais quand il ne répond pas."""
 
+DUREE = 30
+"""Secondes laissées à une requête. Une plus longue est arrêtée : une quinzaine d'entre
+elles suffirait à prendre toutes les connexions, et plus personne ne travaillerait."""
+
+ATTENTE_ELEMENT = 10
+"""Secondes d'attente d'une ligne ou d'une table que quelqu'un d'autre est en train de
+changer."""
+
 
 type OuvrirSession = Callable[[UUID], AbstractAsyncContextManager[AsyncSession]]
 """Ouvre une session chez un client, comme « Base.session »."""
@@ -41,6 +49,29 @@ class BaseIndisponibleError(Exception):
 
     L'API répond alors 503. La raison est dans le journal, pas dans la réponse.
     """
+
+
+class TravailArreteError(Exception):
+    """PostgreSQL a arrêté un travail trop long. La base, elle, va bien.
+
+    L'API répond alors 503, et rien n'est enregistré.
+
+    Attributes:
+        occupe: Vrai s'il attendait ce que quelqu'un d'autre était en train de changer ;
+            faux si la requête elle-même durait trop.
+        requete: La requête arrêtée, sans ses valeurs. Pour le journal.
+    """
+
+    def __init__(self, requete: str, *, occupe: bool) -> None:
+        """Décrit l'arrêt.
+
+        Args:
+            requete: La requête arrêtée, sans ses valeurs.
+            occupe: Vrai s'il attendait quelqu'un d'autre.
+        """
+        super().__init__("travail arrêté par PostgreSQL")
+        self.requete = requete
+        self.occupe = occupe
 
 
 class _InjoignableError(SQLAlchemyError):
@@ -86,6 +117,26 @@ def est_une_perte(erreur: BaseException) -> bool:
         | asyncpg.CannotConnectNowError
         | asyncpg.TooManyConnectionsError,
     )
+
+
+def _arret(erreur: SQLAlchemyError) -> TravailArreteError | None:
+    """Reconnaît un travail que PostgreSQL a arrêté pour sa durée.
+
+    Args:
+        erreur: Erreur levée pendant le travail.
+
+    Returns:
+        L'arrêt, ou None si l'erreur dit autre chose.
+    """
+    if not isinstance(erreur, DBAPIError):
+        return None
+    # SQLAlchemy entoure deux fois l'erreur d'asyncpg.
+    origine = erreur.__cause__ and erreur.__cause__.__cause__
+    # Deux travaux qui s'attendent l'un l'autre : PostgreSQL en arrête un tout de suite.
+    occupe = isinstance(origine, asyncpg.LockNotAvailableError | asyncpg.DeadlockDetectedError)
+    if not occupe and not isinstance(origine, asyncpg.QueryCanceledError):
+        return None
+    return TravailArreteError(" ".join((erreur.statement or "").split()), occupe=occupe)
 
 
 class Base:
@@ -178,7 +229,12 @@ class Base:
             Exception: Une erreur imprévue, telle quelle.
         """
         try:
-            return await migrer.connecter(self._adresse or "", ATTENTE)
+            return await migrer.connecter(
+                self._adresse or "",
+                ATTENTE,
+                statement_timeout=f"{DUREE}s",
+                lock_timeout=f"{ATTENTE_ELEMENT}s",
+            )
         except Exception as erreur:
             if not est_une_perte(erreur):
                 raise
@@ -298,6 +354,8 @@ class Base:
 
         Raises:
             BaseIndisponibleError: La base manque, ou a été perdue en route.
+            TravailArreteError: Une requête a duré plus de DUREE, ou attendu plus
+                d'ATTENTE_ELEMENT.
             SQLAlchemyError: PostgreSQL refuse ce que le bloc demande.
 
         Example:
@@ -305,6 +363,11 @@ class Base:
 
                 async with base.session(client) as session:
                     session.add(Facture(numero="2026-001"))
+
+            Un long rapport, qui a besoin de plus de temps. Le réglage ne vaut que pour ce
+            travail::
+
+                await session.execute(sa.text("set local statement_timeout = '5min'"))
         """
         if not self.prete:
             raise BaseIndisponibleError
@@ -323,6 +386,7 @@ class Base:
 
         Raises:
             BaseIndisponibleError: La base a été perdue en route.
+            TravailArreteError: PostgreSQL a arrêté un travail trop long.
             SQLAlchemyError: PostgreSQL refuse ce que le bloc demande.
         """
         async with self._sessions() as session:
@@ -337,6 +401,8 @@ class Base:
                 # Seulement les erreurs de la base : un fichier absent, dans le code
                 # de la route, n'est pas une panne de PostgreSQL.
                 if not est_une_perte(erreur):
+                    if arret := _arret(erreur):
+                        raise arret from erreur
                     raise
                 self._perdre(erreur)
                 raise BaseIndisponibleError from erreur

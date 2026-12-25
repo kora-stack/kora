@@ -1,4 +1,4 @@
-"""Tables des comptes, vues par le code. Les migrations 0002 et 0003 les créent."""
+"""Tables des comptes, vues par le code. Les migrations 0002 à 0004 les créent."""
 
 import uuid
 from datetime import datetime
@@ -187,3 +187,23 @@ class Echecs(DuClient, Modele):
     depuis: Mapped[datetime] = mapped_column(_Heure)
     dernier_le: Mapped[datetime] = mapped_column(_Heure)
     libre_le: Mapped[datetime | None] = mapped_column(_Heure)
+
+
+class Envoi(DuClient, Modele):
+    """Un envoi déjà fait par une page, avec sa réponse. « app.comptes.envois » s'en sert.
+
+    Attributes:
+        compte_id: Compte de la personne. Elle seule peut retrouver la réponse.
+        cle: Numéro donné par la page.
+        demande: Empreinte de ce qui était demandé.
+        reponse: La réponse, en JSON.
+        cree_le: Date de l'envoi. Il est effacé 24 heures plus tard.
+    """
+
+    __tablename__ = "envois"
+
+    compte_id: Mapped[uuid.UUID]
+    cle: Mapped[uuid.UUID]
+    demande: Mapped[str]
+    reponse: Mapped[str | None]
+    cree_le: Mapped[datetime] = mapped_column(_Heure)

@@ -96,6 +96,8 @@ export async function lire<Reponse>(chemin: string, signal?: AbortSignal): Promi
  * pour modifier, « DELETE » pour retirer.
  * @param chemin - Adresse sans nom de serveur.
  * @param corps - Données à envoyer, dans la forme que le contrat leur donne.
+ * @param cle - Numéro de l'envoi, donné par `Formulaire`. Le même envoi répété après une
+ * coupure ne se fait alors qu'une fois, si la route prend « EnvoiDeLaPage ».
  * @returns Le contenu de la réponse, ou `undefined` si elle est vide.
  * @throws {@link ErreurApi} dans les mêmes cas que {@link lire}. Ses
  * `probleme.erreurs` nomment les champs refusés ; `Formulaire` les affiche seul.
@@ -109,12 +111,33 @@ export async function envoyer<Reponse = undefined>(
   methode: "POST" | "PUT" | "PATCH" | "DELETE",
   chemin: string,
   corps?: object,
+  cle?: string,
 ): Promise<Reponse> {
-  const contenu = corps && {
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(corps),
+  const headers = {
+    ...(corps && { "content-type": "application/json" }),
+    ...(cle && { "idempotency-key": cle }),
   };
-  return (await demander(chemin, { method: methode, ...contenu })) as Reponse;
+  const body = corps ? JSON.stringify(corps) : null;
+  return (await demander(chemin, { method: methode, headers, body })) as Reponse;
+}
+
+/**
+ * Crée le numéro d'un envoi, que personne d'autre n'aura.
+ *
+ * `crypto.randomUUID` ferait la même chose, mais le navigateur ne le donne qu'en HTTPS : il
+ * manque sur un réseau de bureau en HTTP.
+ *
+ * @returns Un UUID tiré au hasard.
+ */
+export function nouvelleCle(): string {
+  const octets = [...crypto.getRandomValues(new Uint8Array(16))];
+  // Les bits que la norme réserve : version 4, variante 1.
+  const ecrits = octets.map((octet, rang) =>
+    (rang === 6 ? (octet & 0x0f) | 0x40 : rang === 8 ? (octet & 0x3f) | 0x80 : octet)
+      .toString(16)
+      .padStart(2, "0"),
+  );
+  return ecrits.join("").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
 }
 
 /**

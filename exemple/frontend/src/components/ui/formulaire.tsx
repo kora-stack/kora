@@ -15,7 +15,7 @@ import {
 
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
-import { ErreurApi } from "@/lib/api";
+import { ErreurApi, nouvelleCle } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /** Erreur du dernier envoi, que chaque Champ consulte pour trouver la sienne. */
@@ -30,7 +30,8 @@ const Refus = createContext<ErreurApi | undefined>(undefined);
  * @param props - Propriétés du formulaire.
  * @param props.envoyer - Reçoit les valeurs, sous forme de textes, et fait la demande.
  * Le second argument donne tout ce que le formulaire contient : `getAll` y lit les
- * réponses de {@link Cases}. Une `ErreurApi` qui en sort est affichée ; toute autre erreur est une faute du code.
+ * réponses de {@link Cases}. Le troisième est le numéro de l'envoi, le même tant qu'il n'a
+ * pas réussi : donné à `envoyer` de `lib/api`, il évite un doublon après une coupure. Une `ErreurApi` qui en sort est affichée ; toute autre erreur est une faute du code.
  * @param props.bouton - Texte du bouton.
  * @param props.children - Les champs : voir {@link Champ}.
  * @returns Le formulaire.
@@ -51,12 +52,13 @@ export function Formulaire({
   bouton,
   children,
 }: {
-  envoyer: (valeurs: Record<string, string>, donnees: FormData) => Promise<void>;
+  envoyer: (valeurs: Record<string, string>, donnees: FormData, cle: string) => Promise<void>;
   bouton: string;
   children: ReactNode;
 }) {
   const formulaire = useRef<HTMLFormElement>(null);
   const enCours = useRef(false);
+  const cle = useRef<string>(undefined);
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState<ErreurApi>();
   // Faux dans la page compilée, vrai dès que le navigateur l'a prise en main. Avant, il
@@ -88,7 +90,10 @@ export function Formulaire({
     setOccupe(true);
     setErreur(undefined);
     try {
-      await envoyer(valeurs, donnees);
+      cle.current ??= nouvelleCle();
+      await envoyer(valeurs, donnees, cle.current);
+      // Resté ouvert, le formulaire sert ensuite à un autre envoi.
+      cle.current = undefined;
     } catch (refus) {
       if (!(refus instanceof ErreurApi)) throw refus;
       setErreur(refus);

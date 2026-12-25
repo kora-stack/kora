@@ -68,6 +68,7 @@ Le projet contient une application de départ : `backend/` (API FastAPI), `front
 ## Connexion
 
 - Chaque route dit qui peut s'en servir (`backend/app/comptes/acces.py`) : `dependencies=[droit("factures.lire")]` pour tout ce qui touche au métier, `connecte()` pour ce que chacun fait sur son propre compte, `publique()` si elle est ouverte à tous. Sans cela, l'application refuse de démarrer. Dans le doute, `droit`.
+- Une route qui crée quelque chose, ou qui agit (encaisser, valider), prend `envoi: EnvoiDeLaPage` (`backend/app/comptes/envois.py`) et fait son travail par `envoi.une_fois(…)`. La page lui donne le numéro reçu de `<Formulaire>` : `envoyer("POST", adresse, saisie, cle)`. Répété après une coupure, l'envoi ne se fait alors qu'une fois. Dans ce travail, n'agis pas hors de la base.
 - Une liste montrée par morceaux se lit avec `lire_page` (`backend/app/base/listes.py`) : elle donne la page et le total, et ne compte que si c'est utile. Ne compte pas toi-même : sur une recherche, cela double le temps.
 - Un geste sensible (changer un accès, tout supprimer) prend `droit("…", preuve=True)` : le mot de passe est redemandé.
 - L'argument `moi: Moi` donne à une route la personne connectée. Ne lis jamais le cookie toi-même, et ne crois jamais un identifiant de personne ou de client envoyé par la page.

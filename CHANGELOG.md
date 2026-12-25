@@ -10,6 +10,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 - `kora-wrapper sauvegarde faire` copie la base, le secret et la configuration dans un fichier chiffré, relu avant d'être gardé.
 - `kora-wrapper sauvegarde cle` montre la clé de ces sauvegardes, à garder hors du serveur.
+- `kora-wrapper sauvegarde restaurer` remet une sauvegarde en service, sur le même serveur ou sur un neuf, et garde l'ancienne base. `sauvegarde annuler` y revient, `sauvegarde oublier` l'efface, `sauvegarde lister` montre les fichiers. Essayé sous Linux, pas encore sous Windows.
 - Une saisie inachevée revient après une session terminée, une fenêtre de saisie fermée par erreur ou une page rechargée, tant que l'onglet reste ouvert.
 - Deux personnes qui modifient la même fiche voient la différence, champ par champ, et choisissent.
 - Un envoi répété, par un double clic ou une connexion coupée, ne crée plus de doublon.
@@ -25,6 +26,10 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Les pages sont envoyées compressées.
 - Changer de page n'attend plus l'API pour savoir qui est connecté.
 - Une liste ne compte ses lignes que si c'est utile.
+
+### Corrigé
+
+- `kora playground` : un module ajouté pendant le démarrage a maintenant sa table.
 
 ## Canary, décembre 2026
 

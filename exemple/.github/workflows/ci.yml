@@ -1,0 +1,164 @@
+# Contrôle chaque PR, et la branche principale. Une PR se fusionne quand tout est vert.
+#
+# Rien ici ne demande « kora » : chaque étape est une commande
+# des outils du projet, à relancer telle quelle sur un poste.
+name: Intégration continue
+
+on:
+  pull_request:
+    # « edited » relance les contrôles quand le titre ou la description change : ils ne
+    # doivent pas porter de ligne d'attribution non plus.
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+# Lecture seule : aucune étape n'écrit dans le dépôt.
+permissions:
+  contents: read
+
+# Une nouvelle exécution pour la même PR annule celle qui est dépassée.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+# Chaque action est figée par son empreinte : une version ne peut pas être changée après coup.
+
+jobs:
+  api:
+    name: API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      base:
+        image: postgres:18.7
+        env:
+          # Ce serveur ne vit que le temps des tests.
+          POSTGRES_PASSWORD: essai-${{ github.run_id }}
+        ports:
+          - 5432/tcp
+        # En mémoire : écrire chaque base sur le disque prendrait plusieurs minutes.
+        options: --tmpfs /var/lib/postgresql
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # uv installe lui-même la version de Python du projet.
+      - name: Installer uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Installer les dépendances
+        run: uv sync --locked
+
+      - name: Vérifier la mise en forme
+        run: uv run ruff format --check .
+
+      - name: Vérifier les règles de code
+        run: uv run ruff check .
+
+      - name: Vérifier les types
+        run: uv run pyright
+
+      - name: Vérifier que les types suivent les contrats
+        run: uv run python -m outils.types_contrats --verifier
+
+      # Seulement ce qui est livré avec l'application. La correction, ou le moyen d'accepter
+      # une faille sans correction, est dans docs/securite.md.
+      - name: Chercher les failles connues
+        run: |
+          uv export --quiet --locked --no-dev --no-emit-project --output-file "$RUNNER_TEMP/livrees.txt"
+          uv run pip-audit --progress-spinner off --disable-pip --requirement "$RUNNER_TEMP/livrees.txt"
+
+      # Les mêmes comptes que sur un serveur : l'application n'a aucun privilège.
+      - name: Préparer la base
+        env:
+          ADMINISTRATION: postgresql://postgres:essai-${{ github.run_id }}@127.0.0.1:${{ job.services.base.ports['5432'] }}/postgres
+        run: uv run python -m outils.base_de_test >>"$GITHUB_ENV"
+
+      # Comprend les frontières entre modules, et 70 % de couverture par module.
+      - name: Lancer les tests
+        run: uv run pytest
+
+  pages:
+    name: Pages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Installer pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.21.0
+
+      - name: Installer les dépendances
+        run: pnpm install --frozen-lockfile
+
+      - name: Vérifier la mise en forme
+        run: pnpm format:verifier
+
+      # Comprend les frontières entre modules.
+      - name: Vérifier les règles de code
+        run: pnpm lint
+
+      - name: Vérifier les types
+        run: pnpm typecheck
+
+      - name: Vérifier que les types suivent les contrats
+        run: pnpm types:verifier
+
+      - name: Chercher les failles critiques connues
+        run: pnpm audit --prod --audit-level critical
+
+      # 70 % de couverture par module.
+      - name: Lancer les tests
+        run: pnpm test
+
+      - name: Compiler les pages
+        run: pnpm build
+
+  commits:
+    name: Attribution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Récupérer tout l'historique
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Installer uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # Le titre et la description d'une PR sont écrits librement : ils passent par
+      # l'environnement, jamais par le texte de la commande, qui les exécuterait.
+      - name: Chercher les lignes d'attribution
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TETE: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_TITRE: ${{ github.event.pull_request.title }}
+          PR_CORPS: ${{ github.event.pull_request.body }}
+        run: uv run --no-project python -m outils.attribution

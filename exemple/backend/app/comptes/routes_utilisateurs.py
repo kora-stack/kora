@@ -1,0 +1,231 @@
+"""Routes de la gestion des utilisateurs, décrites dans contrats/utilisateurs.yaml.
+
+Elles lisent la demande et laissent « administration » décider.
+"""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+
+from app.base.client import SessionDuClient
+from app.comptes import administration, limites
+from app.comptes.acces import LesDroits, LesPolitiques, Moi, droit
+from app.comptes.administration import Auteur, LienCree
+from app.comptes.droits import GERER_LES_COMPTES
+from app.comptes.modeles import Compte
+from app.contrats.utilisateurs import (
+    Activation,
+    ChangementDeRole,
+    EtatDuCompte,
+    Invitation,
+    LienAEnvoyer,
+    RoleADonner,
+    Utilisateur,
+    Utilisateurs,
+)
+
+routeur = APIRouter(prefix="/api/utilisateurs")
+
+
+async def _auteur(session: SessionDuClient, moi: Moi, politiques: LesPolitiques) -> Auteur:
+    """Commence un geste sur les comptes.
+
+    Args:
+        session: Session de la base.
+        moi: Session de la personne.
+        politiques: Droits des clients.
+
+    Returns:
+        La personne, relue. Les comptes et les rôles du client lui sont réservés.
+    """
+    return await administration.ouvrir(session, moi, GERER_LES_COMPTES, politiques)
+
+
+# « function » : comme SessionDuClient, qui ne vit pas plus longtemps que la route.
+LAuteur = Annotated[Auteur, Depends(_auteur, scope="function")]
+
+
+@routeur.get("", operation_id="listerUtilisateurs", dependencies=[droit(GERER_LES_COMPTES)])
+async def lister_utilisateurs(
+    session: SessionDuClient,
+    moi: Moi,
+    droits: LesDroits,
+    politiques: LesPolitiques,
+    recherche: Annotated[str, Query(max_length=200)] = "",
+) -> Utilisateurs:
+    """Liste les utilisateurs du client.
+
+    Args:
+        session: Session de la base.
+        moi: Session de la personne.
+        droits: Droits des rôles du client.
+        politiques: Droits des clients.
+        recherche: Morceau du nom ou de l'adresse.
+
+    Returns:
+        Les premiers, et leur nombre total.
+    """
+    total, comptes = await administration.lister(session, recherche)
+    if not {compte.cle_du_role for compte in comptes} <= set(droits.cles()):
+        # Un collègue vient de créer un rôle et de le donner.
+        droits = await politiques.lire(session, moi.tenant_id)
+    bloques = await limites.bloques(session, [compte.email for compte in comptes])
+    auteur = Auteur(session, moi.compte, droits)
+    return Utilisateurs(
+        total=total,
+        utilisateurs=[
+            Utilisateur(
+                id=compte.id,
+                email=compte.email,
+                nom=compte.nom,
+                role=compte.cle_du_role,
+                nom_du_role=droits.nom(compte.cle_du_role),
+                etat=_etat(compte, bloque=compte.email in bloques),
+                double_active=compte.secret_du_code is not None,
+                moi=compte.id == moi.compte_id,
+                modifiable=auteur.domine(compte.cle_du_role),
+            )
+            for compte in comptes
+        ],
+    )
+
+
+def _etat(compte: Compte, *, bloque: bool) -> EtatDuCompte:
+    """Résume l'état d'un compte en un mot.
+
+    Args:
+        compte: Le compte.
+        bloque: Vrai si trop d'échecs l'ont bloqué.
+
+    Returns:
+        Ce qui compte le plus pour qui le gère.
+    """
+    if not compte.actif:
+        return EtatDuCompte.desactive
+    if compte.mot_de_passe is None:
+        return EtatDuCompte.invite
+    return EtatDuCompte.bloque if bloque else EtatDuCompte.actif
+
+
+@routeur.get("/roles", operation_id="listerRolesADonner", dependencies=[droit(GERER_LES_COMPTES)])
+async def lister_roles_a_donner(
+    session: SessionDuClient, moi: Moi, droits: LesDroits
+) -> list[RoleADonner]:
+    """Liste les rôles que la personne peut donner.
+
+    Args:
+        session: Session de la base.
+        moi: Session de la personne.
+        droits: Droits des rôles du client.
+
+    Returns:
+        Ceux qui ne donnent aucun droit qui lui manque.
+    """
+    auteur = Auteur(session, moi.compte, droits)
+    return [
+        RoleADonner(cle=cle, nom=droits.nom(cle)) for cle in droits.cles() if auteur.domine(cle)
+    ]
+
+
+@routeur.post(
+    "",
+    operation_id="inviterUtilisateur",
+    status_code=201,
+    dependencies=[droit(GERER_LES_COMPTES, preuve=True)],
+)
+async def inviter_utilisateur(recu: Invitation, auteur: LAuteur) -> LienAEnvoyer:
+    """Invite une personne.
+
+    Args:
+        recu: Son adresse et son rôle.
+        auteur: Personne qui invite.
+
+    Returns:
+        Le lien à lui envoyer.
+    """
+    return _a_envoyer(await administration.inviter(auteur, recu.email, recu.role))
+
+
+@routeur.put(
+    "/{compte_id}/role",
+    operation_id="changerRole",
+    status_code=204,
+    dependencies=[droit(GERER_LES_COMPTES, preuve=True)],
+)
+async def changer_role(compte_id: UUID, recu: ChangementDeRole, auteur: LAuteur) -> None:
+    """Donne un autre rôle à une personne.
+
+    Args:
+        compte_id: Compte visé.
+        recu: Le rôle.
+        auteur: Personne qui agit.
+    """
+    await administration.changer_le_role(auteur, compte_id, recu.role)
+
+
+@routeur.put(
+    "/{compte_id}/actif",
+    operation_id="activerUtilisateur",
+    status_code=204,
+    dependencies=[droit(GERER_LES_COMPTES, preuve=True)],
+)
+async def activer_utilisateur(compte_id: UUID, recu: Activation, auteur: LAuteur) -> None:
+    """Désactive un compte, ou le réactive.
+
+    Args:
+        compte_id: Compte visé.
+        recu: Ce qu'il doit devenir.
+        auteur: Personne qui agit.
+    """
+    await administration.activer(auteur, compte_id, actif=recu.actif)
+
+
+@routeur.post(
+    "/{compte_id}/lien",
+    operation_id="refaireLien",
+    status_code=201,
+    dependencies=[droit(GERER_LES_COMPTES, preuve=True)],
+)
+async def refaire_lien(compte_id: UUID, auteur: LAuteur) -> LienAEnvoyer:
+    """Donne un nouveau lien à une personne.
+
+    Args:
+        compte_id: Compte visé.
+        auteur: Personne qui agit.
+
+    Returns:
+        Le lien à lui envoyer.
+    """
+    return _a_envoyer(await administration.refaire_le_lien(auteur, compte_id))
+
+
+@routeur.post(
+    "/{compte_id}/depannage",
+    operation_id="depannerUtilisateur",
+    status_code=201,
+    dependencies=[droit(GERER_LES_COMPTES, preuve=True)],
+)
+async def depanner_utilisateur(compte_id: UUID, auteur: LAuteur) -> LienAEnvoyer:
+    """Rend l'accès à une personne qui a perdu son téléphone.
+
+    Args:
+        compte_id: Compte visé.
+        auteur: Personne qui agit.
+
+    Returns:
+        Le lien à lui envoyer.
+    """
+    return _a_envoyer(await administration.depanner(auteur, compte_id))
+
+
+def _a_envoyer(lien: LienCree) -> LienAEnvoyer:
+    """Met un lien dans la forme du contrat.
+
+    Args:
+        lien: Le lien.
+
+    Returns:
+        La réponse.
+    """
+    return LienAEnvoyer(email=lien.compte.email, chemin=lien.chemin, expire_le=lien.expire_le)

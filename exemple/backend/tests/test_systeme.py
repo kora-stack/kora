@@ -1,0 +1,184 @@
+"""Route /api/etat et conformité au contrat."""
+
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Annotated, Any, cast
+
+import pytest
+import yaml
+from fastapi import Body, FastAPI
+from fastapi.testclient import TestClient
+from pydantic import Field
+
+from app.contrats.systeme import Etat, EtatDeLaBase
+from app.principal import creer_api
+from app.reglages import Reglages
+from tests.donnees import SECRET
+
+CONTRATS = Path(__file__).parents[2] / "contrats"
+# Ces textes expliquent le contrat sans rien imposer au code.
+DESCRIPTIF = {"title", "description", "summary"}
+
+
+def test_etat_rend_l_heure_du_serveur(client: TestClient) -> None:
+    reponse = client.get("/api/etat")
+
+    assert reponse.status_code == 200
+    etat = Etat.model_validate_json(reponse.content)
+    assert etat.etat == "pret"
+    # Aucune base n'est réglée ici : l'application répond quand même.
+    assert etat.base is EtatDeLaBase.indisponible
+    assert abs(datetime.now(UTC) - etat.heure) < timedelta(seconds=10)
+
+
+def test_une_reponse_de_l_api_n_est_jamais_gardee(client: TestClient) -> None:
+    assert client.get("/api/etat").headers["cache-control"] == "no-store"
+
+
+def depouiller(forme: object) -> object:
+    """Retire d'un schéma ce qui décrit sans contraindre.
+
+    Deux schémas qui n'ont pas les mêmes textes peuvent ainsi être comparés.
+
+    Args:
+        forme: Un schéma JSON, ou un morceau de schéma.
+
+    Returns:
+        Le même schéma sans titre, description ni résumé, champs obligatoires
+        triés.
+    """
+    if isinstance(forme, dict):
+        resultat: dict[str, object] = {}
+        for cle, valeur in cast("dict[str, object]", forme).items():
+            # Une propriété peut s'appeler « title » : sa valeur est un schéma.
+            if cle in DESCRIPTIF and isinstance(valeur, str):
+                continue
+            resultat[cle] = (
+                sorted(cast("list[str]", valeur)) if cle == "required" else depouiller(valeur)
+            )
+        return _reecrire(resultat)
+    if isinstance(forme, list):
+        return [depouiller(element) for element in cast("list[object]", forme)]
+    return forme
+
+
+def _reecrire(forme: dict[str, object]) -> dict[str, object]:
+    """Donne la même écriture à deux schémas qui veulent dire la même chose.
+
+    FastAPI n'écrit ni une valeur qui peut manquer, ni une somme d'argent, comme les
+    contrats.
+
+    Args:
+        forme: Un schéma, dont les morceaux sont déjà réécrits.
+
+    Returns:
+        Le schéma, tel qu'un contrat l'écrirait.
+    """
+    genre, choix = forme.get("type"), cast("list[object]", forme.get("anyOf", []))
+    if isinstance(genre, list):
+        genres = cast("list[object]", genre)
+        return {
+            "anyOf": [
+                {"type": seul} if seul == "null" else _reecrire(forme | {"type": seul})
+                for seul in genres
+            ]
+        }
+    if genre == "string" and forme.get("format") == "decimal":
+        # FastAPI n'annonce qu'un texte pour une somme d'argent qu'il rend.
+        return {"type": "string"}
+    if choix[:2] == [{"type": "number"}, {"type": "string"}]:
+        # Pydantic annonce aussi un nombre pour une somme reçue, que Forme refuse.
+        return {"type": "string"} if len(choix) == 2 else {"anyOf": choix[1:]}
+    return forme
+
+
+def routes(document: dict[str, Any]) -> dict[str, Any]:
+    """Résume les routes d'un document OpenAPI.
+
+    Args:
+        document: Document OpenAPI, lu d'un contrat ou déduit du code.
+
+    Returns:
+        Pour chaque route, comme « get /api/etat », son nom, la forme de ce qu'elle
+        reçoit et celle de ses réponses réussies.
+    """
+    formes = document.get("components", {}).get("schemas", {})
+
+    def forme(contenu: dict[str, Any] | None) -> object:
+        """Donne la forme d'un corps de demande ou de réponse.
+
+        Args:
+            contenu: Le corps décrit, ou None s'il n'y en a pas.
+
+        Returns:
+            Son schéma dépouillé, ou None.
+        """
+        if not contenu or "content" not in contenu:
+            return None
+        schema = contenu["content"]["application/json"]["schema"]
+        nom = schema.get("$ref", "").rpartition("/")[2]
+        return depouiller(formes[nom] if nom else schema)
+
+    resultat: dict[str, Any] = {}
+    for chemin, methodes in document["paths"].items():
+        for methode, operation in methodes.items():
+            reussites = {
+                code: forme(reponse)
+                for code, reponse in operation["responses"].items()
+                if code.startswith("2")
+            }
+            recu = forme(operation.get("requestBody"))
+            resultat[f"{methode} {chemin}"] = (operation["operationId"], recu, reussites)
+    return resultat
+
+
+@pytest.mark.parametrize(
+    ("genre", "schema"),
+    [
+        (str | None, {"type": ["string", "null"]}),
+        (Annotated[str | None, Field(max_length=9)], {"type": ["string", "null"], "maxLength": 9}),
+        (date | None, {"type": ["string", "null"], "format": "date"}),
+        (Decimal, {"type": "string", "format": "decimal"}),
+        (Decimal | None, {"type": ["string", "null"], "format": "decimal"}),
+    ],
+)
+def test_deux_ecritures_d_un_meme_schema_se_valent(
+    genre: object, schema: dict[str, object]
+) -> None:
+    api = FastAPI()
+
+    def echo(valeur: object) -> object:
+        """Rend ce qu'elle reçoit.
+
+        Args:
+            valeur: Une valeur du genre essayé.
+
+        Returns:
+            La même valeur.
+        """
+        return valeur
+
+    echo.__annotations__ = {"valeur": Annotated[genre, Body()], "return": genre}
+    api.post("/echo")(echo)
+
+    _, recu, reussites = routes(api.openapi())["post /echo"]
+    assert recu == depouiller(schema)
+    assert reussites == {"200": depouiller(schema)}
+
+
+def test_une_valeur_facultative_n_est_pas_une_valeur_obligatoire() -> None:
+    assert depouiller({"type": ["string", "null"]}) != depouiller({"type": "string"})
+
+
+def test_l_api_suit_ses_contrats() -> None:
+    # Compare ce que disent les contrats à ce que FastAPI déduit du code : une
+    # route oubliée, en trop ou d'une autre forme fait échouer le test.
+    attendu: dict[str, Any] = {}
+    for contrat in sorted(CONTRATS.glob("*.yaml")):
+        attendu |= routes(yaml.safe_load(contrat.read_text(encoding="utf-8")))
+
+    # Sans contrat trouvé, la comparaison suivante ne prouverait rien.
+    assert attendu
+    api = creer_api(Reglages(hote="127.0.0.1", port=1, secret=SECRET))
+    assert routes(api.openapi()) == attendu

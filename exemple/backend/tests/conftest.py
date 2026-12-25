@@ -1,0 +1,175 @@
+"""Montages communs aux tests.
+
+pytest les donne à tout test qui porte leur nom en argument.
+
+Example:
+    Interroger l'application dans un test::
+
+        def test_etat(client: TestClient) -> None:
+            assert client.get("/api/etat").status_code == 200
+"""
+
+import os
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.principal import assembler
+from app.reglages import Reglages
+from tests.couverture import surveiller
+from tests.donnees import (
+    PAGE,
+    SECRET,
+    Adresses,
+    Horloge,
+    mettre_a_jour,
+    navigateur,
+    socle,
+    vider,
+)
+from tests.scene import Scene
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Règle les seuils de couverture.
+
+    Args:
+        config: Ce qui a été demandé à pytest.
+    """
+    surveiller(config)
+
+
+@pytest.fixture
+def front(tmp_path: Path) -> Path:
+    """Écrit un front compilé réduit à quelques fichiers.
+
+    Args:
+        tmp_path: Dossier temporaire du test.
+
+    Returns:
+        Le dossier, à donner à Reglages.front.
+    """
+    dossier = tmp_path / "out"
+    (dossier / "_next" / "static").mkdir(parents=True)
+    (dossier / "index.html").write_text("<h1>Accueil</h1>", encoding="utf-8")
+    (dossier / "exemple").mkdir()
+    (dossier / "exemple" / "index.html").write_text(PAGE, encoding="utf-8")
+    (dossier / "404.html").write_text("<h1>Page introuvable</h1>", encoding="utf-8")
+    (dossier / "_next" / "static" / "a1b2.js").write_text("1", encoding="utf-8")
+    return dossier
+
+
+@pytest.fixture
+def api() -> FastAPI:
+    """Crée l'API seule, à laquelle un test peut ajouter des routes.
+
+    Returns:
+        La même API que celle de « client », si le test demande les deux.
+    """
+    return socle(Reglages(hote="127.0.0.1", port=1, secret=SECRET))
+
+
+@pytest.fixture
+def client(api: FastAPI, front: Path) -> TestClient:
+    """Ouvre un navigateur simulé devant l'application entière.
+
+    Args:
+        api: L'API du test.
+        front: Le front compilé du test.
+
+    Returns:
+        Un client qui envoie des demandes sans ouvrir de port.
+    """
+    return navigateur(
+        assembler(api, Reglages(hote="127.0.0.1", port=1, secret=SECRET, front=front))
+    )
+
+
+@pytest.fixture
+def horloge(monkeypatch: pytest.MonkeyPatch) -> Horloge:
+    """Arrête l'heure de l'application, que le test avance lui-même.
+
+    Args:
+        monkeypatch: Outil de pytest, qui remet la vraie heure à la fin.
+
+    Returns:
+        L'heure du test.
+    """
+    arretee = Horloge()
+    monkeypatch.setattr("app.horloge.maintenant", lambda: arretee.heure)
+    return arretee
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    """Choisit la boucle des tests asynchrones, marqués « pytest.mark.anyio ».
+
+    Returns:
+        « asyncio », celle de l'application.
+    """
+    return "asyncio"
+
+
+@pytest.fixture
+def base_vide() -> Iterator[Adresses]:
+    """Donne une vraie base PostgreSQL, vide.
+
+    Un test qui la demande échoue si elle manque : le sauter ferait croire que la
+    séparation des clients est contrôlée.
+
+    Yields:
+        Les adresses de la base. Elle est vidée de nouveau à la fin du test.
+    """
+    application = os.environ.get("KORA_BASE")
+    proprietaire = os.environ.get("KORA_BASE_PROPRIETAIRE")
+    if not application or not proprietaire:
+        pytest.fail("Ce test demande PostgreSQL : lancez « kora test ».", pytrace=False)
+    adresses = Adresses(application, proprietaire)
+    vider(adresses)
+    yield adresses
+    vider(adresses)
+
+
+@pytest.fixture
+def base_a_jour(base_vide: Adresses) -> Adresses:
+    """Donne une vraie base PostgreSQL, avec toutes les migrations.
+
+    Args:
+        base_vide: La base vide.
+
+    Returns:
+        Les adresses de la base.
+    """
+    mettre_a_jour(base_vide)
+    return base_vide
+
+
+@pytest.fixture
+def scene(base_a_jour: Adresses, front: Path) -> Scene:
+    """Prépare l'application et ses deux clients.
+
+    Args:
+        base_a_jour: Adresses de la base.
+        front: Front compilé.
+
+    Returns:
+        La scène.
+    """
+    return Scene(base_a_jour, front)
+
+
+@pytest.fixture
+def visite(scene: Scene) -> Iterator[TestClient]:
+    """Ouvre un navigateur chez « acme ».
+
+    Args:
+        scene: L'application.
+
+    Yields:
+        Le navigateur.
+    """
+    with scene.ouvrir() as navigateur_ouvert:
+        yield navigateur_ouvert

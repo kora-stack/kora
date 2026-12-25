@@ -1,0 +1,119 @@
+/* Couleurs de Kora Stack, dans les deux thèmes : elles ne suivent pas celles du projet. */
+.page {
+  --doux: light-dark(#6b574b, #b3a290);
+  --ocre: light-dark(#8a5a1b, #dda757);
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  justify-content: space-between;
+  min-height: 100dvh;
+  padding: 30px 48px;
+  color: light-dark(#261913, #f4ebdd);
+  background:
+    radial-gradient(38% 46% at 61% 44%, light-dark(#dda75766, #b77d2f59), transparent 72%),
+    radial-gradient(42% 52% at 38% 48%, light-dark(#fff, #5a2e1a66), transparent 72%),
+    light-dark(#f6eee1, #0f0a08);
+}
+
+.haut {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  align-items: center;
+  justify-content: space-between;
+}
+.haut p {
+  padding: 13px 18px;
+  border: 1px solid light-dark(#26191326, #f4ebdd26);
+  border-radius: 12px;
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+}
+.haut a {
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--ocre);
+  text-underline-offset: 5px;
+}
+
+.griot {
+  display: flex;
+  justify-content: center;
+}
+
+.nom {
+  position: relative;
+  width: max-content;
+  margin: 22px auto 28px;
+}
+.nom svg {
+  width: 300px;
+  height: auto;
+}
+/* L'étiquette de version : hors du flux, pour que le nom reste au centre. */
+.nom span {
+  position: absolute;
+  top: 3px;
+  left: calc(100% + 12px);
+  padding: 2px 7px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  color: var(--ocre);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pas {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 26px 36px;
+}
+.pas h2 {
+  margin-bottom: 6px;
+  font-size: 20px;
+  font-weight: 700;
+}
+.pas p {
+  margin-bottom: 10px;
+  color: var(--doux);
+  font-size: 14.5px;
+  text-wrap: pretty;
+}
+.pas code {
+  color: var(--ocre);
+  font-size: 14px;
+}
+
+@media (width < 48rem) {
+  .page {
+    padding: 20px;
+  }
+  .haut p {
+    padding: 11px 13px;
+    font-size: 13px;
+  }
+  .nom {
+    margin-top: 36px;
+  }
+  .nom svg {
+    width: 230px;
+  }
+  .nom span {
+    top: -26px;
+    right: 0;
+    left: auto;
+  }
+  .pas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 22px;
+  }
+  .pas code {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .pas h2 {
+    font-size: 18px;
+  }
+}

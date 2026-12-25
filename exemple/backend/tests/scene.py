@@ -1,0 +1,213 @@
+"""Application entière devant un vrai PostgreSQL, et gestes que plusieurs tests font."""
+
+import asyncio
+from collections.abc import Callable, Coroutine, Generator, Sequence
+from contextlib import contextmanager
+from dataclasses import replace
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from httpx2 import Response
+from pyotp.totp import TOTP
+
+from app.base.connexion import Base
+from app.comptes import liens, motdepasse
+from app.comptes.acces import connecte
+from app.comptes.modeles import Compte
+from app.droits.modeles import MEMBRE
+from app.module import Module
+from app.principal import assembler, creer_api
+from app.reglages import Reglages
+from tests.donnees import (
+    SECRET,
+    Adresses,
+    Horloge,
+    creer_client,
+    creer_compte,
+    navigateur,
+    ouverte,
+)
+
+EMAIL = "awa@exemple.ci"
+MOT_DE_PASSE = "le chat dort sur le toit"
+
+
+class Scene:
+    """Application entière, avec deux clients : « acme » et « globex ».
+
+    Attributes:
+        acme: Identifiant du client des essais.
+        globex: Identifiant de l'autre.
+        reglages: Réglages de l'application.
+        api: API de la dernière application lancée par « ouvrir ».
+    """
+
+    api: FastAPI
+
+    def __init__(self, adresses: Adresses, front: Path) -> None:
+        """Prépare la scène.
+
+        Args:
+            adresses: Adresses d'une base à jour.
+            front: Front compilé.
+        """
+        self.adresses = adresses
+        self.acme, self.globex = (creer_client(adresses, nom) for nom in ("acme", "globex"))
+        self.reglages = Reglages(
+            hote="127.0.0.1",
+            port=1,
+            secret=SECRET,
+            front=front,
+            base=adresses.application,
+            domaine="exemple.ci",
+            resolution="sous-domaine",
+        )
+
+    @contextmanager
+    def ouvrir(
+        self,
+        client: str = "acme",
+        *,
+        modules: Sequence[Module] = (),
+        ajouter: Callable[[FastAPI], None] | None = None,
+        **changements: Any,  # noqa: ANN401
+    ) -> Generator[TestClient]:
+        """Lance l'application et y ouvre un navigateur.
+
+        Args:
+            client: Client visité.
+            modules: Modules à brancher. Aucun par défaut : les tests du socle passent
+                ainsi dans tout projet. Ceux d'un module donnent MODULES
+                (app/modules/registre.py), comme l'application livrée.
+            ajouter: Ajoute des routes à l'API.
+            **changements: Réglages à remplacer.
+
+        Yields:
+            Le navigateur.
+        """
+        reglages = replace(self.reglages, **changements)
+        api = self.api = creer_api(reglages, modules=modules)
+        api.add_api_route("/api/essai", lambda: "ouvert", dependencies=[connecte()])
+        if ajouter is not None:
+            ajouter(api)
+        with navigateur(assembler(api, reglages), f"{client}.exemple.ci", "https") as visite:
+            yield visite
+
+    def faire[T](self, travail: Callable[[Base], Coroutine[Any, Any, T]]) -> T:
+        """Fait un travail dans la base, avec le compte de l'application.
+
+        Args:
+            travail: Fonction asynchrone qui reçoit la base.
+
+        Returns:
+            Ce que le travail rend.
+        """
+
+        async def dedans() -> T:
+            """Ouvre la base et fait le travail.
+
+            Returns:
+                Ce que le travail rend.
+            """
+            async with ouverte(self.adresses.application) as base:
+                return await travail(base)
+
+        return asyncio.run(dedans())
+
+    def inscrire(
+        self,
+        email: str = EMAIL,
+        *,
+        role: str = MEMBRE,
+        client: UUID | None = None,
+        choisi: bool = True,
+    ) -> Compte:
+        """Ajoute un compte.
+
+        Args:
+            email: Son adresse.
+            role: Son rôle.
+            client: Son client, « acme » par défaut.
+            choisi: Faux s'il n'a pas encore de mot de passe.
+
+        Returns:
+            Le compte.
+        """
+
+        async def ajouter(base: Base) -> Compte:
+            """Ajoute le compte.
+
+            Args:
+                base: La base ouverte.
+
+            Returns:
+                Le compte.
+            """
+            empreinte = await motdepasse.empreinte(MOT_DE_PASSE) if choisi else None
+            return await creer_compte(
+                base, client or self.acme, email, role=role, mot_de_passe=empreinte
+            )
+
+        return self.faire(ajouter)
+
+    def lien(self, compte: Compte) -> str:
+        """Crée un lien pour un compte.
+
+        Args:
+            compte: Le compte.
+
+        Returns:
+            Le jeton.
+        """
+
+        async def creer(base: Base) -> str:
+            """Crée le lien.
+
+            Args:
+                base: La base ouverte.
+
+            Returns:
+                Le jeton.
+            """
+            async with base.session(compte.tenant_id) as session:
+                return await liens.creer(session, compte.id)
+
+        return self.faire(creer)
+
+
+def connecter(visite: TestClient, email: str = EMAIL, mot_de_passe: str = MOT_DE_PASSE) -> Response:
+    """Donne une adresse et un mot de passe.
+
+    Args:
+        visite: Le navigateur.
+        email: Adresse saisie.
+        mot_de_passe: Mot de passe saisi.
+
+    Returns:
+        La réponse.
+    """
+    return visite.post("/api/session", json={"email": email, "mot_de_passe": mot_de_passe})
+
+
+def proteger(visite: TestClient, horloge: Horloge) -> tuple[TOTP, list[str]]:
+    """Active la double authentification d'une personne connectée.
+
+    Args:
+        visite: Son navigateur.
+        horloge: L'heure du test, avancée ensuite : le code d'activation a servi.
+
+    Returns:
+        Le téléphone, et les codes de secours.
+    """
+    reglage = visite.post("/api/compte/double-authentification").json()
+    telephone = TOTP(reglage["secret"])
+    reponse = visite.post(
+        "/api/compte/double-authentification/activation", json={"code": telephone.at(horloge.heure)}
+    )
+    assert reponse.status_code == 200, reponse.text
+    horloge.avancer(timedelta(seconds=60))
+    return telephone, reponse.json()["codes"]

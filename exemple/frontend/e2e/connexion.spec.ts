@@ -1,0 +1,199 @@
+import { expect, type Page, test } from "@playwright/test";
+
+import { NOM_PROJET } from "../src/projet";
+import { codeDuTelephone, eviterLaBascule } from "./telephone";
+
+// Vie d'un compte, du lien reçu à la reconnexion. KORA_LIEN donne ce lien : celui
+// qu'affiche « kora dev » la première fois, ou « kora-wrapper compte inviter ».
+const LIEN = process.env.KORA_LIEN ?? "";
+/** Administrateur du premier parcours, que le second emploie. */
+const administrateur = { email: "", secours: "" };
+const MOT_DE_PASSE = "quatre girafes boivent du bissap";
+
+/**
+ * Donne l'e-mail et le mot de passe sur la page de connexion.
+ *
+ * @param page - La page, déjà à cette adresse.
+ * @param email - Adresse du compte.
+ */
+async function seConnecter(page: Page, email: string) {
+  await expect(page.getByRole("button", { name: "Se connecter" })).toBeEnabled();
+  await page.getByLabel("Adresse e-mail").fill(email);
+  // Au clavier seul, comme le ferait une personne sans souris.
+  await page.keyboard.press("Tab");
+  await page.keyboard.type(MOT_DE_PASSE);
+  await page.keyboard.press("Enter");
+}
+
+/**
+ * Contrôle que rien ne dépasse sur le côté.
+ *
+ * @param page - La page, avec la largeur à essayer.
+ */
+async function tientDansLaPage(page: Page) {
+  const depasse = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(depasse).toBe(0);
+}
+
+// Le second parcours a besoin du compte que le premier crée.
+test.describe.configure({ mode: "serial" });
+
+test("un lien, un mot de passe, un téléphone, puis une reconnexion", async ({ page }) => {
+  // Une attente de 30 secondes est possible, entre deux codes du téléphone.
+  test.setTimeout(90_000);
+  const erreurs: string[] = [];
+  page.on("pageerror", (erreur) => erreurs.push(erreur.message));
+  page.on("console", (ligne) => {
+    // Chrome écrit aussi une ligne pour chaque refus voulu de l'API.
+    const refus = ligne.text().startsWith("Failed to load resource");
+    if (ligne.type() === "error" && !refus) erreurs.push(ligne.text());
+  });
+
+  // Sans compte, l'accueil mène à la connexion ; « kora dev » montre d'abord la bienvenue.
+  await page.goto("/");
+  if (process.env.KORA_DEV === "1") {
+    await page.getByRole("link", { name: "Se connecter" }).click();
+  }
+  await expect(page).toHaveURL(/\/connexion\/$/);
+
+  // Le lien : le jeton quitte l'adresse, et ne sert plus après.
+  await page.goto(LIEN);
+  await expect(page.getByLabel("Adresse e-mail")).toHaveValue(/@/);
+  const email = await page.getByLabel("Adresse e-mail").inputValue();
+  await expect(page).toHaveURL(/\/activer\/$/);
+  await page.getByLabel("Votre nom").fill("Awa Koné");
+  await page.getByLabel("Nouveau mot de passe").fill("azerty");
+  await page.getByRole("button", { name: "Enregistrer et se connecter" }).click();
+  await expect(page.getByLabel("Nouveau mot de passe")).toHaveAccessibleDescription(/12/);
+  await page.getByLabel("Nouveau mot de passe").fill(MOT_DE_PASSE);
+  await page.getByRole("button", { name: "Montrer le mot de passe" }).click();
+  await expect(page.getByLabel("Nouveau mot de passe")).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Enregistrer et se connecter" }).click();
+
+  // « kora dev » n'exige pas la double authentification : on y va soi-même.
+  if (process.env.KORA_DEV === "1") {
+    await page.getByRole("link", { name: "Awa Koné" }).click();
+  }
+  await expect(page).toHaveURL(/\/compte\/$/);
+  await page.getByRole("button", { name: "Activer" }).click();
+  const image = page.getByRole("img", { name: "Image à scanner avec le téléphone" });
+  // Une image bloquée par la politique de sécurité aurait une largeur nulle.
+  await expect
+    .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+    .toBeGreaterThan(100);
+  const secret = await page.getByText(/^([A-Z2-7]{4} ?)+$/).innerText();
+  await eviterLaBascule(page);
+  await page.getByLabel("Code du téléphone").fill(codeDuTelephone(secret));
+  await page.getByRole("button", { name: "Activer" }).click();
+  const codes = page.getByRole("list", { name: "Codes de secours" }).getByRole("listitem");
+  await expect(codes).toHaveCount(10);
+  const secours = await codes.first().innerText();
+  Object.assign(administrateur, { email, secours: await codes.last().innerText() });
+  await page.getByRole("button", { name: "J'ai gardé mes codes" }).click();
+  await expect(page.getByText("Codes de secours restants : 10.")).toBeVisible();
+
+  // Le nom et la déconnexion sont sur l'accueil.
+  await page.getByRole("link", { name: "Retour à l'application" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(NOM_PROJET);
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await expect(page).toHaveURL(/\/connexion\/$/);
+  await page.goBack();
+  if (process.env.KORA_DEV === "1") {
+    await expect(page.getByRole("link", { name: "Se connecter" })).toBeVisible();
+  } else {
+    await expect(page).toHaveURL(/\/connexion\//);
+  }
+
+  // Reconnexion avec le téléphone ; on revient à la page demandée.
+  await page.goto("/compte/?depuis=essai");
+  await expect(page).toHaveURL(/\/connexion\/\?retour=/);
+  await seConnecter(page, email);
+  await expect(page.getByLabel("Code du téléphone")).toBeFocused();
+  await page.keyboard.type(codeDuTelephone(secret, 1));
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/compte\/\?depuis=essai$/);
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await expect(page).toHaveURL(/\/connexion\/$/);
+
+  // Puis avec un code de secours, qui ne sert qu'une fois.
+  await seConnecter(page, email);
+  await page.getByRole("button", { name: "Téléphone perdu ?" }).click();
+  await page.keyboard.type(secours);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("link", { name: "Awa Koné" })).toBeVisible();
+  await page.getByRole("link", { name: "Awa Koné" }).click();
+  await expect(page.getByText("Codes de secours restants : 9.")).toBeVisible();
+
+  await page.goto(LIEN);
+  await expect(page.getByRole("alert").first()).toContainText(/ne sert plus|plus valable/);
+  expect(erreurs).toEqual([]);
+});
+
+test("un rôle, une invitation, puis un compte désactivé", async ({ browser, page }) => {
+  // Le nom le plus long permis, sans espace : la page doit le couper, même étroite.
+  const role = `Caisse${"é".repeat(54)}`;
+  const courriel = "koffi@essai.test";
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/connexion/");
+  await seConnecter(page, administrateur.email);
+  await page.getByRole("button", { name: "Téléphone perdu ?" }).click();
+  await page.keyboard.type(administrateur.secours);
+  await page.keyboard.press("Enter");
+
+  // Un rôle, sans la souris.
+  await page.getByRole("link", { name: "Rôles" }).click();
+  const creer = page.getByRole("button", { name: "Créer un rôle" });
+  await creer.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Nom du rôle")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(creer).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(role);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Rôle créé.")).toBeVisible();
+  await expect(page.getByText(role)).toBeVisible();
+  await tientDansLaPage(page);
+
+  // Une invitation, dont le lien ne se montre qu'une fois.
+  await page.getByRole("link", { name: "Utilisateurs" }).click();
+  await page.getByRole("button", { name: "Inviter une personne" }).click();
+  await page.getByLabel("Adresse e-mail").fill(courriel);
+  await page.getByRole("dialog").getByLabel("Rôle").selectOption({ label: role });
+  await page.getByRole("button", { name: "Créer le lien" }).click();
+  const lien = await page.getByLabel("Lien à envoyer").inputValue();
+  await tientDansLaPage(page);
+  await page.getByRole("button", { name: "Fermer" }).click();
+  await expect(page.getByText("Invitation en attente")).toBeVisible();
+  await tientDansLaPage(page);
+
+  // La personne entre, dans un autre navigateur, et ne voit pas ce que son rôle ne permet pas.
+  const autre = await browser.newContext();
+  const koffi = await autre.newPage();
+  await koffi.goto(lien);
+  await koffi.getByLabel("Votre nom").fill("Koffi Yao");
+  await koffi.getByLabel("Nouveau mot de passe").fill(MOT_DE_PASSE);
+  await koffi.getByRole("button", { name: "Enregistrer et se connecter" }).click();
+  await expect(koffi.getByRole("link", { name: "Koffi Yao" })).toBeVisible();
+  await expect(koffi.getByRole("link", { name: "Utilisateurs" })).toHaveCount(0);
+  // Par la page : le navigateur est parfois seul à connaître le nom du serveur.
+  expect(await koffi.evaluate(async () => (await fetch("/api/utilisateurs")).status)).toBe(403);
+  await koffi.goto("/utilisateurs/");
+  await expect(koffi.getByText("ne donne pas accès à cette page")).toBeVisible();
+
+  // Son compte est désactivé : sa page suivante le mène à la connexion.
+  await page.getByLabel("Chercher un nom ou une adresse").fill("yao");
+  await page.getByText("Koffi Yao").click();
+  await page.getByRole("button", { name: "Désactiver" }).click();
+  // Le curseur part du choix sans risque.
+  await expect(page.getByRole("button", { name: "Annuler" })).toBeFocused();
+  await page.getByRole("dialog").getByRole("button", { name: "Désactiver" }).click();
+  await expect(page.getByText("Compte désactivé.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Réactiver" })).toBeFocused();
+  await koffi.goto("/compte/");
+  await expect(koffi).toHaveURL(/\/connexion\//);
+  await autre.close();
+});

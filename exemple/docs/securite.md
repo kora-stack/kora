@@ -1,0 +1,90 @@
+# Exemple : sécurité
+
+Ce document fixe les règles de sécurité du projet. Elles s'imposent à tout ce qui s'écrit, et la revue de code les vérifie. L'application de départ sépare les clients dans sa base, demande une connexion et n'ouvre à chacun que ce que son rôle permet.
+
+## Secrets et configuration
+
+- Aucun secret dans le code ni dans le dépôt. La configuration vit hors du code.
+- `.env.example` liste les variables que vous pouvez régler, sans aucune valeur. Les fichiers `.env` sont écartés du dépôt par `.gitignore`.
+- L'application refuse de démarrer avec un secret par défaut.
+
+## Isolation des clients
+
+Exemple est multi-tenant. Isolation retenue : RLS sur base partagée (`rls`).
+
+- Une seule base partagée ; chaque table porte une colonne `tenant_id`.
+- Chaque table a ses règles RLS avec FORCE : elles s'appliquent aussi au propriétaire de la table.
+- L'application se connecte avec un rôle applicatif sans privilège : ni superutilisateur, ni attribut `BYPASSRLS`, qui contourneraient ces règles.
+- `tenant_id` est présent partout, et aucune requête ne s'écrit sans filtre de tenant.
+- L'application refuse de démarrer si l'isolation n'est pas en place.
+- Les fichiers, les canaux temps réel et les politiques de droits sont rangés ou préfixés par tenant.
+- Chaque module teste qu'un client ne voit jamais les données, les fichiers ni les canaux temps réel d'un autre.
+
+Résolution du client : Sous-domaine (`sous-domaine`) : chaque client a son sous-domaine, lu par le serveur frontal Caddy, puis l'application applique les règles RLS de ce client. Le sous-domaine désigne le client, il ne donne aucun droit : les droits viennent de l'utilisateur authentifié et des politiques de ce client.
+
+Client par défaut : `defaut`.
+
+La décision est détaillée dans [adr/0002-multi-tenant.md](adr/0002-multi-tenant.md).
+
+## Comptes et connexion
+
+- Un compte appartient à un seul client. Personne ne crée le sien : on entre par un lien, qui sert une fois, pendant 24 heures.
+- Mot de passe de 12 caractères au moins, refusé s'il est courant ou trop proche de l'adresse e-mail. Seule son empreinte est gardée (Argon2id).
+- Double authentification par un code du téléphone, avec dix codes de secours. Un rôle qui contient un droit sensible, comme celui d'administrateur, ne permet rien sans elle ; les autres personnes l'activent si elles le veulent. Sous `kora dev`, elle n'est pas exigée.
+- Les essais ratés font attendre de plus en plus longtemps, jusqu'à 15 minutes. Après 100 échecs de suite, le compte est bloqué jusqu'à un nouveau lien. La réponse ne dit jamais si le compte existe.
+- Une demande de plus de 1 Mio est refusée. L'envoi de fichiers n'est pas encore fourni.
+- La session est dans un cookie que les scripts de la page ne peuvent pas lire. Chacun voit ses sessions ouvertes sur `/compte/` et peut les fermer. Changer de mot de passe ferme les autres.
+- Une demande venue d'un autre site est refusée (CSRF), et la politique de sécurité des pages (CSP) refuse tout script qui ne vient pas de l'application.
+- Toute route dit qui peut s'en servir : `droit("…")`, `connecte()` ou `publique()`. L'application refuse de démarrer s'il en manque une.
+
+Sans domaine, donc en HTTP, un mot de passe passe en clair sur le réseau : la page de connexion le dit. Donnez un domaine à toute installation réelle.
+
+## Droits
+
+- Trois rôles sont fournis : administrateur (tout), membre et lecteur. Chaque client crée les siens sur `/roles/`, et ils ne valent que chez lui.
+- Chaque module déclare ses droits, que les rôles réunissent. Casbin décide, à chaque demande, avec des règles qui portent le client.
+- Un droit retiré ne sert plus dès la demande suivante, même si la personne est connectée.
+- Gérer les utilisateurs (`comptes.gerer`) et les rôles (`roles.gerer`) sont deux droits sensibles. Chaque geste redemande le mot de passe s'il date de plus de 15 minutes, et s'écrit au journal avec son auteur.
+- Personne ne donne un droit qu'il n'a pas, ni n'agit sur une personne qui a des droits qu'il n'a pas.
+- Il reste toujours un administrateur actif. Personne ne désactive son propre compte.
+- Désactiver un compte le déconnecte partout et annule le lien qu'il attendait. Ses données restent.
+- Chaque module teste que ses droits autorisent et refusent ce qu'ils doivent.
+- Le journal des demandes n'écrit pas ce que les gens cherchent, souvent un nom.
+
+## Panne de la base
+
+Si PostgreSQL s'arrête, l'application continue en lecture seule, d'après une copie de secours qu'elle tient sur le disque du serveur.
+
+- Les personnes déjà connectées le restent, avec leurs droits. Une page dit que la base est arrêtée ; les données, elles, ne s'affichent pas.
+- Rien ne s'enregistre et personne ne se connecte. Une seule exception : se déconnecter marche, et tient au retour de la base.
+- Tout ce que la copie ne connaît pas est refusé. Un droit retiré juste avant la panne l'est aussi dans la copie, une seconde après ; une minute après s'il l'a été par une commande du serveur.
+- Les sessions finissent comme d'habitude, après 8 heures sans activité ou 7 jours. Une copie de plus de 7 jours ne sert plus.
+- La copie de chaque client est chiffrée avec une clé tirée de `KORA_SECRET`, et refusée si un seul octet a changé. Elle contient le nom, l'adresse e-mail et le rôle des seules personnes connectées, et l'empreinte de leur session. Ni mot de passe, ni secret de téléphone, ni donnée d'un module.
+- La clé est sur le même serveur : la copie ne protège pas d'une personne qui en a déjà pris le contrôle.
+
+Une route qui n'a pas besoin de la base, comme la lecture d'une machine, sert encore pendant la panne : donnez-lui `droit("…")` sans `SessionDuClient`. Avec `SessionDuClient`, elle répond 503 et la page explique pourquoi.
+
+## Socle applicatif
+
+Ces protections font partie du socle Kora Stack, mais ne sont pas encore en place.
+
+- Journal d'audit chaîné de chaque action sensible.
+- Analyse antivirus de chaque fichier envoyé, avant son stockage.
+
+## Dépendances
+
+- Fichiers de verrouillage des dépendances obligatoires.
+- Aucun paquet avec une CVE critique.
+- La CI cherche les failles connues de ce qui est livré avec l'application. Côté API, la moindre faille l'arrête, car pip-audit ne donne pas la gravité. Mettez le paquet à jour : `uv lock --project backend --upgrade-package <paquet>`.
+- Une faille sans correction, qui ne touche pas le projet, s'accepte en équipe : ajoutez `--ignore-vuln <identifiant>` à la commande de `.github/workflows/ci.yml`, avec la raison en commentaire.
+
+## Revue de code
+
+- Toute modification passe par une PR, avec au moins une validation humaine.
+- Le relecteur vérifie : sécurité, présence de `tenant_id` et isolation, droits Casbin, typage strict, contrat OpenAPI à jour, tests ajoutés, documentation et CHANGELOG à jour.
+- Aucune ligne d'attribution à un outil dans les commits ni dans les PR ; la CI les refuse.
+
+## À compléter
+
+- Modélisation des menaces de chaque module, avant sa première PR.
+- Sécurité de l'installation (réseau, accès, sauvegardes) : voir [exploitation.md](exploitation.md).

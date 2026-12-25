@@ -1,0 +1,12 @@
+# Projet Kora Stack : réponses données à « kora new » (organisation, stack, multi-tenant). Ce fichier ne contient aucun secret.
+version: 1
+nom: Exemple
+identifiant: exemple
+organisation: acme
+stack: fastapi-next
+multi_tenant:
+  actif: true
+  isolation: rls
+  resolution: sous-domaine
+paquet:
+  version: 0.1.0

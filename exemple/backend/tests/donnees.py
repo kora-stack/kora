@@ -1,0 +1,525 @@
+"""Outils des tests qui parlent à une vraie base PostgreSQL.
+
+La base vient de « kora test », qui la crée puis l'efface. Les montages
+« base_vide » et « base_a_jour » (conftest.py) la donnent aux tests.
+"""
+
+import asyncio
+import base64
+import contextlib
+import time
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import Connection
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.orm import Mapped, mapped_column
+from starlette.types import ASGIApp
+
+from app import horloge
+from app.base import migrer
+from app.base.connexion import Base
+from app.base.modeles import DuClient, Modele
+from app.base.tables import creer_table_du_client
+from app.comptes.modeles import Compte
+from app.droits.modeles import MEMBRE, DroitDuRole, Role, VersionDesDroits
+from app.principal import creer_api
+from app.reglages import Reglages
+
+SECRET = base64.b64encode(bytes(range(32))).decode()
+"""Secret de l'application pendant les tests. Il ne protège rien."""
+
+PAGE = """<!doctype html><script src="/_next/static/a1b2.js"></script>
+<script>self.essai = "é < à"</script><script id="b">alert(1)</script>"""
+"""Page compilée d'exemple, avec deux scripts écrits dans la page."""
+
+
+@dataclass(frozen=True, slots=True)
+class Adresses:
+    """Les deux comptes de la base de test.
+
+    Attributes:
+        application: Adresse avec le compte de l'application, sans privilège.
+        proprietaire: Adresse avec le compte qui possède les tables.
+    """
+
+    application: str
+    proprietaire: str
+
+
+class Facture(DuClient, Modele):
+    """Table d'exemple, créée par « creer_factures ».
+
+    Attributes:
+        numero: Numéro de la facture, unique chez un même client.
+        montant: Montant, en décimal comme toute somme d'argent.
+    """
+
+    __tablename__ = "factures_de_test"
+
+    numero: Mapped[str]
+    montant: Mapped[Decimal] = mapped_column(sa.Numeric(14, 2))
+
+
+def socle(reglages: Reglages) -> FastAPI:
+    """Crée l'API sans aucun module du projet.
+
+    Les tests du socle ajoutent leurs propres routes et leurs propres droits. Ils
+    passent ainsi de la même façon quels que soient les modules du projet.
+
+    Args:
+        reglages: Réglages de l'application.
+
+    Returns:
+        L'API, à compléter puis à donner à « assembler ».
+    """
+    return creer_api(reglages, modules=())
+
+
+def navigateur(application: ASGIApp, hote: str = "testserver", schema: str = "http") -> TestClient:
+    """Ouvre un navigateur simulé, dont les demandes viennent de l'application.
+
+    Args:
+        application: Application entière, rendue par « assembler » ou « creer ».
+        hote: Nom de serveur visité.
+        schema: « http » ou « https ».
+
+    Returns:
+        Un client qui annonce l'adresse de la page, comme un vrai navigateur.
+    """
+    adresse = f"{schema}://{hote}"
+    return TestClient(application, base_url=adresse, headers={"origin": adresse})
+
+
+def en_proprietaire[T](
+    adresses: Adresses, travail: Callable[[AsyncEngine], Coroutine[Any, Any, T]]
+) -> T:
+    """Fait un travail avec le compte propriétaire, hors de toute application.
+
+    Args:
+        adresses: Adresses de la base de test.
+        travail: Fonction asynchrone qui reçoit le moteur, comme « migrer.monter ».
+
+    Returns:
+        Ce que le travail rend.
+    """
+
+    async def faire() -> T:
+        """Ouvre la base, fait le travail et la referme.
+
+        Returns:
+            Ce que le travail rend.
+        """
+        moteur = migrer.ouvrir(adresses.proprietaire)
+        try:
+            return await travail(moteur)
+        finally:
+            await moteur.dispose()
+
+    # Dans un fil à part : un test asynchrone a déjà une boucle en marche.
+    with ThreadPoolExecutor(1) as fil:
+        return fil.submit(asyncio.run, faire()).result()
+
+
+def en_transaction[T](adresses: Adresses, travail: Callable[[Connection], T]) -> T:
+    """Fait un travail avec le compte propriétaire, dans une transaction.
+
+    Args:
+        adresses: Adresses de la base de test.
+        travail: Fonction ordinaire qui reçoit la connexion.
+
+    Returns:
+        Ce que le travail rend.
+    """
+
+    async def faire(moteur: AsyncEngine) -> T:
+        """Fait le travail et le valide.
+
+        Args:
+            moteur: Moteur du compte propriétaire.
+
+        Returns:
+            Ce que le travail rend.
+        """
+        async with moteur.begin() as connexion:
+            return await connexion.run_sync(travail)
+
+    return en_proprietaire(adresses, faire)
+
+
+def executer(adresses: Adresses, *ordres: str) -> None:
+    """Exécute des ordres SQL avec le compte propriétaire, tous ou aucun.
+
+    Args:
+        adresses: Adresses de la base de test.
+        *ordres: Ordres SQL.
+    """
+
+    def faire(connexion: Connection) -> None:
+        """Exécute les ordres l'un après l'autre.
+
+        Args:
+            connexion: Connexion du compte propriétaire.
+        """
+        for ordre in ordres:
+            connexion.execute(sa.text(ordre))
+
+    en_transaction(adresses, faire)
+
+
+def vider(adresses: Adresses) -> None:
+    """Retire tout ce que les migrations et les tests ont créé.
+
+    Args:
+        adresses: Adresses de la base de test.
+    """
+
+    def faire(connexion: Connection) -> None:
+        """Supprime les objets, sans toucher aux droits préparés par Kora.
+
+        Args:
+            connexion: Connexion du compte propriétaire.
+        """
+        connexion.execute(sa.text("drop schema if exists kora cascade"))
+        for genre, nom in connexion.execute(
+            sa.text("""
+                select case relkind when 'm' then 'materialized view' when 'v' then 'view'
+                       else 'table' end, relname
+                from pg_class where relnamespace = 'public'::regnamespace
+                and relkind in ('r', 'p', 'v', 'm')
+            """)
+        ).all():
+            connexion.execute(sa.text(f'drop {genre} if exists public."{nom}" cascade'))
+        connexion.execute(
+            sa.text("drop function if exists public.kora_tenant, public.kora_version")
+        )
+
+    en_transaction(adresses, faire)
+
+
+def mettre_a_jour(adresses: Adresses) -> None:
+    """Applique toutes les migrations du projet.
+
+    Args:
+        adresses: Adresses de la base de test.
+    """
+    en_proprietaire(adresses, migrer.monter)
+
+
+def creer_factures(adresses: Adresses) -> None:
+    """Crée la table de « Facture », comme une migration le ferait.
+
+    Args:
+        adresses: Adresses d'une base à jour.
+    """
+
+    def faire(connexion: Connection) -> None:
+        """Joue la migration.
+
+        Args:
+            connexion: Connexion du compte propriétaire.
+        """
+        with Operations.context(MigrationContext.configure(connexion)):
+            creer_table_du_client(
+                Facture.__tablename__,
+                sa.Column("numero", sa.Text, nullable=False),
+                sa.Column("montant", sa.Numeric(14, 2), nullable=False),
+                # Contrôlée à la validation seulement : une route peut donc finir sans
+                # erreur, et sa validation échouer.
+                sa.UniqueConstraint("tenant_id", "numero", deferrable=True, initially="DEFERRED"),
+            )
+
+    en_transaction(adresses, faire)
+
+
+def creer_client(adresses: Adresses, nom: str, *, actif: bool = True) -> UUID:
+    """Ajoute un client à l'application.
+
+    Args:
+        adresses: Adresses d'une base à jour.
+        nom: Nom court du client.
+        actif: Faux pour un client suspendu.
+
+    Returns:
+        L'identifiant du client.
+    """
+    return en_transaction(
+        adresses,
+        lambda connexion: connexion.execute(
+            sa.text("""
+                insert into kora.tenants (id, identifiant, nom, actif)
+                values (gen_random_uuid(), :nom, :nom, :actif) returning id
+            """),
+            {"nom": nom, "actif": actif},
+        ).scalar_one(),
+    )
+
+
+@contextlib.asynccontextmanager
+async def ouverte(adresse: str) -> AsyncGenerator[Base]:
+    """Ouvre la base comme l'application le fait, et la referme ensuite.
+
+    Args:
+        adresse: Adresse à ouvrir.
+
+    Yields:
+        La base.
+    """
+    base = Base(adresse)
+    try:
+        await base.ouvrir()
+        yield base
+    finally:
+        await base.fermer()
+
+
+@dataclass
+class Horloge:
+    """Heure des tests, donnée par le montage « horloge ». Elle n'avance pas seule.
+
+    Attributes:
+        heure: L'heure que l'application croit être.
+    """
+
+    heure: datetime = field(default_factory=lambda: datetime(2026, 1, 5, 8, tzinfo=UTC))
+
+    def avancer(self, duree: timedelta) -> None:
+        """Fait passer du temps.
+
+        Args:
+            duree: Temps à ajouter.
+        """
+        self.heure += duree
+
+
+async def creer_compte(
+    base: Base, client: UUID, email: str, *, role: str = MEMBRE, mot_de_passe: str | None = None
+) -> Compte:
+    """Ajoute un compte à un client.
+
+    Args:
+        base: La base ouverte.
+        client: Client du compte.
+        email: Adresse e-mail, écrite telle quelle dans la base.
+        role: Clé de son rôle, fourni ou rendu par « creer_role ».
+        mot_de_passe: Empreinte du mot de passe, ou None s'il n'est pas choisi.
+
+    Returns:
+        Le compte.
+    """
+    compte = Compte(
+        email=email,
+        nom=email.partition("@")[0],
+        mot_de_passe=mot_de_passe,
+        cree_le=horloge.maintenant(),
+    )
+    compte.donner_le_role(role)
+    async with base.session(client) as session:
+        session.add(compte)
+    return compte
+
+
+async def creer_role(base: Base, client: UUID, nom: str, *droits: str) -> str:
+    """Ajoute un rôle à un client, sans passer par l'API.
+
+    Args:
+        base: La base ouverte.
+        client: Le client.
+        nom: Nom du rôle.
+        *droits: Ses droits.
+
+    Returns:
+        La clé du rôle.
+    """
+    role = Role(nom=nom)
+    async with base.session(client) as session:
+        session.add(role)
+        await session.flush()
+        session.add_all(DroitDuRole(role_id=role.id, droit=droit) for droit in droits)
+        await changer_de_version(session)
+    return str(role.id)
+
+
+async def changer_de_version(session: AsyncSession) -> None:
+    """Dit à l'application que les rôles du client ont changé.
+
+    Args:
+        session: Session de la base, ouverte sur le client.
+    """
+    await session.execute(
+        insert(VersionDesDroits)
+        .values(version=1)
+        .on_conflict_do_update(
+            index_elements=[VersionDesDroits.tenant_id],
+            set_={"version": VersionDesDroits.version + 1},
+        )
+    )
+
+
+def par_un_relais(adresse: str, port: int) -> str:
+    """Fait passer une adresse par un port de cette machine.
+
+    Args:
+        adresse: Adresse PostgreSQL.
+        port: Port du relais.
+
+    Returns:
+        La même adresse, avec le même compte, qui vise le relais.
+    """
+    return make_url(adresse).set(host="127.0.0.1", port=port).render_as_string(hide_password=False)
+
+
+def attendre(condition: Callable[[], bool]) -> None:
+    """Attend un travail de fond de l'application.
+
+    Args:
+        condition: Ce qui doit devenir vrai, en 10 secondes au plus.
+    """
+    fin = time.monotonic() + 10
+    while not condition():
+        assert time.monotonic() < fin, "la condition attendue n'arrive pas"
+        time.sleep(0.02)
+
+
+@contextlib.contextmanager
+def relais_a_part(adresse: str) -> Generator[Interrupteur]:
+    """Met un relais devant PostgreSQL, pour un test qui n'est pas asynchrone.
+
+    Args:
+        adresse: Adresse PostgreSQL à atteindre.
+
+    Yields:
+        De quoi couper et rétablir la base. Elle répond au début.
+    """
+    boucle = asyncio.new_event_loop()
+    # Fermée en dernier, même si le test échoue.
+    with contextlib.closing(boucle), ThreadPoolExecutor(1) as fil:
+        fil.submit(boucle.run_forever)
+        interrupteur = Interrupteur(Relais(adresse), boucle, adresse)
+        interrupteur.retablir()
+        try:
+            yield interrupteur
+        finally:
+            interrupteur.couper()
+            boucle.call_soon_threadsafe(boucle.stop)
+
+
+class Interrupteur:
+    """Coupe et rétablit PostgreSQL pour l'application d'un test.
+
+    Attributes:
+        adresse: Adresse à donner à l'application.
+    """
+
+    def __init__(self, relais: Relais, boucle: asyncio.AbstractEventLoop, adresse: str) -> None:
+        """Prépare l'interrupteur.
+
+        Args:
+            relais: Relais à commander.
+            boucle: Boucle où il travaille, dans un autre fil.
+            adresse: Adresse PostgreSQL à atteindre.
+        """
+        self._relais = relais
+        self._boucle = boucle
+        self._cible = adresse
+        self._coupe = True
+
+    @property
+    def adresse(self) -> str:
+        """Donne l'adresse du relais.
+
+        Returns:
+            L'adresse, avec le même compte.
+        """
+        return par_un_relais(self._cible, self._relais.port)
+
+    def couper(self) -> None:
+        """Arrête PostgreSQL pour l'application, s'il ne l'est pas déjà."""
+        if not self._coupe:
+            self._coupe = True
+            asyncio.run_coroutine_threadsafe(self._relais.couper(), self._boucle).result(10)
+
+    def retablir(self) -> None:
+        """Relance PostgreSQL pour l'application."""
+        self._coupe = False
+        asyncio.run_coroutine_threadsafe(self._relais.ouvrir(), self._boucle).result(10)
+
+
+class Relais:
+    """Port de cette machine qui mène à PostgreSQL, et qui peut être coupé.
+
+    Le couper imite l'arrêt de PostgreSQL, sans toucher au vrai.
+
+    Attributes:
+        port: Port d'écoute, le même après chaque reprise.
+    """
+
+    def __init__(self, adresse: str) -> None:
+        """Prépare le relais, sans encore l'ouvrir.
+
+        Args:
+            adresse: Adresse PostgreSQL à atteindre.
+        """
+        cible = make_url(adresse)
+        self._cible = (cible.host or "127.0.0.1", cible.port or 5432)
+        self.port = 0
+        self._serveur: asyncio.Server | None = None
+        self._liens: set[asyncio.StreamWriter] = set()
+
+    async def ouvrir(self) -> None:
+        """Laisse passer les connexions."""
+        self._serveur = await asyncio.start_server(self._relier, "127.0.0.1", self.port)
+        self.port = self._serveur.sockets[0].getsockname()[1]
+
+    async def couper(self) -> None:
+        """Coupe les connexions en cours et refuse les suivantes."""
+        assert self._serveur is not None
+        self._serveur.close()
+        for lien in list(self._liens):
+            lien.transport.abort()
+        await self._serveur.wait_closed()
+
+    async def _relier(self, lecture: asyncio.StreamReader, ecriture: asyncio.StreamWriter) -> None:
+        """Relie un visiteur à PostgreSQL, jusqu'à la fin de l'un des deux.
+
+        Args:
+            lecture: Ce que le visiteur envoie.
+            ecriture: Ce qu'il reçoit.
+        """
+        lecture_base, ecriture_base = await asyncio.open_connection(*self._cible)
+        self._liens |= {ecriture, ecriture_base}
+        try:
+            async with asyncio.TaskGroup() as groupe:
+                groupe.create_task(self._copier(lecture, ecriture_base))
+                groupe.create_task(self._copier(lecture_base, ecriture))
+        finally:
+            self._liens -= {ecriture, ecriture_base}
+
+    @staticmethod
+    async def _copier(lecture: asyncio.StreamReader, ecriture: asyncio.StreamWriter) -> None:
+        """Recopie un sens de la conversation.
+
+        Args:
+            lecture: D'où viennent les octets.
+            ecriture: Où ils vont. Fermée à la fin.
+        """
+        try:
+            while morceau := await lecture.read(65536):
+                ecriture.write(morceau)
+                await ecriture.drain()
+        except ConnectionError:
+            pass
+        finally:
+            ecriture.close()

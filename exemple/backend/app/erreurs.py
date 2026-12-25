@@ -1,0 +1,510 @@
+"""Erreurs de l'API : réponses au format RFC 9457 et compte rendu au journal.
+
+Quatre sortes d'erreurs arrivent ici, et toutes repartent avec la même forme,
+« Probleme », décrite dans contrats/commun.yaml :
+
+- celles qu'une route lève exprès, avec HTTPException ;
+- les données qui ne suivent pas la forme demandée ;
+- la base de données absente, qui donne une réponse 503 ;
+- les erreurs imprévues, dont le client ne reçoit qu'une référence.
+
+Example:
+    Refuser une demande depuis une route ; ce module fait le reste::
+
+        from fastapi import HTTPException
+
+        raise HTTPException(409, "Cette facture est déjà réglée.")
+"""
+
+import logging
+import secrets
+import traceback
+from collections.abc import Mapping
+from http import HTTPStatus
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import Response
+from starlette.exceptions import HTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.base.connexion import ATTENTE, BaseIndisponibleError
+from app.contrats.commun import ErreurDeChamp, Probleme
+from app.diagnostic import Endroit, expliquer
+from app.reglages import RACINE, Reglages
+from app.saisie import SaisieRefuseeError
+
+journal = logging.getLogger("app")
+
+# Nom court de chaque erreur, en français. Un code absent garde son nom anglais.
+TITRES = {
+    400: "Demande incorrecte",
+    401: "Connexion nécessaire",
+    403: "Accès refusé",
+    404: "Introuvable",
+    405: "Méthode non admise",
+    409: "Conflit",
+    413: "Contenu trop volumineux",
+    415: "Format non pris en charge",
+    422: "Données refusées",
+    429: "Trop de demandes",
+    500: "Erreur interne",
+    503: "Service indisponible",
+}
+# Phrase donnée quand la route n'en a pas fourni.
+DETAILS = {
+    404: "Cette adresse n'existe pas.",
+    405: "Cette adresse n'accepte pas cette méthode.",
+}
+
+# Ce qui ne va pas dans un champ, d'après le genre que Pydantic donne à l'erreur. Les
+# mots entre accolades viennent de lui aussi. Un genre absent garde sa phrase anglaise.
+_ENTIER = "Un nombre entier est attendu."
+_NOMBRE = "Un nombre est attendu."
+_TROP_GRAND = "Ce nombre est trop grand."
+_TROP_DE_CHIFFRES = "Ce nombre a trop de chiffres."
+_DATE = "Une date est attendue."
+_OUI_NON = "Un oui ou un non est attendu."
+_IDENTIFIANT = "Un identifiant est attendu."
+_OBJET = "Un objet est attendu."
+CHAMPS = {
+    "missing": "Ce champ est obligatoire.",
+    "extra_forbidden": "Ce champ n'existe pas.",
+    "string_type": "Un texte est attendu.",
+    "string_unicode": "Ce texte contient un caractère interdit.",
+    "string_too_short": "{min_length} caractères au moins.",
+    "string_too_long": "{max_length} caractères au plus.",
+    "int_type": _ENTIER,
+    "int_parsing": _ENTIER,
+    "int_parsing_size": _TROP_GRAND,
+    "int_from_float": _ENTIER,
+    "greater_than": "Plus de {gt}.",
+    "less_than": "Moins de {lt}.",
+    "greater_than_equal": "{ge} au moins.",
+    "less_than_equal": "{le} au plus.",
+    "decimal_type": _NOMBRE,
+    "decimal_parsing": _NOMBRE,
+    "finite_number": _NOMBRE,
+    "decimal_max_places": "{decimal_places} chiffres au plus après la virgule.",
+    # Pydantic compte aussi les chiffres d'après la virgule : 0,333333333333333 en a trop
+    # sans être grand.
+    "decimal_max_digits": _TROP_DE_CHIFFRES,
+    "decimal_whole_digits": _TROP_GRAND,
+    "date_type": _DATE,
+    "date_parsing": _DATE,
+    "date_from_datetime_parsing": _DATE,
+    "date_from_datetime_inexact": _DATE,
+    "bool_type": _OUI_NON,
+    "bool_parsing": _OUI_NON,
+    "uuid_type": _IDENTIFIANT,
+    "uuid_parsing": _IDENTIFIANT,
+    "list_type": "Une liste est attendue.",
+    "dict_type": _OBJET,
+    "model_type": _OBJET,
+    "model_attributes_type": _OBJET,
+    "json_invalid": "Le contenu n'est pas du JSON bien écrit.",
+}
+
+# Sans 0, 1, I, L, O et U : la référence se dicte au téléphone.
+ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+class ProblemeError(HTTPException):
+    """Refus que la page doit reconnaître, ou qui nomme des champs.
+
+    Une route la lève comme HTTPException, qui suffit dans les autres cas.
+
+    Attributes:
+        genre: Désigne ce genre d'erreur, comme « kora:preuve-necessaire ».
+        erreurs: Champs refusés, ou None.
+
+    Example:
+        Refuser un champ après un contrôle que le contrat ne sait pas exprimer::
+
+            raise ProblemeError(
+                422, "Cette date est passée.", erreurs=[ErreurDeChamp(champ="body.date", …)]
+            )
+    """
+
+    def __init__(
+        self,
+        code: int,
+        detail: str,
+        *,
+        genre: str = "about:blank",
+        erreurs: list[ErreurDeChamp] | None = None,
+    ) -> None:
+        """Prépare le refus.
+
+        Args:
+            code: Code HTTP.
+            detail: Ce qui s'est passé, pour la personne.
+            genre: Champ « type » de la réponse.
+            erreurs: Champs refusés, s'il y en a.
+        """
+        super().__init__(code, detail)
+        self.genre = genre
+        self.erreurs = erreurs
+
+
+def installer(api: FastAPI, reglages: Reglages) -> None:
+    """Donne à toutes les erreurs d'une application la même forme.
+
+    À appeler une fois, juste après la création de l'application FastAPI.
+
+    Args:
+        api: Application FastAPI à équiper. Elle est modifiée.
+        reglages: Réglages de l'application ; ils décident si le journal reçoit un
+            bloc court (développement) ou la trace complète (production).
+    """
+    # La classe de Starlette, dont hérite celle de FastAPI : les adresses
+    # inconnues lèvent la première, les routes la seconde.
+    api.add_exception_handler(HTTPException, _erreur_http)
+    api.add_exception_handler(RequestValidationError, _donnee_refusee)
+    api.add_exception_handler(SaisieRefuseeError, _saisie_refusee)
+    api.add_exception_handler(BaseIndisponibleError, _base_indisponible)
+    # Un middleware plutôt qu'un gestionnaire : Starlette relance toujours
+    # l'erreur après un gestionnaire général, et le serveur en écrirait la
+    # trace une seconde fois.
+    api.add_middleware(ErreursInternes, reglages=reglages)
+
+
+def repondre(probleme: Probleme, entetes: Mapping[str, str] | None = None) -> Response:
+    """Crée la réponse HTTP qui porte un problème.
+
+    Une route n'en a pas besoin : lever HTTPException suffit. Elle sert au code qui
+    répond hors d'une route, comme un middleware.
+
+    Args:
+        probleme: Le problème à décrire. Son champ « status » donne le code HTTP.
+        entetes: En-têtes à ajouter à la réponse, par exemple « Retry-After ».
+
+    Returns:
+        La réponse, de type « application/problem+json ».
+
+    Example:
+        Répondre depuis un middleware pendant une maintenance::
+
+            probleme = Probleme(
+                type="about:blank",
+                title="Service indisponible",
+                status=503,
+                detail="Maintenance en cours.",
+            )
+            await repondre(probleme, {"retry-after": "120"})(scope, receive, send)
+    """
+    return Response(
+        # Un champ facultatif sans valeur est absent, comme le veut le contrat.
+        probleme.model_dump_json(exclude_none=True),
+        status_code=probleme.status,
+        headers=dict(entetes or {}),
+        media_type="application/problem+json",
+    )
+
+
+def _titre(code: int) -> str:
+    """Donne le nom court d'un code HTTP.
+
+    Args:
+        code: Code HTTP, par exemple 404.
+
+    Returns:
+        Le nom français de TITRES, ou le nom anglais officiel s'il n'y est pas.
+    """
+    return TITRES.get(code) or HTTPStatus(code).phrase
+
+
+async def _erreur_http(_: Request, erreur: Exception) -> Response:
+    """Répond à une erreur levée par une route, ou à une adresse inconnue.
+
+    FastAPI appelle cette fonction ; elle est branchée par « installer ».
+
+    Args:
+        _: La demande reçue, dont la réponse ne dépend pas.
+        erreur: L'erreur levée, toujours une HTTPException.
+
+    Returns:
+        La réponse, avec le code et les en-têtes de l'erreur.
+    """
+    # FastAPI n'appelle cette fonction que pour ce genre d'erreur ; le contrôle
+    # sert au typage. Il en va de même dans _donnee_refusee.
+    assert isinstance(erreur, HTTPException)  # noqa: S101
+    code = erreur.status_code
+    # Sans détail donné par la route, Starlette met le nom anglais du code.
+    detail = erreur.detail
+    if detail == HTTPStatus(code).phrase:
+        detail = DETAILS.get(code, _titre(code) + ".")
+    elif detail == "There was an error parsing the body":
+        # FastAPI, devant un nombre de milliers de chiffres, par exemple.
+        detail = "Le contenu envoyé est illisible."
+    precis = isinstance(erreur, ProblemeError)
+    return repondre(
+        Probleme(
+            type=erreur.genre if precis else "about:blank",
+            title=_titre(code),
+            status=code,
+            detail=detail,
+            erreurs=erreur.erreurs if precis else None,
+        ),
+        # Par exemple « Allow », obligatoire avec le code 405.
+        erreur.headers,
+    )
+
+
+async def _base_indisponible(_: Request, __: Exception) -> Response:
+    """Répond quand la base de données manque.
+
+    FastAPI appelle cette fonction. La raison n'est pas donnée au visiteur ; le
+    journal l'a déjà reçue, une seule fois et non à chaque demande.
+
+    Args:
+        _: La demande reçue, dont la réponse ne dépend pas.
+        __: L'erreur levée, qui n'apprend rien de plus.
+
+    Returns:
+        Une réponse 503, qui dit au navigateur quand réessayer.
+    """
+    return repondre(
+        Probleme(
+            type="about:blank",
+            title=_titre(503),
+            status=503,
+            detail="Les données sont indisponibles pour l'instant. Réessayez dans un moment.",
+        ),
+        {"retry-after": str(int(ATTENTE))},
+    )
+
+
+def _phrase(genre: str, anglais: str, precisions: Mapping[str, object]) -> str:
+    """Dit à la personne ce qui ne va pas dans un champ.
+
+    Args:
+        genre: Genre de l'erreur, donné par Pydantic.
+        anglais: Phrase de Pydantic, gardée si CHAMPS n'en a pas pour ce genre.
+        precisions: Ce que Pydantic ajoute, comme la limite dépassée.
+
+    Returns:
+        La phrase à montrer sous le champ.
+    """
+    if genre == "string_too_short" and precisions.get("min_length") == 1:
+        # « 1 caractères au moins » ne dirait pas que le champ est vide.
+        genre = "missing"
+    return CHAMPS.get(genre, "{msg}").format(msg=anglais, **precisions)
+
+
+async def _donnee_refusee(requete: Request, erreur: Exception) -> Response:
+    """Répond à des données refusées, en nommant chaque champ en cause.
+
+    FastAPI appelle cette fonction quand une demande ne suit pas la forme annoncée
+    par la route. Le terminal reçoit aussi une ligne par champ.
+
+    Args:
+        requete: La demande reçue, pour la nommer dans le journal.
+        erreur: Le refus, toujours une RequestValidationError.
+
+    Returns:
+        Une réponse 422, dont « erreurs » liste les champs refusés.
+    """
+    assert isinstance(erreur, RequestValidationError)  # noqa: S101
+    # « loc » est le chemin du champ : ("body", "lignes", 0, "montant")
+    # devient « body.lignes.0.montant ».
+    return _refuser_les_champs(
+        requete,
+        [
+            ErreurDeChamp(
+                champ=".".join(str(partie) for partie in refus["loc"]),
+                message=_phrase(refus["type"], refus["msg"], refus.get("ctx", {})),
+            )
+            for refus in erreur.errors()
+        ],
+    )
+
+
+async def _saisie_refusee(requete: Request, erreur: Exception) -> Response:
+    """Répond à une saisie que le métier d'un module refuse (app/saisie.py).
+
+    Args:
+        requete: La demande reçue.
+        erreur: Le refus, toujours une SaisieRefuseeError.
+
+    Returns:
+        La même réponse 422 que pour une donnée d'une autre forme que le contrat.
+    """
+    assert isinstance(erreur, SaisieRefuseeError)  # noqa: S101
+    return _refuser_les_champs(
+        requete,
+        [
+            ErreurDeChamp(champ=f"body.{champ}", message=raison)
+            for champ, raison in erreur.refus.items()
+        ],
+    )
+
+
+def _refuser_les_champs(requete: Request, champs: list[ErreurDeChamp]) -> Response:
+    """Répond que des champs ne conviennent pas, et l'écrit au journal.
+
+    Args:
+        requete: La demande reçue, pour la nommer dans le journal.
+        champs: Les champs, et ce qui ne va pas dans chacun.
+
+    Returns:
+        Une réponse 422, dont « erreurs » liste les champs.
+    """
+    # La valeur reçue n'est pas écrite : ce peut être un mot de passe.
+    journal.warning(
+        "\n  ".join(
+            [
+                f"✗ Données refusées sur {nommer(requete.scope)}",
+                *(f"{champ.champ} : {champ.message}" for champ in champs),
+            ]
+        )
+    )
+    return repondre(
+        Probleme(
+            type="about:blank",
+            title=_titre(422),
+            status=422,
+            detail="Un ou plusieurs champs ne conviennent pas.",
+            erreurs=champs,
+        )
+    )
+
+
+class ErreursInternes:
+    """Middleware qui transforme une erreur imprévue en réponse 500.
+
+    Le client ne voit qu'une référence de huit caractères. Le journal reçoit la
+    même, avec l'explication : l'utilisateur donne la référence au support, qui
+    retrouve l'erreur.
+
+    Attributes:
+        app: Application à protéger.
+        reglages: Réglages, qui décident de la forme du compte rendu.
+    """
+
+    def __init__(self, app: ASGIApp, reglages: Reglages) -> None:
+        """Entoure une application ASGI.
+
+        Args:
+            app: Application à protéger, donnée par FastAPI.
+            reglages: Réglages de l'application.
+        """
+        self.app = app
+        self.reglages = reglages
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Transmet une demande, et répond à la place de l'application si elle échoue.
+
+        Args:
+            scope: Description de la demande, au sens de la norme ASGI.
+            receive: Fonction qui lit la suite de la demande.
+            send: Fonction qui envoie la réponse.
+
+        Raises:
+            Exception: L'erreur d'origine, si la réponse avait déjà commencé : il est
+                alors trop tard pour en envoyer une autre.
+        """
+        # Le démarrage, l'arrêt et les WebSockets ne se terminent pas par une
+        # réponse HTTP : rien à transformer.
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        # Une fois le code et les en-têtes envoyés, il est trop tard pour
+        # répondre 500 : on note donc le moment où la réponse commence.
+        commencee = False
+
+        async def suivre(message: Message) -> None:
+            """Transmet un morceau de réponse, et note que la réponse a commencé.
+
+            Args:
+                message: Morceau de réponse, au sens de la norme ASGI.
+            """
+            nonlocal commencee
+            commencee = commencee or message["type"] == "http.response.start"
+            await send(message)
+
+        try:
+            await self.app(scope, receive, suivre)
+        except Exception as erreur:
+            # La même référence va au client et au journal : elle permet de
+            # retrouver l'erreur sans rien montrer de ses détails.
+            reference = "".join(secrets.choice(ALPHABET) for _ in range(8))
+            journal.error(rapport(erreur, scope, reference, self.reglages))
+            if commencee:
+                # Le début de la réponse est déjà parti : seule la coupure de
+                # la connexion dit au client qu'elle est incomplète.
+                raise
+            reponse = repondre(
+                Probleme(
+                    type="about:blank",
+                    title=_titre(500),
+                    status=500,
+                    detail=f"Une erreur est survenue. Référence à donner au support : {reference}.",
+                    reference=reference,
+                )
+            )
+            await reponse(scope, receive, send)
+
+
+def rapport(erreur: Exception, scope: Scope, reference: str, reglages: Reglages) -> str:
+    """Rédige ce que le journal dit d'une erreur imprévue.
+
+    En production, la trace entière : on ne pourra peut-être pas reproduire
+    l'erreur. En développement, un bloc court, et la trace seulement avec
+    « kora dev --trace ».
+
+    Args:
+        erreur: L'erreur imprévue.
+        scope: Description de la demande qui l'a provoquée.
+        reference: Référence donnée au client.
+        reglages: Réglages, qui décident de la forme.
+
+    Returns:
+        Le texte à écrire dans le journal, sur plusieurs lignes.
+    """
+    entete = f"✗ Erreur sur {nommer(scope)}"
+    trace = "".join(traceback.format_exception(erreur)).rstrip()
+    if not reglages.developpement:
+        return f"{entete}, référence {reference}\n{trace}"
+    lignes = [entete, *expliquer(erreur, RACINE, _route(scope)), f"Référence : {reference}"]
+    if not reglages.trace:
+        return "\n  ".join([*lignes, "Trace complète : kora dev --trace"])
+    return "\n  ".join(lignes) + "\n" + trace
+
+
+def nommer(scope: Scope) -> str:
+    """Nomme une demande dans le journal, par exemple « GET /api/etat ».
+
+    Les paramètres de l'adresse sont laissés de côté : ils peuvent contenir des
+    données personnelles, qui n'ont rien à faire dans un journal.
+
+    Args:
+        scope: Description de la demande.
+
+    Returns:
+        La méthode et le chemin. Un saut de ligne y est remplacé par son code : un
+        visiteur ajouterait sinon de fausses lignes au journal.
+    """
+    chemin = "".join(c if c.isprintable() else repr(c)[1:-1] for c in scope["path"])
+    return f"{scope['method']} {chemin}"
+
+
+def _route(scope: Scope) -> Endroit | None:
+    """Cherche où la route demandée est écrite dans le code.
+
+    Sert quand l'erreur vient d'une bibliothèque sans passer par le projet, par
+    exemple si la réponse d'une route ne suit pas la forme annoncée.
+
+    Args:
+        scope: Description de la demande. FastAPI y range la fonction de la route
+            dans « endpoint » quand il l'a trouvée.
+
+    Returns:
+        La première ligne de la fonction, ou None si aucune route ne correspond.
+    """
+    # FastAPI range la fonction de la route dans « endpoint » quand il la trouve.
+    code = getattr(scope.get("endpoint"), "__code__", None)
+    if code is None:
+        return None
+    return Endroit(code.co_filename, code.co_firstlineno, code.co_name)

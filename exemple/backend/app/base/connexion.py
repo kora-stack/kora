@@ -1,0 +1,423 @@
+"""Connexion à la base, sessions des clients, et ce qui se passe si elle manque.
+
+L'application démarre même sans base : la page s'ouvre, les routes qui ont besoin
+de données répondent 503, et tout reprend seul quand la base revient. En revanche,
+une base qui ne sépare pas les clients n'est jamais utilisée.
+"""
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
+from contextlib import AbstractAsyncContextManager
+from uuid import UUID
+
+import asyncpg  # pyright: ignore[reportMissingTypeStubs]
+import sqlalchemy as sa
+from sqlalchemy import Connection, event
+from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
+from sqlalchemy.exc import TimeoutError as AttenteError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import Session, SessionTransaction
+
+from app.base import isolation, migrer
+from app.base.isolation import IsolationIncompleteError
+from app.base.tables import REGLAGE
+
+journal = logging.getLogger("app")
+
+ATTENTE = 5
+"""Secondes laissées à PostgreSQL pour accepter une connexion, et entre deux
+essais quand il ne répond pas."""
+
+
+type OuvrirSession = Callable[[UUID], AbstractAsyncContextManager[AsyncSession]]
+"""Ouvre une session chez un client, comme « Base.session »."""
+
+
+class BaseIndisponibleError(Exception):
+    """La base ne peut pas servir pour l'instant.
+
+    L'API répond alors 503. La raison est dans le journal, pas dans la réponse.
+    """
+
+
+class _InjoignableError(SQLAlchemyError):
+    """PostgreSQL n'a pas pu être joint.
+
+    De la famille de SQLAlchemy, pour ne pas la confondre avec une erreur de fichier
+    ou de réseau du code d'une route : pour Python, toutes sont des « OSError ».
+    """
+
+
+class _PleineError(_InjoignableError):
+    """PostgreSQL répond, mais toutes ses connexions servent déjà, peut-être à d'autres."""
+
+
+def est_une_perte(erreur: BaseException) -> bool:
+    """Dit si une erreur vient de la connexion, et non de ce qui était demandé.
+
+    Args:
+        erreur: Erreur levée pendant l'usage de la base.
+
+    Returns:
+        Vrai si PostgreSQL est arrêté, injoignable ou refuse le compte : réessayer
+        plus tard a un sens. Faux pour une donnée refusée, un ordre SQL faux ou une
+        requête trop longue : PostgreSQL, lui, va bien.
+    """
+    if isinstance(erreur, DBAPIError):
+        if erreur.connection_invalidated:
+            return True
+        erreur = erreur.__cause__ or erreur
+        # SQLAlchemy entoure l'erreur d'asyncpg d'une des siennes.
+        erreur = erreur.__cause__ or erreur
+    return isinstance(
+        erreur,
+        _InjoignableError
+        | OSError
+        | TimeoutError
+        | AttenteError
+        | asyncpg.PostgresConnectionError
+        | asyncpg.InvalidAuthorizationSpecificationError
+        | asyncpg.InvalidCatalogNameError
+        | asyncpg.AdminShutdownError
+        | asyncpg.CrashShutdownError
+        | asyncpg.CannotConnectNowError
+        | asyncpg.TooManyConnectionsError,
+    )
+
+
+class Base:
+    """La base de l'application, ouverte une fois pour toutes ses demandes.
+
+    Attributes:
+        prete: Vrai si la base répond, est à jour et sépare bien les clients.
+        au_retour: Travail à faire à chaque retour de la base, avant toute demande, et au
+            démarrage. Il reçoit de quoi ouvrir une session.
+    """
+
+    def __init__(self, adresse: str | None) -> None:
+        """Prépare la connexion, sans encore l'ouvrir.
+
+        Args:
+            adresse: Adresse du compte de l'application, ou None si la base n'est
+                pas réglée.
+        """
+        self.prete = False
+        self.au_retour: Callable[[OuvrirSession], Awaitable[None]] | None = None
+        self._adresse = adresse
+        self._raison = ""
+        self._reprise: asyncio.Task[None] | None = None
+        self._moteur = create_async_engine(
+            "postgresql+asyncpg://",
+            async_creator=self._connecter,
+            # Une connexion coupée pendant qu'elle ne servait pas est remplacée
+            # sans que la demande suivante échoue.
+            pool_pre_ping=True,
+            pool_timeout=ATTENTE,
+            # Une erreur imprévue va au journal avec sa requête, mais sans ses valeurs :
+            # il y aurait des noms, des adresses, l'empreinte d'un mot de passe.
+            hide_parameters=True,
+        )
+        self._sessions = async_sessionmaker(self._moteur, expire_on_commit=False)
+
+    async def ouvrir(self) -> None:
+        """Contrôle la base une première fois. À appeler au démarrage.
+
+        Si la base manque, l'application démarre quand même : les essais
+        continuent en arrière-plan.
+
+        Raises:
+            IsolationIncompleteError: La base répond, mais ne sépare pas les clients.
+                L'application ne doit pas démarrer.
+        """
+        if self._adresse is None:
+            self._signaler("aucune base n'est réglée ; les données sont indisponibles")
+            return
+        await self._controler()
+        if not self.prete and self._reprise is None:
+            self._reprise = asyncio.create_task(self._reprendre())
+
+    async def fermer(self) -> None:
+        """Arrête les essais et ferme les connexions. À appeler à l'arrêt."""
+        if self._reprise is not None:
+            self._reprise.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._reprise
+        await self._moteur.dispose()
+
+    async def sonder(self) -> bool:
+        """Demande à la base si elle répond, sans attendre qu'un travail le découvre.
+
+        « prete » ne change sinon qu'au premier travail qui échoue.
+
+        Returns:
+            La nouvelle valeur de « prete ».
+
+        Raises:
+            Exception: Une erreur imprévue, qui n'est pas une perte de connexion.
+        """
+        if self.prete:
+            with contextlib.suppress(BaseIndisponibleError), self._surveiller():
+                # Une base figée garde la connexion ouverte sans répondre. Une seconde de
+                # plus que l'attente d'une connexion libre, qui n'est pas une panne.
+                async with asyncio.timeout(ATTENTE + 1), self._moteur.connect() as connexion:
+                    await connexion.execute(sa.text("select 1"))
+        return self.prete
+
+    async def _connecter(self) -> DBAPIConnection:
+        """Ouvre une connexion, au démarrage comme au milieu d'un travail.
+
+        Returns:
+            La connexion.
+
+        Raises:
+            _InjoignableError: PostgreSQL ne répond pas, ou refuse le compte.
+            _PleineError: Il n'a plus de connexion libre.
+            Exception: Une erreur imprévue, telle quelle.
+        """
+        try:
+            return await migrer.connecter(self._adresse or "", ATTENTE)
+        except Exception as erreur:
+            if not est_une_perte(erreur):
+                raise
+            pleine = isinstance(erreur, asyncpg.TooManyConnectionsError)
+            raise (_PleineError if pleine else _InjoignableError) from erreur
+
+    async def _controler(self) -> None:
+        """Met à jour « prete » d'après l'état réel de la base.
+
+        Raises:
+            IsolationIncompleteError: La base ne sépare pas les clients.
+            Exception: Une erreur imprévue, qui n'est pas une perte de connexion.
+        """
+        try:
+            async with self._moteur.connect() as connexion:
+                # La séparation d'abord : une base en retard peut aussi être mal
+                # séparée, et c'est plus grave.
+                manques = await connexion.run_sync(isolation.manques_du_compte)
+                manques += await connexion.run_sync(isolation.manques_des_tables)
+                isolation.exiger(manques)
+                raison = _ecart_de_version(await connexion.run_sync(_version))
+        except Exception as erreur:
+            if not est_une_perte(erreur):
+                raise
+            raison = (
+                "PostgreSQL n'a plus de connexion libre"
+                if isinstance(erreur, _PleineError)
+                else "PostgreSQL ne répond pas, ou refuse le compte de l'application"
+            )
+        if raison:
+            self._signaler(raison)
+            return
+        if self.au_retour is not None:
+            try:
+                await self.au_retour(self._ouvrir)
+            except BaseIndisponibleError:
+                # Perdue de nouveau, ce que le journal sait déjà.
+                return
+            except Exception as erreur:
+                # Une base en lecture seule, par exemple. Servir sans ce travail rouvrirait
+                # les sessions fermées pendant la panne : mieux vaut y rester.
+                self._signaler(f"reprise après la panne impossible : {erreur!r}")
+                return
+        # Rien n'attend entre les deux : aucune demande ne se glisse après « au_retour ».
+        self.prete, self._raison = True, ""
+        journal.info("✓ Base de données prête")
+
+    async def _reprendre(self) -> None:
+        """Réessaie jusqu'à ce que la base soit prête."""
+        while not self.prete:
+            await asyncio.sleep(ATTENTE)
+            try:
+                await self._controler()
+            except IsolationIncompleteError as erreur:
+                # Trop tard pour refuser de démarrer : la base reste fermée.
+                self._signaler(str(erreur))
+            except Exception as erreur:
+                self._signaler(f"contrôle de la base impossible : {erreur!r}")
+
+    def _signaler(self, raison: str) -> None:
+        """Ferme l'accès aux données, et le dit au journal une seule fois.
+
+        Args:
+            raison: Ce qui ne va pas, pour l'administrateur.
+        """
+        self.prete = False
+        if raison != self._raison:
+            self._raison = raison
+            journal.warning("✗ Base de données : %s", raison)
+
+    def _perdre(self, erreur: Exception) -> None:
+        """Note que la base ne répond plus, et relance les essais.
+
+        Args:
+            erreur: Perte reconnue par « est_une_perte ».
+        """
+        if isinstance(erreur, AttenteError | _PleineError):
+            # Toutes les connexions servent déjà, celles de l'application ou celles du
+            # serveur : PostgreSQL répond, et les autres demandes doivent pouvoir finir.
+            journal.warning("✗ Base de données : aucune connexion libre")
+            return
+        self._signaler("PostgreSQL ne répond plus")
+        if self._reprise is None or self._reprise.done():
+            self._reprise = asyncio.create_task(self._reprendre())
+
+    @contextlib.contextmanager
+    def _surveiller(self) -> Generator[None]:
+        """Traduit une perte de la base pendant un bloc, et lance la reprise.
+
+        Yields:
+            Rien ; le bloc parle à la base.
+
+        Raises:
+            BaseIndisponibleError: La base a été perdue pendant le bloc.
+            Exception: Toute autre erreur du bloc, telle quelle.
+        """
+        try:
+            yield
+        except Exception as erreur:
+            if not est_une_perte(erreur):
+                raise
+            self._perdre(erreur)
+            raise BaseIndisponibleError from erreur
+
+    @contextlib.asynccontextmanager
+    async def session(self, client: UUID) -> AsyncGenerator[AsyncSession]:
+        """Ouvre une session où seules les données d'un client existent.
+
+        Le travail est validé à la sortie du bloc, ou défait si une erreur en
+        sort. Une route reçoit plutôt la sienne de « SessionDuClient ».
+
+        Args:
+            client: Client à servir, tel que « trouver_client » le rend.
+
+        Yields:
+            La session.
+
+        Raises:
+            BaseIndisponibleError: La base manque, ou a été perdue en route.
+            SQLAlchemyError: PostgreSQL refuse ce que le bloc demande.
+
+        Example:
+            Dans une tâche de fond, hors de toute demande::
+
+                async with base.session(client) as session:
+                    session.add(Facture(numero="2026-001"))
+        """
+        if not self.prete:
+            raise BaseIndisponibleError
+        async with self._ouvrir(client) as session:
+            yield session
+
+    @contextlib.asynccontextmanager
+    async def _ouvrir(self, client: UUID) -> AsyncGenerator[AsyncSession]:
+        """Fait ce que « session » promet, même si la base n'est pas encore déclarée prête.
+
+        Args:
+            client: Client à servir.
+
+        Yields:
+            La session.
+
+        Raises:
+            BaseIndisponibleError: La base a été perdue en route.
+            SQLAlchemyError: PostgreSQL refuse ce que le bloc demande.
+        """
+        async with self._sessions() as session:
+            attacher(session, client)
+            with self._surveiller():
+                # Ouvre la connexion tout de suite : la suite n'échoue plus pour cela.
+                await session.connection()
+            try:
+                yield session
+                await session.commit()
+            except SQLAlchemyError as erreur:
+                # Seulement les erreurs de la base : un fichier absent, dans le code
+                # de la route, n'est pas une panne de PostgreSQL.
+                if not est_une_perte(erreur):
+                    raise
+                self._perdre(erreur)
+                raise BaseIndisponibleError from erreur
+
+    async def trouver_client(self, nom: str) -> UUID | None:
+        """Cherche un client actif par son nom court.
+
+        Args:
+            nom: Nom court, comme « acme » dans « acme.exemple.ci ».
+
+        Returns:
+            Son identifiant, ou None s'il n'existe pas ou s'il est suspendu.
+
+        Raises:
+            BaseIndisponibleError: La base manque.
+            Exception: Une erreur imprévue, qui n'est pas une perte de connexion.
+        """
+        if not self.prete:
+            raise BaseIndisponibleError
+        with self._surveiller():
+            async with self._moteur.connect() as connexion:
+                return await connexion.scalar(
+                    sa.text("select public.kora_tenant(:nom)"), {"nom": nom}
+                )
+
+
+def attacher(session: AsyncSession, client: UUID) -> None:
+    """Choisit le client au début de chaque transaction d'une session.
+
+    Le choix ne vaut que pour la transaction : la connexion sert ensuite un autre
+    client sans rien en garder. Il est refait à chaque fois, sinon un « commit » au
+    milieu d'un travail laisserait la suite sans client.
+
+    Args:
+        session: Session neuve.
+        client: Client à servir.
+    """
+
+    def choisir(_: Session, __: SessionTransaction, connexion: Connection) -> None:
+        """Donne le client à PostgreSQL.
+
+        Args:
+            _: La session, inutile ici.
+            __: La transaction, inutile ici.
+            connexion: Connexion où la transaction vient de commencer.
+        """
+        connexion.execute(
+            sa.text("select set_config(:reglage, :client, true)"),
+            {"reglage": REGLAGE, "client": str(client)},
+        )
+
+    event.listen(session.sync_session, "after_begin", choisir)
+
+
+def _version(connexion: Connection) -> str | None:
+    """Lit la version de la base avec le compte de l'application.
+
+    Args:
+        connexion: Connexion du compte de l'application.
+
+    Returns:
+        Le numéro de la dernière migration appliquée, ou None si la base est vide.
+    """
+    if connexion.scalar(sa.text("select to_regproc('public.kora_version')")) is None:
+        return None
+    return connexion.scalar(sa.text("select public.kora_version()"))
+
+
+def _ecart_de_version(actuelle: str | None) -> str:
+    """Compare la version de la base à celle que le code attend.
+
+    Args:
+        actuelle: Version de la base, ou None si elle est vide.
+
+    Returns:
+        Ce qui ne va pas, ou un texte vide si les deux s'accordent.
+    """
+    attendue = migrer.liste()[-1].version
+    if actuelle == attendue:
+        return ""
+    return (
+        f"la base est à la version {actuelle or 'vide'}, le code attend la {attendue} ; "
+        "appliquez les migrations (« kora dev » le fait à son lancement)"
+    )

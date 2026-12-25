@@ -1,0 +1,35 @@
+MIT License
+
+Copyright (c) 2026 Ya Marc Cedric Koffi (Yamaceko)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-------------------------------------------------------------------------------
+
+Ce que cette licence ne couvre pas :
+
+- le nom, le logo et le griot de Kora Stack, qui restent réservés : favicon.ico et
+  apple-icon.png dans frontend/src/app, GriotChargeur.tsx et logotype.tsx dans
+  frontend/src/components/kora. Remplacez-les par les vôtres ;
+- les éléments d'autres auteurs, qui gardent leur licence, écrite à côté d'eux :
+  frontend/src/components/kora/LICENCE-icones.txt et
+  backend/app/comptes/mots_de_passe_courants.txt.
+
+Une application que vous créez avec « kora new » n'est pas sous cette licence : elle
+est à vous, et vous n'avez pas à citer Kora Stack.

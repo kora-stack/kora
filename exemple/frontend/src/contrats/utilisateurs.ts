@@ -1,0 +1,315 @@
+// Types issus de contrats/utilisateurs.yaml : modifiez le contrat, pas ce fichier, puis
+// lancez « kora gen ».
+export type ClientOptions = {
+    baseUrl: `${string}://${string}` | (string & {});
+};
+
+export type Utilisateurs = {
+    /**
+     * Nombre de personnes trouvées, même au-delà de la liste.
+     */
+    total: number;
+    utilisateurs: Array<Utilisateur>;
+};
+
+/**
+ * Invité : la personne n'a pas encore de mot de passe. Bloqué : trop d'échecs, il lui faut un nouveau lien.
+ */
+export type EtatDuCompte = 'invite' | 'actif' | 'bloque' | 'desactive';
+
+export type Utilisateur = {
+    id: string;
+    email: string;
+    /**
+     * Vide si la personne ne l'a pas encore donné.
+     */
+    nom: string;
+    /**
+     * Clé du rôle.
+     */
+    role: string;
+    nom_du_role: string;
+    etat: EtatDuCompte;
+    /**
+     * La double authentification est en place.
+     */
+    double_active: boolean;
+    /**
+     * C'est la personne qui demande.
+     */
+    moi: boolean;
+    /**
+     * Faux si elle a des droits que l'on n'a pas.
+     */
+    modifiable: boolean;
+};
+
+export type RoleADonner = {
+    cle: string;
+    nom: string;
+};
+
+export type Invitation = {
+    email: string;
+    /**
+     * Clé du rôle à donner.
+     */
+    role: string;
+};
+
+export type ChangementDeRole = {
+    /**
+     * Clé du rôle à donner.
+     */
+    role: string;
+};
+
+export type Activation = {
+    actif: boolean;
+};
+
+/**
+ * Lien montré une seule fois. L'application ne l'envoie pas elle-même.
+ */
+export type LienAEnvoyer = {
+    email: string;
+    /**
+     * S'ajoute à l'adresse de l'application. Il contient le jeton.
+     */
+    chemin: string;
+    expire_le: string;
+};
+
+/**
+ * Un champ refusé, et la raison du refus.
+ */
+export type ErreurDeChamp = {
+    /**
+     * Emplacement du champ, par exemple « body.montant ».
+     */
+    champ: string;
+    /**
+     * Raison du refus.
+     */
+    message: string;
+};
+
+/**
+ * Erreur rendue par l'API, au format RFC 9457.
+ */
+export type Probleme = {
+    /**
+     * Adresse qui désigne ce genre d'erreur, ou « about:blank ».
+     */
+    type: string;
+    /**
+     * Nom court de l'erreur, toujours le même pour un même genre.
+     */
+    title: string;
+    /**
+     * Code HTTP de la réponse.
+     */
+    status: number;
+    /**
+     * Ce qui s'est passé cette fois, en clair.
+     */
+    detail: string;
+    /**
+     * Référence à donner au support. Elle figure aussi dans le journal.
+     */
+    reference?: string;
+    /**
+     * Champs refusés, un par élément.
+     */
+    erreurs?: Array<ErreurDeChamp>;
+};
+
+export type Compte = string;
+
+export type ListerUtilisateursData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Morceau du nom ou de l'adresse.
+         */
+        recherche?: string;
+    };
+    url: '/api/utilisateurs';
+};
+
+export type ListerUtilisateursErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type ListerUtilisateursError = ListerUtilisateursErrors[keyof ListerUtilisateursErrors];
+
+export type ListerUtilisateursResponses = {
+    /**
+     * Les 100 premiers, et le nombre total.
+     */
+    200: Utilisateurs;
+};
+
+export type ListerUtilisateursResponse = ListerUtilisateursResponses[keyof ListerUtilisateursResponses];
+
+export type InviterUtilisateurData = {
+    body: Invitation;
+    path?: never;
+    query?: never;
+    url: '/api/utilisateurs';
+};
+
+export type InviterUtilisateurErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type InviterUtilisateurError = InviterUtilisateurErrors[keyof InviterUtilisateurErrors];
+
+export type InviterUtilisateurResponses = {
+    /**
+     * Le lien à lui envoyer.
+     */
+    201: LienAEnvoyer;
+};
+
+export type InviterUtilisateurResponse = InviterUtilisateurResponses[keyof InviterUtilisateurResponses];
+
+export type ListerRolesADonnerData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/utilisateurs/roles';
+};
+
+export type ListerRolesADonnerErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type ListerRolesADonnerError = ListerRolesADonnerErrors[keyof ListerRolesADonnerErrors];
+
+export type ListerRolesADonnerResponses = {
+    /**
+     * Les rôles qui ne donnent aucun droit que l'on n'a pas.
+     */
+    200: Array<RoleADonner>;
+};
+
+export type ListerRolesADonnerResponse = ListerRolesADonnerResponses[keyof ListerRolesADonnerResponses];
+
+export type ChangerRoleData = {
+    body: ChangementDeRole;
+    path: {
+        compte_id: string;
+    };
+    query?: never;
+    url: '/api/utilisateurs/{compte_id}/role';
+};
+
+export type ChangerRoleErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type ChangerRoleError = ChangerRoleErrors[keyof ChangerRoleErrors];
+
+export type ChangerRoleResponses = {
+    /**
+     * C'est fait.
+     */
+    204: void;
+};
+
+export type ChangerRoleResponse = ChangerRoleResponses[keyof ChangerRoleResponses];
+
+export type ActiverUtilisateurData = {
+    body: Activation;
+    path: {
+        compte_id: string;
+    };
+    query?: never;
+    url: '/api/utilisateurs/{compte_id}/actif';
+};
+
+export type ActiverUtilisateurErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type ActiverUtilisateurError = ActiverUtilisateurErrors[keyof ActiverUtilisateurErrors];
+
+export type ActiverUtilisateurResponses = {
+    /**
+     * C'est fait.
+     */
+    204: void;
+};
+
+export type ActiverUtilisateurResponse = ActiverUtilisateurResponses[keyof ActiverUtilisateurResponses];
+
+export type RefaireLienData = {
+    body?: never;
+    path: {
+        compte_id: string;
+    };
+    query?: never;
+    url: '/api/utilisateurs/{compte_id}/lien';
+};
+
+export type RefaireLienErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type RefaireLienError = RefaireLienErrors[keyof RefaireLienErrors];
+
+export type RefaireLienResponses = {
+    /**
+     * Le lien à envoyer.
+     */
+    201: LienAEnvoyer;
+};
+
+export type RefaireLienResponse = RefaireLienResponses[keyof RefaireLienResponses];
+
+export type DepannerUtilisateurData = {
+    body?: never;
+    path: {
+        compte_id: string;
+    };
+    query?: never;
+    url: '/api/utilisateurs/{compte_id}/depannage';
+};
+
+export type DepannerUtilisateurErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type DepannerUtilisateurError = DepannerUtilisateurErrors[keyof DepannerUtilisateurErrors];
+
+export type DepannerUtilisateurResponses = {
+    /**
+     * Le lien à envoyer.
+     */
+    201: LienAEnvoyer;
+};
+
+export type DepannerUtilisateurResponse = DepannerUtilisateurResponses[keyof DepannerUtilisateurResponses];

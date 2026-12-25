@@ -1,0 +1,151 @@
+/** Fausse API et fausse adresse, communes aux tests des pages. */
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, vi } from "vitest";
+
+import type { MonCompte as Compte, SessionCourante } from "@/contrats/comptes";
+
+export const COMPTE: Compte = {
+  email: "awa@exemple.ci",
+  nom: "Awa",
+  role: "Membre",
+  droits: [],
+  double_active: false,
+  double_obligatoire: false,
+  codes_restants: 0,
+};
+export const CONNECTEE: SessionCourante = { manque: "rien", compte: COMPTE, secours: false };
+export const PERSONNE: SessionCourante = { manque: "connexion", compte: null, secours: false };
+
+/** De quoi fabriquer une réponse, tout de suite ou plus tard. */
+type Reponse = () => Response | Promise<Response>;
+
+/** Ce que la fausse API doit répondre, et ce qu'elle a vu. Remis à neuf avant chaque test. */
+export const essai = {
+  /** Réponses, par « MÉTHODE adresse ». Une liste se vide dans l'ordre. */
+  reponses: {} as Record<string, Reponse | Reponse[]>,
+  /** Demandes reçues, avec leur corps. */
+  recues: [] as [string, unknown][],
+  /** Pages où l'on a été mené. */
+  departs: [] as string[],
+};
+
+/**
+ * Prépare une réponse d'erreur de l'API.
+ *
+ * @param status - Code HTTP.
+ * @param detail - Message.
+ * @param plus - Autres champs du problème.
+ * @returns De quoi fabriquer la réponse.
+ */
+export const refus =
+  (status: number, detail: string, plus: object = {}) =>
+  () =>
+    new Response(JSON.stringify({ type: "about:blank", title: "", status, detail, ...plus }), {
+      status,
+      headers: { "content-type": "application/problem+json" },
+    });
+/**
+ * Prépare une réponse vide.
+ *
+ * @returns La réponse.
+ */
+export const vide = () => new Response(null, { status: 204 });
+/**
+ * Prépare une réponse en JSON.
+ *
+ * @param corps - Son contenu.
+ * @returns De quoi fabriquer la réponse.
+ */
+export const json = (corps: unknown) => () => Response.json(corps);
+
+/**
+ * Prépare une réponse qui n'arrive que lorsqu'on le demande.
+ *
+ * @param reponse - La réponse.
+ * @returns De quoi la fabriquer, et `arriver`, qui l'envoie.
+ */
+export function plusTard(reponse: Reponse) {
+  const { promise, resolve } = Promise.withResolvers<Response>();
+  return {
+    reponse: () => promise,
+    arriver: () =>
+      act(async () => {
+        resolve(await reponse());
+        // La page la lit en plusieurs temps.
+        await new Promise((suite) => setTimeout(suite, 10));
+      }),
+  };
+}
+
+/**
+ * Place la page à une adresse.
+ *
+ * @param adresse - Chemin de la page.
+ */
+export function visiter(adresse: string) {
+  const url = new URL(adresse, "http://essai.test");
+  vi.stubGlobal("location", {
+    origin: url.origin,
+    pathname: url.pathname,
+    search: url.search,
+    hash: url.hash,
+    assign: (suivante: string) => essai.departs.push(suivante),
+  });
+  vi.stubGlobal("history", {
+    state: null,
+    replaceState: () => {
+      location.hash = "";
+    },
+  });
+}
+
+/**
+ * Remplit un champ.
+ *
+ * @param libelle - Texte de son libellé.
+ * @param valeur - Ce qu'on y tape.
+ */
+export function remplir(libelle: string, valeur: string) {
+  fireEvent.change(screen.getByLabelText(libelle), { target: { value: valeur } });
+}
+
+/**
+ * Clique sur un bouton, une fois qu'il est là.
+ *
+ * @param nom - Son texte.
+ */
+export async function cliquer(nom: string) {
+  fireEvent.click(await screen.findByRole("button", { name: nom }));
+}
+
+beforeEach(() => {
+  essai.recues = [];
+  essai.departs = [];
+  essai.reponses = { "GET /api/session": json(CONNECTEE), "GET /api/compte/sessions": json([]) };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((chemin: string, options: RequestInit = {}) => {
+      const demande = `${options.method ?? "GET"} ${chemin}`;
+      essai.recues.push([demande, options.body ? JSON.parse(options.body as string) : undefined]);
+      const prevue = essai.reponses[demande];
+      const reponse = Array.isArray(prevue) ? prevue.shift() : prevue;
+      if (!reponse) throw new Error(`demande imprévue : ${demande}`);
+      return Promise.resolve(reponse());
+    }),
+  );
+  vi.stubGlobal("isSecureContext", true);
+  // jsdom n'ouvre pas les fenêtres : les parcours de e2e/ essaient les vraies.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  };
+  visiter("/");
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});

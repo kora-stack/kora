@@ -1,0 +1,55 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { describe, expect, it } from "vitest";
+
+import { Fenetre } from "@/components/ui/fenetre";
+
+import "./fausse-api";
+
+/**
+ * Bouton qui ouvre une fenêtre.
+ *
+ * @returns Le bouton, et la fenêtre si elle est ouverte.
+ */
+function Essai() {
+  const [ouverte, setOuverte] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setOuverte(true);
+        }}
+      >
+        Ouvrir
+      </button>
+      {ouverte && (
+        <Fenetre
+          titre="Essai"
+          fermer={() => {
+            setOuverte(false);
+          }}
+        >
+          Contenu
+        </Fenetre>
+      )}
+    </>
+  );
+}
+
+describe("Fenetre", () => {
+  it("se retire dès la touche Échap, sans attendre que le navigateur la ferme", () => {
+    render(<Essai />);
+    fireEvent.click(screen.getByText("Ouvrir"));
+    const premiere = screen.getByRole("dialog");
+    // Le navigateur l'envoie avec la touche, puis « close » un instant plus tard : une
+    // fenêtre rouverte entre les deux serait refermée.
+    const continuer = fireEvent(premiere, new Event("cancel", { cancelable: true }));
+    expect(continuer).toBe(false);
+    expect(screen.queryByText("Contenu")).toBeNull();
+
+    fireEvent.click(screen.getByText("Ouvrir"));
+    fireEvent(premiere, new Event("close"));
+    expect(screen.getByText("Contenu")).toBeDefined();
+  });
+});

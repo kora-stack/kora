@@ -1,0 +1,211 @@
+# Contrat de la gestion des utilisateurs, par ceux qui ont le droit « comptes.gerer ».
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+#
+# Tout ce qui change quelque chose demande aussi le mot de passe, s'il a été donné il y a
+# plus de 15 minutes. Agir sur une personne qui a des droits que l'on n'a pas donne 403.
+openapi: 3.1.0
+info:
+  title: Utilisateurs
+  description: Inviter des personnes, choisir leur rôle, leur rendre l'accès.
+  version: 0.1.0
+paths:
+  /api/utilisateurs:
+    get:
+      operationId: listerUtilisateurs
+      summary: Liste les utilisateurs, par nom puis par adresse.
+      parameters:
+        - name: recherche
+          in: query
+          description: Morceau du nom ou de l'adresse.
+          schema: { type: string, maxLength: 200, default: "" }
+      responses:
+        "200":
+          description: Les 100 premiers, et le nombre total.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Utilisateurs" }
+        default: { $ref: "#/components/responses/Erreur" }
+    post:
+      operationId: inviterUtilisateur
+      summary: Invite une personne, ou refait son invitation si elle ne s'en est pas servie.
+      description: Donne 409 si elle a déjà un mot de passe, ou un compte désactivé.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Invitation" }
+      responses:
+        "201":
+          description: Le lien à lui envoyer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LienAEnvoyer" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/utilisateurs/roles:
+    get:
+      operationId: listerRolesADonner
+      summary: Liste les rôles que l'on peut donner.
+      responses:
+        "200":
+          description: Les rôles qui ne donnent aucun droit que l'on n'a pas.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RoleADonner" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/utilisateurs/{compte_id}/role:
+    put:
+      operationId: changerRole
+      summary: Donne un autre rôle. Il vaut dès la demande suivante de la personne.
+      description: Donne 409 pour le dernier administrateur.
+      parameters: [{ $ref: "#/components/parameters/Compte" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangementDeRole" }
+      responses:
+        "204": { description: C'est fait. }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/utilisateurs/{compte_id}/actif:
+    put:
+      operationId: activerUtilisateur
+      summary: Désactive un compte et le déconnecte partout, ou le réactive.
+      description: Donne 409 pour son propre compte et pour le dernier administrateur.
+      parameters: [{ $ref: "#/components/parameters/Compte" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Activation" }
+      responses:
+        "204": { description: C'est fait. }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/utilisateurs/{compte_id}/lien:
+    post:
+      operationId: refaireLien
+      summary: Donne un nouveau lien, pour un mot de passe oublié ou un compte bloqué.
+      description: La double authentification reste. Le lien précédent ne sert plus.
+      parameters: [{ $ref: "#/components/parameters/Compte" }]
+      responses:
+        "201":
+          description: Le lien à envoyer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LienAEnvoyer" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/utilisateurs/{compte_id}/depannage:
+    post:
+      operationId: depannerUtilisateur
+      summary: Rend l'accès à qui a perdu son téléphone et ses codes de secours.
+      description: >-
+        Retire le mot de passe et la double authentification, déconnecte la personne
+        partout, et donne un lien. Donne 409 pour son propre compte.
+      parameters: [{ $ref: "#/components/parameters/Compte" }]
+      responses:
+        "201":
+          description: Le lien à envoyer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LienAEnvoyer" }
+        default: { $ref: "#/components/responses/Erreur" }
+components:
+  parameters:
+    Compte:
+      name: compte_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Erreur:
+      description: Erreur.
+      content:
+        application/problem+json:
+          schema: { $ref: "./commun.yaml#/components/schemas/Probleme" }
+  schemas:
+    Utilisateurs:
+      type: object
+      required: [total, utilisateurs]
+      additionalProperties: false
+      properties:
+        total:
+          description: Nombre de personnes trouvées, même au-delà de la liste.
+          type: integer
+        utilisateurs:
+          type: array
+          items: { $ref: "#/components/schemas/Utilisateur" }
+    EtatDuCompte:
+      description: >-
+        Invité : la personne n'a pas encore de mot de passe. Bloqué : trop d'échecs, il lui
+        faut un nouveau lien.
+      type: string
+      enum: [invite, actif, bloque, desactive]
+    Utilisateur:
+      type: object
+      required: [id, email, nom, role, nom_du_role, etat, double_active, moi, modifiable]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        nom:
+          description: Vide si la personne ne l'a pas encore donné.
+          type: string
+        role:
+          description: Clé du rôle.
+          type: string
+        nom_du_role: { type: string }
+        etat: { $ref: "#/components/schemas/EtatDuCompte" }
+        double_active:
+          description: La double authentification est en place.
+          type: boolean
+        moi:
+          description: C'est la personne qui demande.
+          type: boolean
+        modifiable:
+          description: Faux si elle a des droits que l'on n'a pas.
+          type: boolean
+    RoleADonner:
+      type: object
+      required: [cle, nom]
+      additionalProperties: false
+      properties:
+        cle: { type: string }
+        nom: { type: string }
+    Invitation:
+      type: object
+      required: [email, role]
+      additionalProperties: false
+      properties:
+        email: { type: string, maxLength: 254 }
+        role:
+          description: Clé du rôle à donner.
+          type: string
+          maxLength: 60
+    ChangementDeRole:
+      type: object
+      required: [role]
+      additionalProperties: false
+      properties:
+        role:
+          description: Clé du rôle à donner.
+          type: string
+          maxLength: 60
+    Activation:
+      type: object
+      required: [actif]
+      additionalProperties: false
+      properties:
+        actif: { type: boolean }
+    LienAEnvoyer:
+      description: Lien montré une seule fois. L'application ne l'envoie pas elle-même.
+      type: object
+      required: [email, chemin, expire_le]
+      additionalProperties: false
+      properties:
+        email: { type: string }
+        chemin:
+          description: S'ajoute à l'adresse de l'application. Il contient le jeton.
+          type: string
+        expire_le: { type: string, format: date-time }

@@ -1,0 +1,151 @@
+"""Assemblage de l'application : l'API, puis les pages.
+
+Les deux sont créées séparément, puis réunies. Un test peut ainsi ajouter une
+route à l'API avant l'assemblage.
+"""
+
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from starlette.types import ASGIApp
+
+from app import erreurs, systeme
+from app.base.connexion import Base, OuvrirSession
+from app.compression import PagesCompressees
+from app.comptes import acces, routes, routes_roles, routes_utilisateurs
+from app.comptes.droits import DROITS
+from app.droits.catalogue import Catalogue, declarer
+from app.droits.politique import Politiques
+from app.front import Aiguillage, creer_front
+from app.module import Module
+from app.modules import registre
+from app.reglages import Reglages
+from app.secours.fichiers import Fichiers
+from app.secours.mode import Secours
+from app.secours.tenue import Tenue
+from app.securite import Protection, politiques_des_pages
+
+
+def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> FastAPI:
+    """Crée l'API, avec les routes du socle puis celles de chaque module.
+
+    Un nouveau module n'a rien à changer ici : « kora gen » l'inscrit dans
+    app/modules/registre.py.
+
+    Args:
+        reglages: Réglages de l'application.
+        modules: Modules à brancher, ceux du registre par défaut. Un test du socle donne
+            une suite vide.
+
+    Returns:
+        L'API seule, dont les erreurs ont déjà la forme commune.
+
+    Raises:
+        DroitMalDeclareError: Un module déclare mal un droit ; l'application ne démarre
+            pas.
+    """
+    base = Base(reglages.base)
+    catalogue = Catalogue()
+    politiques = Politiques(catalogue)
+    fichiers = Fichiers(reglages.donnees / "secours", reglages.secret) if reglages.donnees else None
+    secours = Secours(politiques, fichiers)
+    tenue = Tenue(base, politiques, fichiers, secours)
+
+    async def reprendre(ouvrir: OuvrirSession) -> None:
+        """Reporte dans la base ce qui s'est passé sans elle, puis refait les copies.
+
+        Args:
+            ouvrir: Ouvre une session de la base chez un client.
+        """
+        await secours.finir(ouvrir)
+        tenue.tout_reprendre()
+
+    base.au_retour = reprendre
+
+    @asynccontextmanager
+    async def vie(_: FastAPI) -> AsyncGenerator[None]:
+        """Ouvre la base au démarrage et la ferme à l'arrêt.
+
+        Args:
+            _: L'API, inutile ici.
+
+        Yields:
+            Rien ; l'application sert ses demandes pendant ce temps.
+
+        Raises:
+            IsolationIncompleteError: La base ne sépare pas les clients ; le serveur
+                refuse alors de démarrer.
+        """
+        await base.ouvrir()
+        await tenue.demarrer()
+        yield
+        await tenue.arreter()
+        await base.fermer()
+
+    # Les pages de documentation de FastAPI chargent des fichiers depuis
+    # Internet, et montreraient toute l'API à un visiteur : elles sont coupées.
+    api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=vie)
+    # Les routes les retrouvent par « SessionDuClient » (app/base/client.py).
+    api.state.base, api.state.reglages = base, reglages
+    # Les droits que chaque module déclare, et les règles de chaque client.
+    api.state.droits, api.state.politiques = catalogue, politiques
+    api.state.secours, api.state.tenue = secours, tenue
+    erreurs.installer(api, reglages)
+    api.include_router(systeme.routeur)
+    declarer(api, "Utilisateurs", DROITS)
+    api.include_router(routes.routeur)
+    api.include_router(routes_utilisateurs.routeur)
+    api.include_router(routes_roles.routeur)
+    for module in registre.MODULES if modules is None else modules:
+        declarer(api, module.titre, module.droits)
+        api.include_router(module.routeur)
+    return api
+
+
+def assembler(api: FastAPI, reglages: Reglages) -> ASGIApp:
+    """Ajoute à l'API les pages du front compilé, et protège le tout.
+
+    Args:
+        api: API rendue par « creer_api ».
+        reglages: Réglages de l'application. En développement, les pages ne sont
+            pas ajoutées : Next.js les sert lui-même.
+
+    Returns:
+        L'application entière, prête à être servie.
+
+    Raises:
+        AccesNonDitError: Une route ne dit pas qui peut s'en servir, ou demande un droit
+            inconnu.
+        FrontAbsentError: Le front n'est pas compilé, hors développement.
+        ValueError: SOURCES_EXTERIEURES, dans app/projet.py, est mal remplie.
+    """
+    acces.verifier(api)
+    if reglages.developpement:
+        # Les pages reçoivent leur politique de Next.js (frontend/next.config.ts).
+        return Protection(Aiguillage(api, None), reglages, {})
+    # Lève une erreur si le front n'est pas compilé : mieux vaut refuser de
+    # démarrer que servir une application sans pages.
+    pages = creer_front(reglages.front)
+    erreurs.installer(pages, reglages)
+    aiguillage = Aiguillage(api, PagesCompressees(pages, reglages.front))
+    return Protection(aiguillage, reglages, politiques_des_pages(reglages.front))
+
+
+def creer(reglages: Reglages) -> ASGIApp:
+    """Crée l'application entière.
+
+    C'est la fonction à appeler pour servir l'application. Un test qui ajoute des
+    routes appelle plutôt « creer_api », puis « assembler ».
+
+    Args:
+        reglages: Réglages de l'application.
+
+    Returns:
+        L'application prête à être servie.
+
+    Raises:
+        AccesNonDitError: Une route ne dit pas qui peut s'en servir.
+        FrontAbsentError: Le front n'est pas compilé, hors développement.
+    """
+    return assembler(creer_api(reglages), reglages)

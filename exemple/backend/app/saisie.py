@@ -1,0 +1,143 @@
+"""Contrôle de ce qu'une personne a saisi, avant de l'enregistrer.
+
+Le contrat dit la forme de chaque champ : un texte, 200 caractères au plus. Ce fichier
+ajoute ce qu'il ne sait pas dire. Il ne connaît ni la base ni le web : le « metier.py »
+d'un module s'en sert, et ses tests n'ont besoin de rien.
+"""
+
+import unicodedata
+from decimal import Decimal
+from typing import overload
+
+CENTIME = Decimal("0.01")
+LIMITE = Decimal(10) ** 12
+"""Première somme trop grande pour une colonne « numeric(14, 2) »."""
+
+
+def normaliser(texte: str) -> str:
+    """Donne la même écriture à deux textes qui se lisent pareil.
+
+    Une même lettre accentuée s'écrit de deux façons, et une recherche n'en trouverait
+    qu'une : ce qui est enregistré et ce qui est cherché passent tous deux par ici.
+
+    Args:
+        texte: Ce qui a été saisi.
+
+    Returns:
+        Le texte, sans les espaces du début et de la fin.
+    """
+    return unicodedata.normalize("NFC", texte).strip()
+
+
+class SaisieRefuseeError(Exception):
+    """Des champs ne conviennent pas. L'API répond 422 et nomme chacun (app/erreurs.py).
+
+    Attributes:
+        refus: Ce qui ne va pas, par nom de champ.
+    """
+
+    def __init__(self, refus: dict[str, str]) -> None:
+        """Prépare le refus.
+
+        Args:
+            refus: Ce qui ne va pas, par nom de champ.
+        """
+        super().__init__(", ".join(refus))
+        self.refus = refus
+
+
+class Controle:
+    """Contrôle les champs d'une saisie un par un, puis les refuse tous à la fois.
+
+    La personne voit ainsi toutes ses erreurs d'un coup.
+
+    Example:
+        Contrôler une facture::
+
+            controle = Controle()
+            numero = controle.texte("numero", saisie.numero)
+            montant = controle.argent("montant", saisie.montant)
+            if saisie.echeance < saisie.emise_le:
+                controle.refuser("echeance", "Elle vient avant la date de la facture.")
+            controle.finir()
+    """
+
+    def __init__(self) -> None:
+        """Commence sans aucun refus."""
+        self._refus: dict[str, str] = {}
+
+    def refuser(self, champ: str, raison: str) -> None:
+        """Refuse un champ. S'il l'est déjà, la première raison reste.
+
+        Args:
+            champ: Son nom dans le contrat.
+            raison: Ce qui ne va pas, pour la personne.
+        """
+        self._refus.setdefault(champ, raison)
+
+    def texte(self, champ: str, valeur: str) -> str:
+        """Nettoie un texte obligatoire, sur une ligne.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi.
+
+        Returns:
+            Le texte, sans les espaces du début et de la fin.
+        """
+        propre = self.texte_facultatif(champ, valeur)
+        if propre is None:
+            self.refuser(champ, "Ce champ est obligatoire.")
+        return propre or ""
+
+    def texte_facultatif(self, champ: str, valeur: str | None) -> str | None:
+        """Nettoie un texte qui peut manquer, sur une ligne.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi.
+
+        Returns:
+            Le texte, sans les espaces du début et de la fin, ou None s'il n'a rien de
+            visible.
+        """
+        propre = normaliser(valeur or "")
+        genres = {unicodedata.category(caractere) for caractere in propre}
+        if "Cc" in genres:
+            self.refuser(champ, "Ce texte contient un caractère interdit.")
+        # « Cf » : des caractères que rien ne montre, comme l'espace de largeur nulle.
+        return propre if genres - {"Cf", "Zs"} else None
+
+    @overload
+    def argent(self, champ: str, valeur: Decimal) -> Decimal: ...
+    @overload
+    def argent(self, champ: str, valeur: Decimal | None) -> Decimal | None: ...
+    def argent(self, champ: str, valeur: Decimal | None) -> Decimal | None:
+        """Contrôle une somme d'argent. Elle n'est jamais arrondie : trop précise, elle est refusée.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi, ou None si le champ est facultatif.
+
+        Returns:
+            La somme, avec deux chiffres après la virgule.
+        """
+        if valeur is None:
+            return None
+        if abs(valeur) >= LIMITE:
+            self.refuser(champ, "Ce nombre est trop grand.")
+            return valeur
+        # Ajouter zéro change « -0 » en « 0 ».
+        arrondie = valeur.quantize(CENTIME) + 0
+        if arrondie != valeur:
+            self.refuser(champ, "2 chiffres au plus après la virgule.")
+        return arrondie
+
+    def finir(self) -> None:
+        """Termine le contrôle.
+
+        Raises:
+            SaisieRefuseeError: Au moins un champ a été refusé.
+        """
+        if self._refus:
+            raise SaisieRefuseeError(self._refus)

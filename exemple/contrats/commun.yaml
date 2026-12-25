@@ -1,0 +1,50 @@
+# Formes que tous les modules partagent. Un autre contrat s'y réfère ainsi :
+#   $ref: "./commun.yaml#/components/schemas/Probleme"
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+openapi: 3.1.0
+info:
+  title: Formes communes à tous les modules
+  version: 0.1.0
+# Aucune route ici, seulement des formes.
+paths: {}
+components:
+  schemas:
+    Probleme:
+      description: Erreur rendue par l'API, au format RFC 9457.
+      type: object
+      required: [type, title, status, detail]
+      additionalProperties: false
+      properties:
+        type:
+          description: Adresse qui désigne ce genre d'erreur, ou « about:blank ».
+          type: string
+        title:
+          description: Nom court de l'erreur, toujours le même pour un même genre.
+          type: string
+        status:
+          description: Code HTTP de la réponse.
+          type: integer
+        detail:
+          description: Ce qui s'est passé cette fois, en clair.
+          type: string
+        reference:
+          description: Référence à donner au support. Elle figure aussi dans le journal.
+          type: string
+        erreurs:
+          description: Champs refusés, un par élément.
+          type: array
+          items:
+            $ref: "#/components/schemas/ErreurDeChamp"
+    ErreurDeChamp:
+      description: Un champ refusé, et la raison du refus.
+      type: object
+      required: [champ, message]
+      additionalProperties: false
+      properties:
+        champ:
+          description: Emplacement du champ, par exemple « body.montant ».
+          type: string
+        message:
+          description: Raison du refus.
+          type: string

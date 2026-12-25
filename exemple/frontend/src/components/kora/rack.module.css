@@ -1,0 +1,202 @@
+/* Le rack garde ses couleurs de bois sombre dans les deux thèmes, comme un vrai objet. */
+.rack {
+  --trou: #0c0705;
+  --bord: #5e4738;
+  width: min(500px, 100%);
+  margin-inline: auto;
+  color: #f4ebdd;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  filter: drop-shadow(0 16px 18px light-dark(#26191340, #000a));
+}
+
+.toit {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 16px;
+  font-size: 13px;
+  border: 1px solid var(--bord);
+  border-bottom-color: #120b08;
+  border-radius: 7px 7px 0 0;
+  background: linear-gradient(#4a372b, #35261d);
+}
+/* Un nom de projet peut être long. */
+.toit strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toit span {
+  flex: none;
+  color: #c9b9a6;
+}
+
+.corps {
+  display: flex;
+  border-inline: 1px solid var(--bord);
+  background: var(--trou);
+}
+.corps ul {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px 3px;
+}
+
+.montant {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  width: 26px;
+  padding-block: 4px;
+  background: linear-gradient(90deg, #46342a, #31231b);
+}
+.montant b {
+  --trous: 16px;
+  display: flex;
+  align-items: center;
+  height: 42px;
+  padding-inline: 5px;
+  color: #c9b9a6;
+  font-size: 10px;
+  font-weight: 400;
+  background:
+    linear-gradient(var(--trou) 0 0) var(--trous) 5px / 6px 6px,
+    linear-gradient(var(--trou) 0 0) var(--trous) 18px / 6px 6px,
+    linear-gradient(var(--trou) 0 0) var(--trous) 31px / 6px 6px;
+  background-repeat: no-repeat;
+}
+.montant:last-child b {
+  --trous: 4px;
+  justify-content: flex-end;
+}
+/* L'emplacement de la plaque, moins haut, n'a que deux trous. */
+.montant b:last-child {
+  height: 26px;
+  background-size:
+    6px 6px,
+    6px 6px,
+    0 0;
+}
+
+.serveur,
+.plaque {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 42px;
+  padding-inline: 6px;
+  border: 1px solid #5a4334;
+  border-top-color: #7a5e4a;
+  border-radius: 3px;
+  background: linear-gradient(#453226, #2e2019);
+}
+.serveur > span {
+  flex: none;
+}
+.serveur svg {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  color: #dda757;
+}
+.serveur .grille {
+  flex: 1;
+  height: 16px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(90deg, #150d09 0 3px, transparent 3px 7px);
+}
+.texte {
+  color: #dccdbb;
+}
+.voyant {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #7a6757;
+}
+[data-voyant="marche"] .voyant {
+  background: #79d279;
+  box-shadow: 0 0 9px 1px #79d279b0;
+}
+[data-voyant="panne"] .voyant {
+  background: #ff7a5c;
+  box-shadow: 0 0 9px 1px #ff7a5cb0;
+}
+[data-voyant="panne"] .texte {
+  color: #ffaa94;
+}
+
+.plaque {
+  height: 26px;
+}
+.plaque > span:not(.vis) {
+  flex: 1;
+  height: 14px;
+  background: radial-gradient(circle, #150d09 1.7px, transparent 2px) 0 0 / 8px 7px;
+}
+
+.vis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 28px;
+}
+.vis i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: linear-gradient(45deg, transparent 42%, #1b120d 42% 58%, transparent 58%), #a38d79;
+}
+.plaque .vis {
+  height: 18px;
+}
+
+.socle {
+  position: relative;
+  height: 9px;
+  border: 1px solid var(--bord);
+  border-radius: 0 0 5px 5px;
+  background: linear-gradient(#46342a, #2a1d16);
+}
+/* Les deux pieds. */
+.socle::before,
+.socle::after {
+  position: absolute;
+  top: 100%;
+  left: 26px;
+  width: 34px;
+  height: 6px;
+  border-radius: 0 0 4px 4px;
+  background: #2a1d16;
+  content: "";
+}
+.socle::after {
+  right: 26px;
+  left: auto;
+}
+
+@media (width < 30rem) {
+  .rack {
+    font-size: 12.5px;
+  }
+  .serveur {
+    gap: 7px;
+    padding-inline: 5px;
+  }
+}
+
+/* Le plus étroit des téléphones : montants et vis laissent leur place au texte. */
+@media (width < 23rem) {
+  .rack {
+    font-size: 11.5px;
+  }
+  .montant,
+  .serveur .vis {
+    display: none;
+  }
+}

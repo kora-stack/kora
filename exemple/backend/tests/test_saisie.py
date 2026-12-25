@@ -1,0 +1,107 @@
+"""Contrôle de ce qu'une personne a saisi, sans base ni web."""
+
+from decimal import Decimal
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.contrats.commun import Probleme
+from app.saisie import Controle, SaisieRefuseeError
+
+INTERDIT = "Ce texte contient un caractère interdit."
+TROP_GRAND = "Ce nombre est trop grand."
+CENTIMES = "2 chiffres au plus après la virgule."
+
+
+@pytest.mark.parametrize(
+    ("saisi", "garde"),
+    [("  FAC-1 ", "FAC-1"), ("Côte d’Ivoire", "Côte d’Ivoire"), ("e\u0301te\u0301", "été")],
+)
+def test_un_texte_est_nettoye(saisi: str, garde: str) -> None:
+    controle = Controle()
+    assert controle.texte("numero", saisi) == garde
+    assert controle.texte_facultatif("numero", saisi) == garde
+    controle.finir()
+
+
+@pytest.mark.parametrize("vide", ["", "   ", "\u00a0", "\u200b", "\u200b \u200b"])
+def test_un_texte_vide_est_refuse_sauf_s_il_est_facultatif(vide: str) -> None:
+    controle = Controle()
+    assert controle.texte_facultatif("client", vide) is None
+    assert controle.texte_facultatif("client", None) is None
+    controle.finir()
+    controle.texte("numero", vide)
+    with pytest.raises(SaisieRefuseeError) as refus:
+        controle.finir()
+    assert refus.value.refus == {"numero": "Ce champ est obligatoire."}
+
+
+@pytest.mark.parametrize("saisi", ["a\nb", "a\x00b", "a\tb", "a\x7fb"])
+def test_un_caractere_de_controle_est_refuse(saisi: str) -> None:
+    controle = Controle()
+    controle.texte("numero", saisi)
+    controle.texte_facultatif("client", saisi)
+    with pytest.raises(SaisieRefuseeError) as refus:
+        controle.finir()
+    assert refus.value.refus == {"numero": INTERDIT, "client": INTERDIT}
+
+
+@pytest.mark.parametrize(
+    ("saisi", "garde"),
+    [
+        ("1250.5", "1250.50"),
+        ("1250.500", "1250.50"),
+        ("-3", "-3.00"),
+        ("-0", "0.00"),
+        ("1e3", "1000.00"),
+        ("999999999999.99", "999999999999.99"),
+    ],
+)
+def test_une_somme_garde_ses_centimes(saisi: str, garde: str) -> None:
+    controle = Controle()
+    assert str(controle.argent("montant", Decimal(saisi))) == garde
+    controle.finir()
+
+
+@pytest.mark.parametrize(
+    ("saisi", "raison"),
+    [
+        ("0.005", CENTIMES),
+        ("999999999999.991", CENTIMES),
+        ("1000000000000", TROP_GRAND),
+        ("-1000000000000", TROP_GRAND),
+        ("1e40", TROP_GRAND),
+    ],
+)
+def test_une_somme_n_est_jamais_arrondie(saisi: str, raison: str) -> None:
+    controle = Controle()
+    controle.argent("montant", Decimal(saisi))
+    with pytest.raises(SaisieRefuseeError) as refus:
+        controle.finir()
+    assert refus.value.refus == {"montant": raison}
+
+
+def test_une_somme_facultative_peut_manquer() -> None:
+    controle = Controle()
+    assert controle.argent("remise", None) is None
+    controle.finir()
+
+
+def test_l_api_nomme_chaque_champ_refuse(api: FastAPI, client: TestClient) -> None:
+    @api.post("/api/refus")
+    async def refuser() -> None:  # pyright: ignore[reportUnusedFunction]
+        """Refuse deux champs, dont un par une règle du module."""
+        controle = Controle()
+        controle.texte("numero", "")
+        controle.refuser("echeance", "Cette date est passée.")
+        controle.finir()
+
+    reponse = client.post("/api/refus")
+
+    assert reponse.status_code == 422
+    probleme = Probleme.model_validate_json(reponse.content)
+    assert [(e.champ, e.message) for e in probleme.erreurs or []] == [
+        ("body.numero", "Ce champ est obligatoire."),
+        ("body.echeance", "Cette date est passée."),
+    ]

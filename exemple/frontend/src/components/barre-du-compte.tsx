@@ -1,0 +1,74 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+
+import { usePersonne } from "@/components/connecte";
+import { Alerte } from "@/components/ui/alerte";
+import { Button } from "@/components/ui/button";
+import { envoyer, ErreurApi } from "@/lib/api";
+import type { EntreeDeMenu } from "@/lib/menu";
+import { aller, COMPTE, CONNEXION, ROLES, UTILISATEURS } from "@/lib/navigation";
+import { MODULES } from "@/modules/registre";
+
+/** Pages de la barre, avec le droit que chacune demande : celles des modules d'abord. */
+const PAGES: EntreeDeMenu[] = [
+  ...MODULES,
+  { adresse: UTILISATEURS, titre: "Utilisateurs", droit: "comptes.gerer" },
+  { adresse: ROLES, titre: "Rôles", droit: "roles.gerer" },
+];
+
+/**
+ * Pages que la personne peut ouvrir, lien vers son compte et bouton pour se déconnecter.
+ *
+ * À placer sous `Connecte`.
+ *
+ * @returns La barre.
+ */
+export function BarreDuCompte() {
+  const { compte, peut, protectionManquante } = usePersonne();
+  const ici = usePathname();
+  // Sans la protection demandée, ces pages ramèneraient aussitôt à « Mon compte ».
+  const pages = protectionManquante ? [] : PAGES.filter(({ droit }) => peut(droit));
+  const [erreur, setErreur] = useState<string>();
+
+  /** Ferme la session, puis mène à la page de connexion. */
+  async function seDeconnecter() {
+    try {
+      await envoyer("DELETE", "/api/session");
+      aller(CONNEXION);
+    } catch (refus) {
+      if (!(refus instanceof ErreurApi)) throw refus;
+      setErreur(refus.message);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <Link href={COMPTE} className="min-w-0 wrap-anywhere underline underline-offset-4">
+          {compte.nom}
+        </Link>
+        <Button variant="outline" size="sm" onClick={() => void seDeconnecter()}>
+          Se déconnecter
+        </Button>
+      </div>
+      {pages.length > 0 && (
+        <nav aria-label="Pages" className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          {[{ adresse: "/", titre: "Accueil" }, ...pages].map(({ adresse, titre }) => (
+            <Link
+              key={adresse}
+              href={adresse}
+              aria-current={ici === adresse ? "page" : undefined}
+              className="underline-offset-4 not-aria-[current=page]:underline aria-[current=page]:font-semibold"
+            >
+              {titre}
+            </Link>
+          ))}
+        </nav>
+      )}
+      {erreur && <Alerte genre="erreur">{erreur}</Alerte>}
+    </div>
+  );
+}

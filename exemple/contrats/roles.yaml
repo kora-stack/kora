@@ -1,0 +1,152 @@
+# Contrat de la gestion des rôles, par ceux qui ont le droit « roles.gerer ».
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+#
+# Tout ce qui change quelque chose demande aussi le mot de passe, s'il a été donné il y a
+# plus de 15 minutes. Donner un droit que l'on n'a pas, ou modifier un rôle qui en a un,
+# donne 403. Un rôle fourni ne se modifie pas : 409.
+openapi: 3.1.0
+info:
+  title: Rôles
+  description: Rôles fournis, rôles créés par le client, et leurs droits.
+  version: 0.1.0
+paths:
+  /api/droits:
+    get:
+      operationId: listerDroits
+      summary: Liste tous les droits de l'application, par module.
+      responses:
+        "200":
+          description: Les modules, dans l'ordre où l'application les branche.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ModuleDeDroits" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/roles:
+    get:
+      operationId: listerRoles
+      summary: Liste les rôles fournis, puis ceux du client.
+      responses:
+        "200":
+          description: Les rôles.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RoleDuClient" }
+        default: { $ref: "#/components/responses/Erreur" }
+    post:
+      operationId: creerRole
+      summary: Crée un rôle.
+      description: Donne 409 si un autre rôle porte ce nom.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleSaisi" }
+      responses:
+        "201":
+          description: Le rôle créé.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RoleCree" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/roles/{cle}:
+    put:
+      operationId: modifierRole
+      summary: Change le nom et les droits d'un rôle, dès la demande suivante de chacun.
+      parameters: [{ $ref: "#/components/parameters/Role" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleSaisi" }
+      responses:
+        "204": { description: C'est fait. }
+        default: { $ref: "#/components/responses/Erreur" }
+    delete:
+      operationId: supprimerRole
+      summary: Supprime un rôle que personne n'a.
+      description: Donne 409 si des comptes l'ont encore, même désactivés.
+      parameters: [{ $ref: "#/components/parameters/Role" }]
+      responses:
+        "204": { description: C'est fait. }
+        default: { $ref: "#/components/responses/Erreur" }
+components:
+  parameters:
+    Role:
+      name: cle
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    Erreur:
+      description: Erreur.
+      content:
+        application/problem+json:
+          schema: { $ref: "./commun.yaml#/components/schemas/Probleme" }
+  schemas:
+    ModuleDeDroits:
+      type: object
+      required: [titre, droits]
+      additionalProperties: false
+      properties:
+        titre: { type: string }
+        droits:
+          type: array
+          items: { $ref: "#/components/schemas/DroitDuCatalogue" }
+    DroitDuCatalogue:
+      type: object
+      required: [nom, phrase, sensible, permis]
+      additionalProperties: false
+      properties:
+        nom:
+          description: Nom du droit, comme « factures.lire ».
+          type: string
+        phrase:
+          description: Ce qu'il permet, à montrer.
+          type: string
+        sensible:
+          description: L'avoir exige la double authentification.
+          type: boolean
+        permis:
+          description: On l'a soi-même, donc on peut le donner.
+          type: boolean
+    RoleDuClient:
+      type: object
+      required: [cle, nom, fourni, droits, comptes, modifiable]
+      additionalProperties: false
+      properties:
+        cle: { type: string }
+        nom: { type: string }
+        fourni:
+          description: Il vient avec l'application, et ne se modifie pas.
+          type: boolean
+        droits:
+          type: array
+          items: { type: string }
+        comptes:
+          description: Personnes qui l'ont, même désactivées.
+          type: integer
+        modifiable:
+          description: Faux s'il est fourni, ou s'il a un droit que l'on n'a pas.
+          type: boolean
+    RoleSaisi:
+      type: object
+      required: [nom, droits]
+      additionalProperties: false
+      properties:
+        nom: { type: string, maxLength: 200 }
+        droits:
+          description: Tous les droits du rôle. Ceux qui n'y sont pas lui sont retirés.
+          type: array
+          maxItems: 1000
+          items: { type: string }
+    RoleCree:
+      type: object
+      required: [cle]
+      additionalProperties: false
+      properties:
+        cle: { type: string }

@@ -1,0 +1,11 @@
+# Réglages de pnpm pour ce dossier.
+
+# Versions imposées à des dépendances indirectes. @hey-api/openapi-ts, qui écrit
+# les types des contrats, demande des versions qui ont des failles connues, dont
+# une critique. Il ne sert qu'au développeur : l'application livrée ne le
+# contient pas. À retirer quand il demandera lui-même des versions corrigées
+# (« pnpm audit » le dira).
+overrides:
+  "@hey-api/shared>cross-spawn": ^7.1.1
+  "@hey-api/shared>semver": ^7.8.6
+  "@hey-api/json-schema-ref-parser>js-yaml": ^4.3.2

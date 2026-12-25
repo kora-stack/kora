@@ -1,0 +1,150 @@
+[project]
+name = "backend"
+version = "0.1.0"
+description = "API de l'application."
+# Une seule version de Python : celle qui sera livrée avec l'application.
+requires-python = ">=3.14,<3.15"
+# Livrées avec l'application. Les versions exactes sont dans uv.lock.
+dependencies = [
+    "alembic>=1.20.1,<2",
+    "argon2-cffi>=25.1.0,<26",
+    "asyncpg>=0.32.0,<0.33",
+    "cryptography>=51.0.1,<52",
+    "fastapi>=0.168.4,<0.169",
+    "pycasbin>=2.8.0,<3",
+    "pyotp>=2.12.5,<3",
+    "segno>=1.6.6,<2",
+    "sqlalchemy[asyncio]>=2.1.10,<2.2",
+    "uvicorn>=0.58.0,<0.59",
+]
+
+# Outils du développeur, absents de l'application livrée.
+[dependency-groups]
+dev = [
+    "datamodel-code-generator>=0.115.0,<0.116",
+    "httpx2>=2.13.1,<3",
+    "import-linter>=2.18,<3",
+    "pip-audit>=2.10.1,<3",
+    "pyright>=1.1.414,<2",
+    "pytest>=9.2.0,<10",
+    "pytest-cov>=7.1.0,<8",
+    "pyyaml>=6.0.3,<7",
+    "ruff>=0.17.8,<0.18",
+    "types-pyyaml>=6.0.12",
+]
+
+[tool.uv]
+# Une application, pas une bibliothèque : rien à construire ni à publier.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# Le test échoue sous 70 % de couverture.
+addopts = "--strict-markers --cov=app --cov-report=term-missing:skip-covered --cov-fail-under=70"
+# Un avertissement est une erreur : une fonction bientôt retirée se voit tôt.
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+# Compte aussi les deux issues de chaque condition.
+branch = true
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.14"
+include = ["app", "outils", "tests"]
+venvPath = "."
+venv = ".venv"
+
+# Frontières entre modules, contrôlées par tests/test_frontieres.py. Le nom de chaque règle
+# est la phrase que lit le développeur.
+[tool.importlinter]
+root_package = "app"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Un module n'en appelle un autre que par son fichier public.py"
+type = "independence"
+modules = ["app.modules.*"]
+ignored_imports = [
+    "app.modules.** -> app.modules.*.public",
+    "app.modules.registre -> app.modules.*",
+]
+# Un projet neuf n'a encore aucun de ces imports.
+unmatched_ignored_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+name = "Deux modules ne s'appellent pas l'un l'autre, même en passant par un troisième"
+type = "acyclic_siblings"
+ancestors = ["app.modules"]
+
+[[tool.importlinter.contracts]]
+name = "Le socle n'appelle aucun module"
+type = "forbidden"
+# Tout le socle : un test signale un fichier de app/ absent de cette liste.
+source_modules = [
+    "app.__main__",
+    "app.base",
+    "app.comptes",
+    "app.compression",
+    "app.contrats",
+    "app.demarrage",
+    "app.diagnostic",
+    "app.droits",
+    "app.erreurs",
+    "app.forme",
+    "app.front",
+    "app.horloge",
+    "app.journal",
+    "app.module",
+    "app.principal",
+    "app.projet",
+    "app.rechargement",
+    "app.reglages",
+    "app.saisie",
+    "app.secours",
+    "app.secret",
+    "app.securite",
+    "app.systeme",
+]
+forbidden_modules = ["app.modules"]
+# C'est par là, et seulement là, que les modules se branchent.
+ignored_imports = ["app.principal -> app.modules.registre"]
+
+[[tool.importlinter.contracts]]
+name = "Un fichier metier.py ne connaît ni la base ni le web"
+type = "forbidden"
+source_modules = ["app.modules.*.metier"]
+forbidden_modules = ["alembic", "asyncpg", "fastapi", "httpx2", "sqlalchemy", "starlette", "uvicorn"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+# Fichiers issus des contrats : ils se régénèrent, ils ne se relisent pas.
+extend-exclude = ["app/contrats"]
+
+[tool.ruff.lint]
+# Entre autres : S pour la sécurité, ANN pour les types, DTZ pour les dates sans
+# fuseau, T20 pour les print() oubliés, D et DOC pour la documentation.
+select = ["E", "W", "F", "I", "N", "UP", "B", "S", "ASYNC", "SIM", "RUF", "ANN", "PT", "C4", "DTZ", "T20", "D", "DOC201", "DOC402", "DOC501"]
+# Les règles DOC (rubriques Returns, Yields et Raises) sont encore à l'essai chez
+# ruff : elles se demandent une par une.
+preview = true
+explicit-preview-rules = true
+# Typographie française : apostrophe, guillemets, signe ×, croix.
+allowed-confusables = ["’", "×", "–"]
+
+# Format Google : une phrase, puis Args, Returns, Raises et Example.
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# assert est l'outil des tests, et le nom d'un test dit ce qu'il vérifie.
+"tests/**" = ["S101", "D103", "DOC201"]
+# Le nom du projet y est écrit tel quel : il peut être long, et dans tout alphabet.
+"app/projet.py" = ["E501", "RUF001"]
+# Écrit par « kora gen », dans l'ordre alphabétique : ruff rangerait « annexe_2 » avant
+# « annexe_10 ».
+"app/modules/registre.py" = ["I001"]
+# Les outils parlent au terminal et lancent des commandes.
+"outils/**" = ["T20", "S603"]

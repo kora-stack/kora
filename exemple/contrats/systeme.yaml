@@ -1,0 +1,53 @@
+# Contrat du module système. Il décrit ce que l'API promet : le code le suit, et
+# un test du backend vérifie qu'ils disent la même chose. Un contrat par module.
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+openapi: 3.1.0
+info:
+  title: Système
+  description: État de l'application.
+  version: 0.1.0
+paths:
+  /api/etat:
+    get:
+      # Donne son nom au type TypeScript de la réponse : LireEtatResponse.
+      operationId: lireEtat
+      summary: Dit si l'application est en marche, et si ses données sont disponibles.
+      description: Route publique. Elle ne donne ni version ni détail technique.
+      responses:
+        "200":
+          description: L'application est en marche.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Etat"
+        # Toutes les erreurs, quel que soit leur code.
+        default:
+          description: Erreur.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "./commun.yaml#/components/schemas/Probleme"
+components:
+  schemas:
+    EtatDeLaBase:
+      description: >-
+        Disponibilité de la base de données. La raison d'une panne est dans le
+        journal, jamais ici : la route est publique.
+      type: string
+      enum: [prete, indisponible]
+    Etat:
+      type: object
+      required: [etat, base, heure]
+      additionalProperties: false
+      properties:
+        etat:
+          type: string
+          # Une seule valeur : si l'application répond, c'est qu'elle est prête.
+          const: pret
+        base:
+          $ref: "#/components/schemas/EtatDeLaBase"
+        heure:
+          description: Heure du serveur, en temps universel.
+          type: string
+          format: date-time

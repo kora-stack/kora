@@ -1,0 +1,9 @@
+.next/
+/out/
+/coverage/
+next-env.d.ts
+pnpm-lock.yaml
+src/contrats/
+/test-results/
+src/modules/registre.ts
+src/projet.ts

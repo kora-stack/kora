@@ -1,0 +1,345 @@
+# Contrat du module comptes : se connecter, et gérer son propre compte.
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+#
+# Toute demande autre que GET doit venir d'une page de l'application ; sinon, 403.
+# Le champ « type » de certaines erreurs dit à la page quoi faire :
+#   kora:connexion-necessaire   401, mener à la page de connexion
+#   kora:protection-necessaire  403, mener à la double authentification
+#   kora:preuve-necessaire      403, redemander le mot de passe
+#   kora:droit-necessaire       403, dire que le rôle ne le permet pas
+#   kora:secours                503, dire que la base est arrêtée ; la personne reste
+#                               connectée
+openapi: 3.1.0
+info:
+  title: Comptes
+  description: Connexion des personnes, et leur propre compte.
+  version: 0.1.0
+paths:
+  /api/session:
+    get:
+      operationId: lireSession
+      summary: Dit qui est connecté, et ce qui lui manque pour continuer.
+      description: Route publique. Sans session, « manque » vaut « connexion ».
+      responses:
+        "200":
+          description: L'état de la connexion.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionCourante" }
+        default: { $ref: "#/components/responses/Erreur" }
+    post:
+      operationId: seConnecter
+      summary: Se connecte avec une adresse e-mail et un mot de passe.
+      description: >-
+        Route publique. La réponse pose le cookie de session. Un compte inconnu,
+        désactivé ou un mauvais mot de passe donnent le même refus. Trop d'essais
+        donnent 429, avec « Retry-After ».
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Identifiants" }
+      responses:
+        "200":
+          description: Le mot de passe est bon ; « manque » dit la suite.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionCourante" }
+        default: { $ref: "#/components/responses/Erreur" }
+    delete:
+      operationId: seDeconnecter
+      summary: Se déconnecte de ce navigateur.
+      responses:
+        "204": { description: C'est fait. }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/session/code:
+    post:
+      operationId: donnerCode
+      summary: Donne le code du téléphone, ou un code de secours, après le mot de passe.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodeSaisi" }
+      responses:
+        "200":
+          description: La personne est connectée.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionCourante" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/session/preuve:
+    post:
+      operationId: prouverIdentite
+      summary: Redonne son mot de passe, avant un geste sensible.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Preuve" }
+      responses:
+        "204": { description: Les gestes sensibles sont permis pendant 15 minutes. }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/liens/lecture:
+    post:
+      operationId: lireLien
+      summary: Dit à quel compte sert un lien, sans l'employer.
+      description: >-
+        Route publique. Le jeton est dans le corps, jamais dans l'adresse : une
+        adresse finit dans des journaux.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LienRecu" }
+      responses:
+        "200":
+          description: Le lien est valable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LienLu" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/liens/emploi:
+    post:
+      operationId: employerLien
+      summary: Choisit son mot de passe grâce à un lien, puis se connecte.
+      description: Route publique. Le lien ne sert plus ensuite.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmploiDuLien" }
+      responses:
+        "200":
+          description: Le mot de passe est choisi ; « manque » dit la suite.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionCourante" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/compte/sessions:
+    get:
+      operationId: listerSessions
+      summary: Liste les navigateurs où l'on est connecté, le plus récent d'abord.
+      responses:
+        "200":
+          description: Les sessions ouvertes.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Navigateur" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/compte/sessions/{session_id}:
+    delete:
+      operationId: fermerSession
+      summary: Se déconnecte d'un autre navigateur.
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: C'est fait. }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/compte/mot-de-passe:
+    put:
+      operationId: changerMotDePasse
+      summary: Change son mot de passe, et se déconnecte partout ailleurs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NouveauMotDePasse" }
+      responses:
+        "204": { description: C'est fait. }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/compte/double-authentification:
+    post:
+      operationId: preparerDouble
+      summary: Prépare la double authentification, ou un changement de téléphone.
+      description: Rien ne change tant qu'un premier code n'est pas donné.
+      responses:
+        "200":
+          description: De quoi régler l'application du téléphone.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReglageDuTelephone" }
+        default: { $ref: "#/components/responses/Erreur" }
+    delete:
+      operationId: retirerDouble
+      summary: Retire la double authentification, si le rôle le permet.
+      responses:
+        "204": { description: C'est fait. }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/compte/double-authentification/activation:
+    post:
+      operationId: activerDouble
+      summary: Active la double authentification avec un premier code du téléphone.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodeSaisi" }
+      responses:
+        "200":
+          description: Elle est active. Les codes de secours ne sont montrés qu'ici.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CodesDeSecours" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/compte/double-authentification/codes:
+    post:
+      operationId: refaireCodes
+      summary: Remplace les codes de secours. Les anciens ne servent plus.
+      responses:
+        "200":
+          description: Les nouveaux codes, montrés une seule fois.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CodesDeSecours" }
+        default: { $ref: "#/components/responses/Erreur" }
+components:
+  responses:
+    Erreur:
+      description: Erreur.
+      content:
+        application/problem+json:
+          schema: { $ref: "./commun.yaml#/components/schemas/Probleme" }
+  schemas:
+    CeQuiManque:
+      description: >-
+        Prochaine étape avant de se servir de l'application : se connecter, donner le
+        code du téléphone, activer la double authentification que le rôle exige, ou
+        rien.
+      type: string
+      enum: [connexion, code, protection, rien]
+    SessionCourante:
+      type: object
+      required: [manque, compte, secours]
+      additionalProperties: false
+      properties:
+        manque: { $ref: "#/components/schemas/CeQuiManque" }
+        compte:
+          description: Le compte, ou null tant que la connexion n'est pas complète.
+          anyOf:
+            - $ref: "#/components/schemas/MonCompte"
+            - type: "null"
+        secours:
+          description: >-
+            La base de données est arrêtée : la personne garde ses droits, mais rien ne
+            peut être enregistré.
+          type: boolean
+    MonCompte:
+      description: Le compte connecté.
+      type: object
+      required:
+        [email, nom, role, droits, double_active, double_obligatoire, codes_restants]
+      additionalProperties: false
+      properties:
+        email: { type: string }
+        nom: { type: string }
+        role:
+          description: Nom du rôle, à montrer.
+          type: string
+        droits:
+          description: >-
+            Droits que le rôle donne. La page s'en sert pour ne montrer que ce qui est
+            permis ; l'API contrôle toujours.
+          type: array
+          items: { type: string }
+        double_active:
+          description: La double authentification est en place.
+          type: boolean
+        double_obligatoire:
+          description: Le rôle l'exige, elle ne se retire pas.
+          type: boolean
+        codes_restants:
+          description: Codes de secours qui n'ont pas servi, ou null si la base est arrêtée.
+          type: [integer, "null"]
+    Identifiants:
+      type: object
+      required: [email, mot_de_passe]
+      additionalProperties: false
+      properties:
+        email: { type: string, maxLength: 254 }
+        mot_de_passe: { type: string }
+    CodeSaisi:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          description: Six chiffres, ou un code de secours. Espaces et tirets sont ignorés.
+          type: string
+          maxLength: 64
+    Preuve:
+      type: object
+      required: [mot_de_passe]
+      additionalProperties: false
+      properties:
+        mot_de_passe: { type: string }
+    NouveauMotDePasse:
+      type: object
+      required: [mot_de_passe]
+      additionalProperties: false
+      properties:
+        mot_de_passe:
+          description: 12 caractères au moins. Un refus dit pourquoi.
+          type: string
+    LienRecu:
+      type: object
+      required: [jeton]
+      additionalProperties: false
+      properties:
+        jeton: { type: string, maxLength: 100 }
+    LienLu:
+      type: object
+      required: [email, nom]
+      additionalProperties: false
+      properties:
+        email: { type: string }
+        nom:
+          description: Vide si la personne ne l'a pas encore donné.
+          type: string
+    EmploiDuLien:
+      type: object
+      required: [jeton, nom, mot_de_passe]
+      additionalProperties: false
+      properties:
+        jeton: { type: string, maxLength: 100 }
+        nom: { type: string, minLength: 1, maxLength: 200 }
+        mot_de_passe: { type: string }
+    Navigateur:
+      description: Un navigateur où l'on est connecté.
+      type: object
+      required: [id, adresse, navigateur, cree_le, vue_le, courant]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        adresse: { type: string }
+        navigateur: { type: string }
+        cree_le: { type: string, format: date-time }
+        vue_le: { type: string, format: date-time }
+        courant:
+          description: C'est celui d'où vient la demande.
+          type: boolean
+    ReglageDuTelephone:
+      type: object
+      required: [image, secret]
+      additionalProperties: false
+      properties:
+        image:
+          description: Image à scanner, écrite dans l'adresse elle-même. Elle contient le secret.
+          type: string
+        secret:
+          description: Le même secret, à recopier si l'image ne se scanne pas.
+          type: string
+    CodesDeSecours:
+      type: object
+      required: [codes]
+      additionalProperties: false
+      properties:
+        codes:
+          type: array
+          items: { type: string }

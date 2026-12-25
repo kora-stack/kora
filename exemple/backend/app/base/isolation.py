@@ -1,0 +1,139 @@
+"""Contrôle de la séparation des clients dans la base.
+
+Un oubli ici ne se voit pas à l'usage : l'application marche, et montre à un
+client les données d'un autre. Le contrôle est donc fait à chaque démarrage et à
+la fin de chaque migration, et il refuse au moindre doute.
+"""
+
+import sqlalchemy as sa
+from sqlalchemy import Connection
+
+from app.base.tables import REGLE
+
+# Tables et vues matérialisées de l'application, avec ce qui les protège. Le
+# schéma « kora » n'y est pas : l'application n'y a aucun droit. Une vue simple
+# n'y est pas non plus : FORCE l'oblige à suivre la règle des tables qu'elle lit.
+_TABLES = sa.text("""
+    select n.nspname || '.' || c.relname as nom, c.relkind::text as genre,
+           c.relrowsecurity as active, c.relforcerowsecurity as forcee,
+           exists (select from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id'
+                   and a.attnotnull and not a.attisdropped) as du_client,
+           array(select coalesce(pg_get_expr(p.polqual, p.polrelid), 'aucune')
+                 from pg_policy p where p.polrelid = c.oid and p.polpermissive) as lues,
+           array(select pg_get_expr(p.polwithcheck, p.polrelid) from pg_policy p
+                 where p.polrelid = c.oid and p.polpermissive
+                 and p.polwithcheck is not null) as ecrites
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where c.relkind in ('r', 'p', 'm', 'f') and n.nspname not in ('kora', 'information_schema')
+      and n.nspname not like 'pg\\_%'
+    order by 1
+""")
+
+# Pouvoirs du compte connecté, y compris ceux d'un compte dont il est membre.
+_COMPTE = sa.text("""
+    select current_user as nom,
+           exists (select from pg_roles r where (r.rolsuper or r.rolbypassrls)
+                   and pg_has_role(current_user, r.oid, 'member')) as puissant,
+           exists (select from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                   where n.nspname in ('public', 'kora')
+                   and pg_has_role(current_user, c.relowner, 'member')) as proprietaire,
+           has_schema_privilege('public', 'create') as createur
+""")
+
+
+class IsolationIncompleteError(Exception):
+    """La base ne sépare pas les clients comme il faut.
+
+    Le message nomme ce qui manque et dit quoi faire ; il peut être montré tel
+    quel.
+    """
+
+
+def manques_des_tables(connexion: Connection) -> list[str]:
+    """Cherche les tables qui ne séparent pas les clients.
+
+    Args:
+        connexion: Connexion ouverte, avec n'importe quel compte de la base.
+
+    Returns:
+        Une phrase par défaut trouvé. Une liste vide si tout est en place.
+    """
+    # PostgreSQL réécrit une condition à sa façon : la nôtre l'est aussi, puis
+    # les deux textes se comparent.
+    manques: list[str] = []
+    for table in connexion.execute(_TABLES):
+        if table.genre == "m":
+            manques.append(
+                f"la vue matérialisée {table.nom} garde les lignes de tous les clients ensemble"
+            )
+        elif table.genre == "f":
+            manques.append(f"la table distante {table.nom} échappe à la séparation")
+        elif not table.du_client:
+            manques.append(f"la table {table.nom} n'a pas de colonne « tenant_id » obligatoire")
+        elif not table.active:
+            manques.append(f"la table {table.nom} n'a pas de sécurité par ligne (RLS)")
+        elif not table.forcee:
+            manques.append(f"la table {table.nom} n'impose pas la règle à son propriétaire (FORCE)")
+        elif not table.lues:
+            manques.append(f"la table {table.nom} n'a aucune règle de séparation")
+        elif any(_simplifier(regle) != _simplifier(REGLE) for regle in table.lues + table.ecrites):
+            manques.append(f"la table {table.nom} a une règle qui n'est pas celle de Kora")
+    return manques
+
+
+def manques_du_compte(connexion: Connection) -> list[str]:
+    """Cherche ce que le compte de l'application peut faire de trop.
+
+    Args:
+        connexion: Connexion ouverte avec le compte de l'application.
+
+    Returns:
+        Une phrase par défaut trouvé. Une liste vide si le compte convient.
+    """
+    compte = connexion.execute(_COMPTE).one()
+    manques: list[str] = []
+    if compte.puissant:
+        manques.append(
+            f"le compte « {compte.nom} » peut ignorer la séparation (SUPERUSER, BYPASSRLS)"
+        )
+    elif compte.proprietaire:
+        manques.append(
+            f"le compte « {compte.nom} » possède des tables, et peut en retirer la séparation"
+        )
+    elif compte.createur:
+        manques.append(f"le compte « {compte.nom} » peut créer des tables")
+    return manques
+
+
+def exiger(manques: list[str]) -> None:
+    """Refuse de continuer si la séparation n'est pas complète.
+
+    Args:
+        manques: Défauts trouvés par les deux fonctions précédentes.
+
+    Raises:
+        IsolationIncompleteError: La liste n'est pas vide.
+    """
+    if manques:
+        raise IsolationIncompleteError(
+            "La séparation des clients n'est pas en place dans la base :\n"
+            + "\n".join(f"  - {manque}" for manque in manques)
+            + "\nUne table se crée avec « creer_table_du_client », dans une migration, et "
+            "l'application se connecte avec le compte que Kora a préparé."
+        )
+
+
+def _simplifier(regle: str) -> str:
+    """Ramène une condition SQL à une forme qui se compare.
+
+    PostgreSQL garde le sens d'une condition mais en change l'écriture : il ajoute
+    des parenthèses et le type de chaque texte.
+
+    Args:
+        regle: Condition, écrite par nous ou rendue par PostgreSQL.
+
+    Returns:
+        La condition sans espace, sans parenthèse et sans « ::text ».
+    """
+    simple = regle.lower().replace("::text", "")
+    return "".join(c for c in simple if c not in " ()\n")

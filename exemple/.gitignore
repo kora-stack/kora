@@ -1,0 +1,40 @@
+# Secrets et configuration locale : seul .env.example est versionné.
+.env
+.env.*
+!.env.example
+
+# Dossier de travail de Kora : verrou de « kora dev » et base de développement
+.kora/
+
+# Réglages personnels des outils
+.claude/settings.local.json
+
+# Résultats des outils. La barre du début les limite à leur place : sans elle, git
+# laisserait aussi de côté un module nommé « paquets ».
+/backend/build/
+/backend/dist/
+/backend/htmlcov/
+/frontend/coverage/
+/frontend/out/
+/frontend/playwright-report/
+/frontend/test-results/
+/paquets/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+*.egg-info/
+
+# Node.js et Next.js
+node_modules/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+
+# Système
+.DS_Store
+Thumbs.db

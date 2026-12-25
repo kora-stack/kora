@@ -18,6 +18,7 @@ import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
 import type { MonCompte, SessionCourante } from "@/contrats/comptes";
 import { BASE_ARRETEE, DROITS_CHANGES, ErreurApi, lire } from "@/lib/api";
+import { effacerLesBrouillons } from "@/lib/brouillons";
 import { aller, allerALaConnexion, COMPTE } from "@/lib/navigation";
 
 /** Ce qu'une page sait de la personne connectée. */
@@ -101,6 +102,8 @@ export function Connecte({ children }: { children: ReactNode }) {
         demandes.current.servie = numero;
         if (lue.compte === null) allerALaConnexion();
         else if (lue.manque === "protection") aller(COMPTE);
+        // Une autre personne a pu se connecter dans cet onglet.
+        if (lue.compte) effacerLesBrouillons(lue.compte.email);
         setPanne(undefined);
         setSession(lue);
       } catch (erreur) {

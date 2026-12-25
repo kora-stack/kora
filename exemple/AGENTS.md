@@ -74,7 +74,7 @@ Le projet contient une application de départ : `backend/` (API FastAPI), `front
 - Un geste sensible (changer un accès, tout supprimer) prend `droit("…", preuve=True)` : le mot de passe est redemandé.
 - L'argument `moi: Moi` donne à une route la personne connectée. Ne lis jamais le cookie toi-même, et ne crois jamais un identifiant de personne ou de client envoyé par la page.
 - Une page réservée s'entoure de `<Connecte>`, et `usePersonne()` y donne la personne. Cela ne protège rien : seules les routes de l'API protègent les données.
-- Un formulaire se fait avec `<Formulaire>`, `<Champ>`, `<Choix>` et `<Cases>`, un geste difficile à rattraper avec `<Confirmation>`, une demande avec `lire` ou `envoyer` (`frontend/src/lib/api.ts`). Ils affichent les erreurs et mènent à la connexion quand il le faut.
+- Un formulaire se fait avec `<Formulaire>`, `<Champ>`, `<Choix>` et `<Cases>`, un geste difficile à rattraper avec `<Confirmation>`, une demande avec `lire` ou `envoyer` (`frontend/src/lib/api.ts`). Ils affichent les erreurs et mènent à la connexion quand il le faut. Un formulaire long reçoit `brouillon` de `useBrouillon` (`frontend/src/components/brouillon.tsx`) : la saisie survit à une session finie. Appelle `effacer` quand c'est enregistré.
 - La politique de sécurité des pages (CSP) refuse tout script, image ou appel venu d'ailleurs. Ne l'ouvre pas pour faire marcher une bibliothèque : demande à l'équipe.
 - N'écris jamais dans un journal un mot de passe, un code, un jeton ni un lien d'accès.
 

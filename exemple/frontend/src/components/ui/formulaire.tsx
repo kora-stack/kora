@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -21,6 +22,61 @@ import { cn } from "@/lib/utils";
 /** Erreur du dernier envoi, que chaque Champ consulte pour trouver la sienne. */
 const Refus = createContext<ErreurApi | undefined>(undefined);
 
+/** Saisie gardée tant qu'elle n'est pas enregistrée. `useBrouillon` la prépare. */
+export interface Brouillon {
+  /** Ce qui avait été tapé, avec le numéro de l'envoi s'il était déjà parti. */
+  retrouve: { valeurs: [nom: string, valeur: string][]; cle: string | undefined } | undefined;
+  /** Garde ce qui vient d'être tapé. */
+  garder: (valeurs: [nom: string, valeur: string][], cle: string | undefined) => void;
+  /** Efface ce qui est gardé. */
+  effacer: () => void;
+  /** Efface ce qui est gardé et oublie ce qui avait été retrouvé. */
+  repartir: () => void;
+}
+
+/** Ce qui se tape ou se choisit dans un formulaire. */
+type Case = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
+/**
+ * Trouve ce qu'un brouillon peut garder. Un mot de passe, un code, une carte de paiement ou
+ * un fichier n'y entre jamais, ni une liste à choix multiple.
+ *
+ * @param formulaire - Le formulaire.
+ * @returns Ses champs.
+ */
+function gardables(formulaire: HTMLFormElement): Case[] {
+  return [...formulaire.querySelectorAll<Case>("input[name], select[name], textarea[name]")].filter(
+    ({ type, autocomplete }) =>
+      !["password", "file", "hidden", "select-multiple"].includes(type) &&
+      !/password|one-time-code|cc-/.test(autocomplete),
+  );
+}
+
+/**
+ * Dit si la personne a changé un champ depuis que le formulaire est ouvert.
+ *
+ * @param champ - Le champ.
+ * @returns Vrai s'il n'a plus sa valeur de départ.
+ */
+function change(champ: Case): boolean {
+  if (champ instanceof HTMLSelectElement) {
+    const depart = [...champ.options].find((option) => option.defaultSelected) ?? champ.options[0];
+    return champ.value !== depart?.value;
+  }
+  if (cochable(champ)) return champ.checked !== champ.defaultChecked;
+  return champ.value !== champ.defaultValue;
+}
+
+/**
+ * Dit si un champ se coche.
+ *
+ * @param champ - Le champ.
+ * @returns Vrai pour une case ou un bouton rond.
+ */
+function cochable(champ: Case): champ is HTMLInputElement {
+  return champ.type === "checkbox" || champ.type === "radio";
+}
+
 /**
  * Formulaire qui parle à l'API.
  *
@@ -33,6 +89,9 @@ const Refus = createContext<ErreurApi | undefined>(undefined);
  * réponses de {@link Cases}. Le troisième est le numéro de l'envoi, le même tant qu'il n'a
  * pas réussi : donné à `envoyer` de `lib/api`, il évite un doublon après une coupure. Une `ErreurApi` qui en sort est affichée ; toute autre erreur est une faute du code.
  * @param props.bouton - Texte du bouton.
+ * @param props.brouillon - Garde la saisie si la fenêtre se ferme ou si la session finit, et la
+ * remet ensuite : voir `useBrouillon`. Ses champs donnent leur valeur de départ par
+ * `defaultValue`, jamais par `value`.
  * @param props.children - Les champs : voir {@link Champ}.
  * @returns Le formulaire.
  * @example
@@ -50,15 +109,17 @@ const Refus = createContext<ErreurApi | undefined>(undefined);
 export function Formulaire({
   envoyer,
   bouton,
+  brouillon,
   children,
 }: {
   envoyer: (valeurs: Record<string, string>, donnees: FormData, cle: string) => Promise<void>;
   bouton: string;
+  brouillon?: Brouillon;
   children: ReactNode;
 }) {
   const formulaire = useRef<HTMLFormElement>(null);
   const enCours = useRef(false);
-  const cle = useRef<string>(undefined);
+  const cle = useRef(brouillon?.retrouve?.cle);
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState<ErreurApi>();
   // Faux dans la page compilée, vrai dès que le navigateur l'a prise en main. Avant, il
@@ -68,6 +129,43 @@ export function Formulaire({
     () => true,
     () => false,
   );
+
+  const retrouve = brouillon?.retrouve;
+  // Avant l'affichage : la personne ne voit pas les valeurs changer.
+  useLayoutEffect(() => {
+    if (!retrouve || !formulaire.current) return;
+    for (const champ of gardables(formulaire.current)) {
+      const valeurs = retrouve.valeurs.filter(([nom]) => nom === champ.name);
+      if (cochable(champ)) champ.checked = valeurs.some(([, valeur]) => valeur === champ.value);
+      else champ.value = valeurs[0]?.[1] ?? champ.value;
+    }
+  }, [retrouve]);
+
+  /** Garde ce que contient le formulaire, ou rien s'il est comme au départ. */
+  function garder() {
+    if (!brouillon || !formulaire.current) return;
+    const champs = gardables(formulaire.current);
+    if (!champs.some(change)) {
+      brouillon.effacer();
+      return;
+    }
+    const remplis = champs.filter((champ) => !cochable(champ) || champ.checked);
+    brouillon.garder(
+      remplis.map(({ name, value }) => [name, value]),
+      cle.current,
+    );
+  }
+
+  /** Remet le formulaire comme au départ. */
+  function repartir() {
+    if (enCours.current) return;
+    formulaire.current?.reset();
+    cle.current = undefined;
+    setErreur(undefined);
+    brouillon?.repartir();
+    // Le bouton cliqué disparaît : le curseur se perdrait avec lui.
+    formulaire.current?.querySelector<HTMLElement>("input, select, textarea")?.focus();
+  }
 
   // Après l'affichage : le champ refusé n'est marqué qu'à ce moment.
   useEffect(() => {
@@ -91,6 +189,8 @@ export function Formulaire({
     setErreur(undefined);
     try {
       cle.current ??= nouvelleCle();
+      // Avec son numéro : si la réponse se perd, la saisie retrouvée ne fera pas de doublon.
+      garder();
       await envoyer(valeurs, donnees, cle.current);
       // Resté ouvert, le formulaire sert ensuite à un autre envoi.
       cle.current = undefined;
@@ -110,14 +210,22 @@ export function Formulaire({
       ref={formulaire}
       method="post"
       className="flex flex-col gap-4"
+      onChange={garder}
       onSubmit={(evenement) => void soumettre(evenement)}
     >
+      {retrouve && <Alerte>Votre saisie a été retrouvée.</Alerte>}
       <Refus value={erreur}>{children}</Refus>
       {erreur && <Alerte genre="erreur">{erreur.message}</Alerte>}
       {/* Pendant l'envoi, « disabled » ferait perdre sa place à qui navigue au clavier. */}
       <Button type="submit" disabled={!pret} aria-disabled={occupe}>
         {bouton}
       </Button>
+      {/* En bas : la première place de la fenêtre reçoit le curseur, et ceci efface. */}
+      {retrouve && (
+        <Button variant="outline" aria-disabled={occupe} onClick={repartir}>
+          Repartir de zéro
+        </Button>
+      )}
     </form>
   );
 }

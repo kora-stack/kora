@@ -162,7 +162,10 @@ describe("Connecte", () => {
       </Connecte>,
     );
     expect(await screen.findByRole("link", { name: "Awa" })).toBeDefined();
+    sessionStorage.setItem("kora:brouillon:factures", "{}");
     await cliquer("Se déconnecter");
+    // Sans attendre la réponse : sur un poste partagé, la saisie inachevée ne reste pas.
+    expect(sessionStorage).toHaveLength(0);
     await waitFor(() => {
       expect(essai.departs).toEqual(["/connexion/"]);
     });

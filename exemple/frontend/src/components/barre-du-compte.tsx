@@ -8,6 +8,7 @@ import { usePersonne } from "@/components/connecte";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
 import { envoyer, ErreurApi } from "@/lib/api";
+import { effacerLesBrouillons } from "@/lib/brouillons";
 import type { EntreeDeMenu } from "@/lib/menu";
 import { aller, COMPTE, CONNEXION, ROLES, UTILISATEURS } from "@/lib/navigation";
 import { MODULES } from "@/modules/registre";
@@ -35,6 +36,8 @@ export function BarreDuCompte() {
 
   /** Ferme la session, puis mène à la page de connexion. */
   async function seDeconnecter() {
+    // Avant tout : même si le serveur ne répond pas, la personne laisse peut-être sa place.
+    effacerLesBrouillons();
     try {
       await envoyer("DELETE", "/api/session");
       aller(CONNEXION);

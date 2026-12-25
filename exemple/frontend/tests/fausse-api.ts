@@ -119,6 +119,7 @@ export async function cliquer(nom: string) {
 }
 
 beforeEach(() => {
+  sessionStorage.clear();
   essai.recues = [];
   essai.departs = [];
   essai.reponses = { "GET /api/session": json(CONNECTEE), "GET /api/compte/sessions": json([]) };

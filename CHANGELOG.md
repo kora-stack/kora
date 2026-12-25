@@ -1,0 +1,47 @@
+# Journal des changements
+
+Tout ce qui change dans Kora Stack pour celui qui s'en sert, du plus récent au plus ancien. Pour l'essentiel, avec des exemples, lisez la page « Nouveautés » du manuel : `kora docs nouveautes`.
+
+Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Pendant les versions d'essai, chaque changement est publié dès qu'il est prêt : les titres ci-dessous sont donc des étapes, et non des numéros de version.
+
+## Alpha.1, en préparation
+
+### Ajouté
+
+- Une saisie inachevée revient après une session terminée, une fenêtre de saisie fermée par erreur ou une page rechargée, tant que l'onglet reste ouvert.
+- Deux personnes qui modifient la même fiche voient la différence, champ par champ, et choisissent.
+- Un envoi répété, par un double clic ou une connexion coupée, ne crée plus de doublon.
+- Une application installée qui ne répond plus est relancée en moins d'une minute.
+- La CI de Kora mesure le poids des pages et le temps des listes, pour qu'ils ne grandissent pas sans qu'on le voie.
+
+### Modifié
+
+- **À adapter dans vos modules :** modifier ou supprimer une fiche demande maintenant sa version. L'API refuse la demande sans elle.
+- Une requête a 30 secondes au plus, et attend 10 secondes au plus une fiche tenue par un autre. Ensuite, l'application répond qu'elle n'a pas pu finir, au lieu de bloquer tout le monde.
+- Les pages sont envoyées compressées.
+- Changer de page n'attend plus l'API pour savoir qui est connecté.
+- Une liste ne compte ses lignes que si c'est utile.
+
+## Canary, décembre 2026
+
+Première version d'essai.
+
+### Ajouté
+
+- `kora org new` et `kora new` créent une organisation, puis une application : API FastAPI, pages Next.js, base PostgreSQL.
+- Comptes, double authentification, rôles et droits, avec une copie de secours des droits quand la base est arrêtée.
+- Les données de chaque client sont séparées dans la base elle-même.
+- `kora module add` crée un module complet : page, API, table, droits et tests.
+- `kora gen` refait les types à partir du contrat de l'API.
+- `kora dev` lance l'application sur le poste, et `kora test` lance ses tests.
+- `kora build` fabrique un `.deb` et un `.exe` signés. Le client n'installe ni Python ni Node.
+- `kora-wrapper` installe l'application en service, gère son certificat HTTPS et propose d'installer PostgreSQL s'il manque.
+- `kora doctor` contrôle le poste et le projet, et corrige avec votre accord. `kora-wrapper doctor` contrôle une application installée.
+- `kora docs` ouvre le manuel sans internet, et `kora playground` lance une application d'essai.
+- `kora ai init` donne les règles du projet aux assistants IA.
+
+### Corrigé
+
+- Sous Windows, un service arrêté par `kora-wrapper stop` le reste.
+- `kora test` réussit sur un poste Windows lent.
+- `kora-wrapper doctor` voit les clients qui ne peuvent pas entrer.

@@ -1,0 +1,87 @@
+<!-- version : 0.1.0-canary.20261225.268 -->
+# Kora Stack
+
+Kora Stack crée une application web complète, la teste, puis la livre en un seul fichier à installer : un `.deb` pour Linux, un `.exe` pour Windows Server. Votre client n'a rien d'autre à installer, sauf PostgreSQL, que l'installation lui propose.
+
+L'application créée réunit une API FastAPI, des pages Next.js et une base PostgreSQL où les données de chaque client sont séparées. Les comptes, les rôles et les droits sont déjà là.
+
+> **Version d'essai.** Cette version, dite « canary », sert à découvrir Kora Stack. Elle peut contenir des défauts et changer sans prévenir. Elle est fournie sans garantie, et nous déconseillons de l'utiliser en production.
+
+## Télécharger
+
+Version `0.1.0-canary.20261225.268`, pour les machines Intel et AMD 64 bits :
+
+| Système | Fichier |
+| --- | --- |
+| Linux | [kora-0.1.0-canary.20261225.268-linux-amd64.tar.gz](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261225.268/kora-0.1.0-canary.20261225.268-linux-amd64.tar.gz) |
+| Windows | [kora-0.1.0-canary.20261225.268-windows-amd64.zip](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261225.268/kora-0.1.0-canary.20261225.268-windows-amd64.zip) |
+| Sommes de contrôle | [SHA256SUMS](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261225.268/SHA256SUMS) |
+
+Les versions précédentes sont dans [Releases](https://github.com/kora-stack/kora/releases).
+
+## Installer sous Linux
+
+Dans le dossier où vous avez téléchargé l'archive et `SHA256SUMS` :
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+mkdir -p ~/.local/share
+tar -xzf kora-0.1.0-canary.20261225.268-linux-amd64.tar.gz -C ~/.local/share
+export PATH="$HOME/.local/share/kora:$PATH"
+kora version
+```
+
+La première commande doit répondre « Réussi » ou « OK ». Pour garder `kora` dans vos prochains terminaux, ajoutez la ligne `export` à la fin de `~/.bashrc`.
+
+## Installer sous Windows
+
+Dans PowerShell, depuis le dossier où vous avez téléchargé l'archive et `SHA256SUMS` :
+
+```powershell
+Get-FileHash kora-0.1.0-canary.20261225.268-windows-amd64.zip
+Get-Content SHA256SUMS
+Expand-Archive kora-0.1.0-canary.20261225.268-windows-amd64.zip "$env:LocalAppData\Programs"
+$ancien = [Environment]::GetEnvironmentVariable("Path", "User")
+[Environment]::SetEnvironmentVariable("Path", "$env:LocalAppData\Programs\kora;$ancien", "User")
+```
+
+La somme affichée par la première commande doit être celle du fichier `.zip` dans `SHA256SUMS`, sans tenir compte des majuscules. Ouvrez ensuite un nouveau terminal : `kora version` doit répondre.
+
+Si Windows affiche « éditeur inconnu », c'est que ces programmes n'ont pas de certificat de signature payant. Contrôlez la somme. Si elle est juste, le fichier est bien celui que nous avons publié. Ne désactivez aucune protection de Windows.
+
+## Commencer
+
+Il faut aussi [Node.js 24](https://nodejs.org), [pnpm](https://pnpm.io/fr/installation), [uv](https://docs.astral.sh/uv/), [git](https://git-scm.com/downloads), et [Docker](https://docs.docker.com/get-started/get-docker/) ou [PostgreSQL](https://www.postgresql.org/download/).
+
+```bash
+kora playground
+```
+
+Cette commande lance une application d'essai, puis l'efface quand vous l'arrêtez. Ensuite, `kora docs` ouvre le manuel dans votre navigateur, sans connexion à Internet.
+
+Gardez les fichiers du dossier `kora` ensemble : `kora build` s'en sert pour fabriquer vos paquets.
+
+## Lire le code d'une application
+
+Le dossier [exemple](exemple) contient une application telle que `kora new` la crée. Vous pouvez lire son code avant d'installer quoi que ce soit : l'API dans [exemple/backend](exemple/backend), les pages dans [exemple/frontend](exemple/frontend).
+
+Pour créer la vôtre, ne copiez pas ce dossier : lancez `kora new`, qui y met votre nom et vos réponses.
+
+## Aide
+
+- Un défaut ou une question : [ouvrez une « issue »](https://github.com/kora-stack/kora/issues/new/choose).
+- Une faille de sécurité : ne l'écrivez pas dans une « issue ». Suivez [SECURITY.md](SECURITY.md).
+
+## Licence
+
+L'outil est gratuit, et le code de vos applications est à vous.
+
+| Quoi | Licence | Ce que vous pouvez faire |
+| --- | --- | --- |
+| L'application que vous créez avec `kora` | La vôtre | Tout : la modifier, la vendre, la livrer à vos clients, sans nous citer |
+| Le dossier [exemple](exemple) | [MIT](exemple/LICENCE) | Le lire, le copier, le modifier, le vendre, en gardant sa licence |
+| Les programmes `kora` et `kora-wrapper` | [Licence d'essai](LICENCE) | Les utiliser gratuitement et livrer `kora-wrapper` avec vos applications, mais pas les modifier ni les revendre |
+
+Le nom, le logo et le griot de Kora Stack restent réservés, même dans l'exemple. Les éléments d'autres auteurs gardent leur licence ; celles des composants de `kora` sont dans chaque archive.
+
+Le code source de `kora` et de `kora-wrapper` n'est pas dans ce dépôt.

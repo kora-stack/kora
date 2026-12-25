@@ -1,0 +1,170 @@
+LICENCE D'ESSAI DE KORA STACK
+Version 1, du 25 décembre 2026
+
+Copyright (c) 2026 Yamaceko. Tous droits réservés.
+
+En résumé, sans remplacer le texte qui suit :
+  - vous pouvez utiliser Kora Stack gratuitement pour essayer et développer ;
+  - le projet que vous créez avec Kora Stack est à vous ;
+  - vous pouvez livrer kora-wrapper à vos clients, avec votre application ;
+  - c'est une version d'essai, sans garantie : la production est déconseillée.
+
+
+1. DÉFINITIONS
+
+« Titulaire » : Ya Marc Cedric Koffi, connu sous le nom de Yamaceko, Cocody, Abidjan,
+Côte d'Ivoire.
+« Vous » : la personne ou l'organisation qui télécharge ou utilise Kora Stack.
+« Kora Stack » : les programmes kora et kora-wrapper, leur manuel et les fichiers qui les
+accompagnent, tels que le Titulaire les publie sur https://github.com/kora-stack/kora. Le
+dossier « exemple » de cette page n'en fait pas partie : il montre du Code généré, sous la
+licence MIT qu'il contient.
+« Code généré » : les fichiers que kora écrit dans Votre Projet, notamment avec les commandes
+« kora new », « kora module add » et « kora gen », y compris une fois modifiés.
+« Votre Projet » : l'application que Vous créez avec Kora Stack, Code généré compris.
+« Paquet » : le fichier d'installation (.exe ou .deb) que « kora build » fabrique à partir de
+Votre Projet. Il contient kora-wrapper.
+« Client final » : toute personne à qui Vous remettez un Paquet.
+« Durée des droits » : toute la durée légale de protection des droits d'auteur.
+
+
+2. ACCEPTATION
+
+Télécharger, installer ou utiliser Kora Stack vaut acceptation de cette licence. Si Vous ne
+l'acceptez pas, n'utilisez pas Kora Stack et effacez-le. Si Vous l'utilisez pour une
+organisation, Vous confirmez pouvoir l'engager.
+
+
+3. CE QUE VOUS POUVEZ FAIRE
+
+Le Titulaire Vous accorde, gratuitement, pour le monde entier et pour la Durée des droits, le
+droit non exclusif de reproduire, installer, charger et exécuter Kora Stack sur autant de
+machines que Vous le souhaitez, pour l'évaluer et pour développer Votre Projet, y compris dans
+un cadre professionnel. Ce droit comprend les copies nécessaires à cet usage, à vos sauvegardes
+et à votre intégration continue.
+
+Vous ne pouvez pas céder ce droit, sauf à qui reprend votre activité ou Votre Projet et accepte
+cette licence.
+
+
+4. VOTRE PROJET EST À VOUS
+
+Le Titulaire ne revendique aucun droit sur ce que Vous écrivez.
+
+Pour le Code généré, il Vous accorde gratuitement, pour le monde entier, pour la Durée des
+droits et de façon irrévocable, le droit de l'utiliser, le reproduire, le modifier, le
+distribuer, le vendre et le concéder sous la licence de votre choix, sans avoir à citer Kora
+Stack. Ce droit ne dépend pas du reste de cette licence : il demeure même si elle prend fin.
+
+Ce droit ne couvre pas le nom, le logo et le griot de Kora Stack. Vous pouvez les laisser tels
+quels dans Votre Projet, même livré, ou les retirer.
+
+Les éléments de tiers présents dans le Code généré gardent leur propre licence. Leurs mentions
+de droits doivent rester.
+
+
+5. LIVRER À VOS CLIENTS
+
+Vous pouvez remettre des Paquets, gratuitement ou contre paiement, à vos Clients finaux. Ils
+peuvent installer kora-wrapper, l'exécuter et le sauvegarder, pour utiliser votre application.
+Vous pouvez aussi installer vos Paquets pour Vous-même. Vous et vos Clients finaux pouvez faire
+agir un prestataire, un hébergeur ou un revendeur, aux mêmes conditions.
+
+Trois conditions :
+  a) kora-wrapper reste tel que le Titulaire l'a publié, dans un Paquet fait par « kora build ».
+     Assembler ou signer le Paquet n'est pas une modification ;
+  b) les fichiers de licence contenus dans le Paquet y restent ;
+  c) Vous remettez cette licence au Client final, jointe au Paquet, et Vous l'informez avant la
+     livraison que kora-wrapper est une version d'essai sans garantie. Les articles 6, 7, 10
+     et 11 s'appliquent à son usage de kora-wrapper.
+
+Le Client final garde ce droit pour la Durée des droits, même si votre licence prend fin.
+
+
+6. CE QUE VOUS NE POUVEZ PAS FAIRE
+
+Sauf accord écrit du Titulaire, Vous ne pouvez pas :
+  a) vendre, louer ou redistribuer Kora Stack, en dehors des Paquets de l'article 5 et des
+     droits que donnent les conditions de GitHub ;
+  b) modifier les programmes kora et kora-wrapper, ni en tirer un autre produit ;
+  c) les décompiler ;
+  d) retirer les mentions de droits, ou présenter Kora Stack comme votre œuvre ;
+  e) utiliser le nom ou le logo de Kora Stack comme marque. Vous pouvez dire que votre
+     application est faite avec Kora Stack.
+
+Ces interdictions ne limitent pas les droits que la loi donne à tout utilisateur légitime. Tous
+les droits qui ne sont pas accordés ici sont réservés.
+
+
+7. UNE VERSION D'ESSAI
+
+Kora Stack est publié pour être essayé. Il peut contenir des défauts, changer sans prévenir ou
+s'arrêter. La production est déconseillée, pas interdite : elle se fait à vos risques. Ne
+l'employez pas là où une panne mettrait en danger des personnes, des biens ou des données
+importantes. Le Titulaire ne doit ni assistance, ni correction, ni mise à jour.
+
+
+8. VOS DONNÉES
+
+Kora Stack n'envoie aucune donnée au Titulaire. Pour fonctionner, il télécharge des outils et
+des bibliothèques auprès de tiers, qui ont leurs propres conditions.
+
+
+9. COMPOSANTS DE TIERS
+
+Kora Stack contient des logiciels de tiers. LICENCES-TIERCES.txt donne ceux de kora et de
+kora-wrapper, leurs licences, et où obtenir le code source de ceux qui sont sous MPL 2.0. Pour
+ces logiciels, leur licence l'emporte sur celle-ci.
+
+Votre Projet emploie aussi des bibliothèques Python et JavaScript, que le Paquet contient. Vous
+vérifiez leurs licences et Vous les respectez.
+
+
+10. ABSENCE DE GARANTIE
+
+Dans les limites permises par la loi, Kora Stack est fourni « en l'état », sans garantie
+d'aucune sorte, notamment de bon fonctionnement, de sécurité, d'adéquation à un besoin ou
+d'absence d'atteinte aux droits d'un tiers.
+
+
+11. RESPONSABILITÉ
+
+Dans les limites permises par la loi, le Titulaire ne répond pas des dommages liés à
+l'utilisation de Kora Stack, notamment la perte de données, de revenus ou d'activité. Cette
+clause ne s'applique ni aux dommages corporels, ni à une faute intentionnelle ou lourde, ni aux
+droits que la loi garantit aux consommateurs, ni aux responsabilités que la loi interdit
+d'écarter.
+
+Vous répondez seul de Votre Projet et des Paquets que Vous remettez à vos Clients finaux.
+
+
+12. DURÉE
+
+Cette licence vaut pour chaque version de Kora Stack avec laquelle elle est livrée, pour la
+Durée des droits. Le Titulaire peut publier les versions suivantes sous d'autres conditions.
+
+Elle prend fin si Vous ne la respectez pas et ne corrigez pas ce manquement dans les 30 jours
+qui suivent une demande écrite. Vous cessez alors d'utiliser Kora Stack. Vous pouvez encore,
+pendant six mois, livrer des corrections à vos Clients finaux existants. Les articles 4, 5 pour
+les Paquets déjà remis, 10, 11 et 14 continuent de s'appliquer.
+
+
+13. VOS SUGGESTIONS
+
+Si Vous envoyez une suggestion, du code ou un rapport de défaut, Vous autorisez le Titulaire,
+gratuitement, pour le monde entier et pour la Durée des droits, à le reproduire, le modifier et
+le diffuser dans Kora Stack. N'y mettez ni secret ni donnée personnelle.
+
+
+14. DROIT APPLICABLE
+
+Cette licence est soumise au droit ivoirien. À défaut d'accord amiable, les tribunaux
+d'Abidjan sont compétents, sauf règle impérative contraire.
+
+
+15. DISPOSITIONS DIVERSES
+
+Si une clause est déclarée nulle, les autres restent valables. Seule la version française fait
+foi. Une autorisation particulière du Titulaire doit être écrite.
+
+Contact : yamaceko2891@gmail.com

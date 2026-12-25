@@ -8,6 +8,8 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- `kora-wrapper sauvegarde faire` copie la base, le secret et la configuration dans un fichier chiffré, relu avant d'être gardé.
+- `kora-wrapper sauvegarde cle` montre la clé de ces sauvegardes, à garder hors du serveur.
 - Une saisie inachevée revient après une session terminée, une fenêtre de saisie fermée par erreur ou une page rechargée, tant que l'onglet reste ouvert.
 - Deux personnes qui modifient la même fiche voient la différence, champ par champ, et choisissent.
 - Un envoi répété, par un double clic ou une connexion coupée, ne crée plus de doublon.
@@ -16,6 +18,8 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Modifié
 
+- En mode manuel, `kora-wrapper base preparer` ne change plus les tables d'une base déjà remplie : il laisse le temps de la sauvegarder, puis `base migrer` fait le changement.
+- **À faire sur une application déjà installée :** relancer `kora-wrapper base preparer`, qui garde les données et crée le compte PostgreSQL des sauvegardes.
 - **À adapter dans vos modules :** modifier ou supprimer une fiche demande maintenant sa version. L'API refuse la demande sans elle.
 - Une requête a 30 secondes au plus, et attend 10 secondes au plus une fiche tenue par un autre. Ensuite, l'application répond qu'elle n'a pas pu finir, au lieu de bloquer tout le monde.
 - Les pages sont envoyées compressées.

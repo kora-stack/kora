@@ -1,0 +1,45 @@
+name: Défaut ou question
+description: Quelque chose ne marche pas, ou n'est pas clair.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tout le monde peut lire ce que vous écrivez ici. N'y mettez **ni mot de passe, ni clé, ni donnée de vos clients**, et relisez les captures d'écran et les journaux avant de les joindre.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Ce que répond « kora version ».
+      placeholder: kora 0.1.0-canary.20261225.312
+    validations:
+      required: true
+  - type: dropdown
+    id: systeme
+    attributes:
+      label: Système
+      options:
+        - Linux
+        - Windows
+    validations:
+      required: true
+  - type: textarea
+    id: faits
+    attributes:
+      label: Ce que vous avez fait
+      description: Les commandes, dans l'ordre.
+    validations:
+      required: true
+  - type: textarea
+    id: resultat
+    attributes:
+      label: Ce qui s'est passé, et ce que vous attendiez
+      description: Copiez le message d'erreur en entier. Dans un projet, « kora doctor » aide souvent à trouver la cause.
+    validations:
+      required: true
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Avant d'envoyer
+      options:
+        - label: J'ai vérifié qu'il n'y a ni secret ni donnée de client dans ce message.
+          required: true

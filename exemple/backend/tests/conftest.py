@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 
 from app.principal import assembler
 from app.reglages import Reglages
+from tests.attaques import PEU_PROFONDE
 from tests.couverture import surveiller
 from tests.donnees import (
     PAGE,
@@ -58,6 +59,21 @@ def pytest_configure(config: pytest.Config) -> None:
     """
     choisir_la_base()
     surveiller(config)
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    """Nomme à la fin les routes dont les attaques s'arrêtent avant le code du module.
+
+    Args:
+        terminalreporter: Le compte rendu de pytest.
+    """
+    rendus: list[pytest.TestReport] = terminalreporter.stats.get("passed", [])
+    peu_profondes = [dit for r in rendus for nom, dit in r.user_properties if nom == PEU_PROFONDE]
+    if peu_profondes:
+        terminalreporter.section("Attaques peu profondes")
+        terminalreporter.line("Donnez à ces routes un exemple juste, dans leur contrat.")
+        for dit in peu_profondes:
+            terminalreporter.line(str(dit)[:300])
 
 
 @pytest.fixture

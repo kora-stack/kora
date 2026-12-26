@@ -1,0 +1,416 @@
+"""De quoi attaquer n'importe quelle route, d'après ce que son contrat attend.
+
+« tests/test_attaques.py » s'en sert contre toutes les routes de l'application, y compris
+celles des modules du projet : une route ajoutée est attaquée sans rien écrire de plus.
+"""
+
+import json
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field, replace
+from typing import Any, cast
+from urllib.parse import quote
+from uuid import UUID
+
+from tests.conformite import Operation, suivre
+
+TEXTES = {
+    "SQL qui rend tout vrai": "' or '1'='1",
+    "SQL qui efface": "'; drop table clients; --",
+    "script": "<script>alert(1)</script>",
+    "chemin de fichier": "../../../../etc/passwd",
+    "modèle": "{{7*7}}${7*7}%s%n",
+    # Un navigateur n'envoie pas d'adresse beaucoup plus longue.
+    "texte long": "a" * 5_000,
+    "caractère nul": "a\0b",
+}
+"""Valeurs piégées, écrites dans une adresse comme dans un champ."""
+
+VALEURS: dict[str, Any] = {
+    **TEXTES,
+    # Un demi-caractère, que JSON accepte et qu'aucune base ne sait écrire.
+    "caractère coupé": "a\ud800b",
+    "texte énorme": "a" * 100_000,
+    "nombre géant": 10**400,
+    "nombre négatif": -(2**63) - 1,
+    "nombre à virgule": 1e308,
+    "rien": None,
+    "liste": [[]],
+    "objet": {"$ne": None},
+    "oui": True,
+}
+"""Valeurs piégées d'un champ."""
+
+CORPS = {
+    "vide": b"",
+    "coupé": b'{"a": ',
+    "liste": b"[]",
+    "texte": b'"a"',
+    "pas un nombre": b'{"a": NaN}',
+    "octets illisibles": b'{"a": "\xff\xfe"}',
+    "très imbriqué": b"[" * 100_000,
+}
+"""Demandes entières qui ne sont pas ce que la route attend."""
+
+PEU_PROFONDE = "attaque peu profonde"
+"""Nom de ce que retient un test dont la demande ordinaire est refusée. tests/conftest.py le
+montre à la fin."""
+
+CODES_DE_CONTROLE = {"octets illisibles": "%ff%fe", "remontée": "..%2f..%2f"}
+"""Morceaux d'adresse déjà codés, que le navigateur n'écrirait pas lui-même."""
+
+
+@dataclass(frozen=True)
+class Demande:
+    """Une demande à envoyer à une route.
+
+    Attributes:
+        methode: Comme « POST ».
+        chemin: Adresse, sans paramètres.
+        parametres: Ce qui suit le « ? ».
+        entetes: En-têtes que la route attend.
+        corps: Ce qui est envoyé, déjà écrit, ou None.
+        piege: Ce que la demande a d'anormal, pour le message d'un échec.
+    """
+
+    methode: str
+    chemin: str
+    parametres: Mapping[str, str | list[str]] = field(default_factory=dict[str, str | list[str]])
+    entetes: Mapping[str, str] = field(default_factory=dict[str, str])
+    corps: bytes | None = None
+    piege: str = "rien"
+
+    def arguments(self) -> dict[str, Any]:
+        """Prépare la demande pour le navigateur simulé.
+
+        Returns:
+            Les arguments de « TestClient.request ».
+        """
+        genre = {} if self.corps is None else {"content-type": "application/json"}
+        return {
+            "method": self.methode,
+            "url": self.chemin,
+            "params": dict(self.parametres),
+            "content": self.corps,
+            "headers": {**self.entetes, **genre},
+        }
+
+
+SANS_FIN: Any = object()
+"""Rendu par « exemple » pour une forme qui se contient elle-même sans pouvoir s'arrêter."""
+
+
+def exemple(contrat: str, forme: Any, dans: tuple[int, ...] = ()) -> Any:  # noqa: ANN401
+    """Fabrique une valeur qu'une forme accepte, autant que sa description le permet.
+
+    Un motif (« pattern ») ou une règle du métier ne se devinent pas : le contrat peut donner
+    son propre exemple, qui passe avant tout le reste.
+
+    Args:
+        contrat: Nom du contrat où est la forme.
+        forme: La forme. « true » accepte tout.
+        dans: Formes qui contiennent celle-ci, pour reconnaître celle qui se contient.
+
+    Returns:
+        Une valeur, telle que JSON l'écrit.
+    """
+    if not isinstance(forme, Mapping):
+        return {}
+    contrat, forme = suivre(contrat, cast("Mapping[str, Any]", forme))
+    if id(forme) in dans:
+        return SANS_FIN
+    dans = (*dans, id(forme))
+    for cle in ("example", "const", "default"):
+        if cle in forme:
+            return forme[cle]
+    for cle in ("examples", "enum"):
+        if forme.get(cle):
+            return forme[cle][0]
+    if "allOf" in forme:
+        return _reunir(contrat, forme, dans)
+    for cle in ("oneOf", "anyOf"):
+        if cle in forme:
+            choix = [exemple(contrat, branche, dans) for branche in forme[cle]]
+            possibles = [valeur for valeur in choix if valeur is not SANS_FIN]
+            # « rien » est accepté, mais n'apprend rien sur le code qui reçoit la valeur.
+            return next((v for v in possibles if v is not None), None if possibles else SANS_FIN)
+    genre = forme.get("type", "object")
+    if isinstance(genre, list):
+        genre = next((g for g in cast("list[str]", genre) if g != "null"), "null")
+    match genre:
+        case "null":
+            return None
+        case "boolean":
+            return True
+        case "integer" | "number":
+            return _nombre(forme)
+        case "array":
+            element = exemple(contrat, forme.get("items", {}), dans)
+            return [] if element is SANS_FIN else [element] * max(1, forme.get("minItems", 1))
+        case "object":
+            return _objet(contrat, forme, dans)
+        case _:
+            return _texte(forme)
+
+
+def _objet(contrat: str, forme: Mapping[str, Any], dans: tuple[int, ...]) -> Any:  # noqa: ANN401
+    """Fabrique un objet.
+
+    Args:
+        contrat: Nom du contrat où est la forme.
+        forme: La forme.
+        dans: Formes qui contiennent celle-ci, elle comprise.
+
+    Returns:
+        L'objet, avec tous ses champs sauf ceux qui n'auraient pas de fin.
+    """
+    champs = {nom: exemple(contrat, f, dans) for nom, f in forme.get("properties", {}).items()}
+    finis = {nom: valeur for nom, valeur in champs.items() if valeur is not SANS_FIN}
+    return SANS_FIN if set(forme.get("required", [])) & (champs.keys() - finis.keys()) else finis
+
+
+def _reunir(contrat: str, forme: Mapping[str, Any], dans: tuple[int, ...]) -> Any:  # noqa: ANN401
+    """Fabrique une valeur que toutes les branches d'un « allOf » acceptent.
+
+    Args:
+        contrat: Nom du contrat où est la forme.
+        forme: La forme qui porte « allOf », et peut-être des champs à elle.
+        dans: Formes qui contiennent celle-ci, elle comprise.
+
+    Returns:
+        Un objet avec les champs de toutes, ou la valeur de la dernière si ce ne sont pas des
+        objets.
+    """
+    branches = [exemple(contrat, branche, dans) for branche in forme["allOf"]]
+    if "properties" in forme:
+        branches.append(_objet(contrat, forme, dans))
+    if SANS_FIN in branches:
+        return SANS_FIN
+    if all(isinstance(branche, dict) for branche in branches):
+        reunis: dict[str, Any] = {}
+        for branche in branches:
+            reunis |= branche
+        return reunis
+    return branches[-1]
+
+
+def _nombre(forme: Mapping[str, Any]) -> int | float:
+    """Fabrique un nombre entre les bornes d'une forme.
+
+    Args:
+        forme: La forme.
+
+    Returns:
+        Le plus petit nombre permis à partir de un, ou le plus grand s'il est sous un.
+    """
+    bas = max(1, forme.get("minimum", 1), forme.get("exclusiveMinimum", 0) + 1)
+    return min(bas, forme.get("maximum", bas), forme.get("exclusiveMaximum", bas + 1) - 1)
+
+
+def _texte(forme: Mapping[str, Any]) -> str:
+    """Fabrique un texte du format demandé.
+
+    Args:
+        forme: La forme.
+
+    Returns:
+        Le texte.
+    """
+    ecrits = {
+        "uuid": str(UUID(int=1)),
+        "date": "2026-01-31",
+        "time": "08:00:00Z",
+        "date-time": "2026-01-31T08:00:00Z",
+        "decimal": "1.50",
+        "email": "awa@exemple.ci",
+        "uri": "https://exemple.ci/",
+    }
+    return ecrits.get(forme.get("format", ""), "a" * max(1, forme.get("minLength", 1)))
+
+
+def ordinaire(operation: Operation, connues: Mapping[str, str] | None = None) -> Demande:
+    """Prépare une demande que rien ne distingue d'une vraie.
+
+    Args:
+        operation: La route, telle que son contrat la décrit.
+        connues: Valeur de certains paramètres, comme l'identifiant d'un élément qui existe.
+
+    Returns:
+        La demande, avec un exemple pour chaque paramètre et chaque champ.
+    """
+    chemin = operation.chemin
+    parametres, entetes = dict[str, str | list[str]](), dict[str, str]()
+    for contrat, parametre in _parametres(operation):
+        nom, valeur = parametre["name"], _valeur(contrat, parametre)
+        if connues and nom in connues:
+            valeur = connues[nom]
+        match parametre["in"]:
+            case "path":
+                chemin = chemin.replace("{" + nom + "}", quote(_coller(valeur), safe=""))
+            case "query":
+                parametres[nom] = valeur
+            case "header":
+                entetes[nom] = _coller(valeur)
+            case _:
+                # Le seul cookie de l'application est celui de la session.
+                pass
+    corps = _corps(operation)
+    ecrit = None if corps is RIEN else json.dumps(corps).encode()
+    return Demande(operation.methode, chemin, parametres, entetes, ecrit)
+
+
+def pieges(operation: Operation, connues: Mapping[str, str] | None = None) -> Iterator[Demande]:
+    """Prépare toutes les attaques d'une route, un piège à la fois.
+
+    Args:
+        operation: La route, telle que son contrat la décrit.
+        connues: Valeur de certains paramètres. Elles sont relues à chaque demande : celui qui
+            envoie peut les changer en cours de route.
+
+    Yields:
+        Chaque demande piégée.
+    """
+    codes = {nom: quote(texte, safe="") for nom, texte in TEXTES.items()} | CODES_DE_CONTROLE
+    for _, parametre in _parametres(operation):
+        nom, place = parametre["name"], "{" + parametre["name"] + "}"
+        for piege, code in codes.items() if parametre["in"] == "path" else ():
+            chemin = operation.chemin.replace(place, code)
+            chemin = ordinaire(replace(operation, chemin=chemin), connues).chemin
+            bonne = ordinaire(operation, connues)
+            yield replace(bonne, chemin=chemin, piege=f"{piege}, dans « {nom} »")
+        for piege, texte in TEXTES.items() if parametre["in"] == "query" else ():
+            bonne = ordinaire(operation, connues)
+            parametres = {**bonne.parametres, nom: texte}
+            yield replace(bonne, parametres=parametres, piege=f"{piege}, dans « {nom} »")
+        for piege, texte in TEXTES.items() if parametre["in"] == "header" else ():
+            # Un serveur refuse lui-même un en-tête avec un caractère nul.
+            if "\0" not in texte:
+                bonne = ordinaire(operation, connues)
+                entetes = {**bonne.entetes, nom: texte}
+                yield replace(bonne, entetes=entetes, piege=f"{piege}, dans « {nom} »")
+    corps = _corps(operation)
+    if corps is RIEN:
+        return
+    for piege, ecrit in CORPS.items():
+        yield replace(ordinaire(operation, connues), corps=ecrit, piege=f"corps {piege}")
+    for nom, piege, change in _changer(corps):
+        ecrit = json.dumps(change).encode()
+        yield replace(ordinaire(operation, connues), corps=ecrit, piege=f"{piege}, dans « {nom} »")
+
+
+def _changer(corps: Any) -> Iterator[tuple[str, str, Any]]:  # noqa: ANN401
+    """Remplace tour à tour chaque champ d'un corps par chaque valeur piégée.
+
+    Args:
+        corps: Un corps juste. Dans une liste, seul le premier élément est piégé.
+
+    Yields:
+        Le nom du champ, celui du piège, et le corps changé.
+    """
+    if isinstance(corps, list) and corps:
+        premier, *suite = cast("list[Any]", corps)
+        for nom, piege, change in _changer(premier):
+            yield nom, piege, [change, *suite]
+    elif isinstance(corps, dict):
+        champs = cast("dict[str, Any]", corps)
+        for nom in [*champs, "champ_de_trop"]:
+            for piege, valeur in VALEURS.items():
+                yield nom, piege, {**champs, nom: valeur}
+    else:
+        for piege, valeur in VALEURS.items():
+            yield "corps", piege, valeur
+
+
+def _parametres(operation: Operation) -> Iterator[tuple[str, Mapping[str, Any]]]:
+    """Lit les paramètres d'une route.
+
+    Args:
+        operation: La route.
+
+    Yields:
+        Chaque paramètre, avec le nom du contrat où il est décrit.
+    """
+    for parametre in operation.description.get("parameters", []):
+        yield suivre(operation.contrat, parametre)
+
+
+def _valeur(contrat: str, parametre: Mapping[str, Any]) -> str | list[str]:
+    """Donne un exemple d'un paramètre, écrit comme dans une adresse.
+
+    Args:
+        contrat: Nom du contrat où il est décrit.
+        parametre: Le paramètre.
+
+    Returns:
+        Un texte, ou une liste si le paramètre se répète.
+    """
+    if "content" in parametre:
+        # Le paramètre est lui-même du JSON.
+        contenu = next(iter(parametre["content"].values()))
+        return json.dumps(_montre(contrat, contenu))
+    valeur = _montre(contrat, parametre)
+    if isinstance(valeur, list):
+        return [_ecrit(element) for element in cast("list[object]", valeur)]
+    return _ecrit(valeur)
+
+
+def _ecrit(valeur: object) -> str:
+    """Écrit une valeur simple comme dans une adresse.
+
+    Args:
+        valeur: La valeur.
+
+    Returns:
+        Son texte : un oui-non s'écrit « true », comme en JSON.
+    """
+    return valeur if isinstance(valeur, str) else json.dumps(valeur)
+
+
+def _coller(valeur: str | list[str]) -> str:
+    """Met une liste en un seul texte, là où un paramètre ne se répète pas.
+
+    Args:
+        valeur: Un texte, ou une liste.
+
+    Returns:
+        Le texte.
+    """
+    return valeur if isinstance(valeur, str) else ",".join(valeur)
+
+
+def _montre(contrat: str, description: Mapping[str, Any]) -> Any:  # noqa: ANN401
+    """Donne l'exemple écrit à côté d'une forme, ou en fabrique un.
+
+    Args:
+        contrat: Nom du contrat.
+        description: Un paramètre ou un contenu, avec « schema » et peut-être « example » ou
+            « examples ».
+
+    Returns:
+        La valeur.
+    """
+    if "example" in description:
+        return description["example"]
+    for montre in description.get("examples", {}).values():
+        return suivre(contrat, montre)[1].get("value")
+    valeur = exemple(contrat, description.get("schema", {}))
+    return {} if valeur is SANS_FIN else valeur
+
+
+RIEN: Any = object()
+"""Rendu par « _corps » pour une route qui ne reçoit pas de JSON."""
+
+
+def _corps(operation: Operation) -> Any:  # noqa: ANN401
+    """Donne un exemple de ce que reçoit une route.
+
+    Args:
+        operation: La route.
+
+    Returns:
+        L'exemple, ou RIEN si elle ne reçoit rien, ou autre chose que du JSON.
+    """
+    if "requestBody" not in operation.description:
+        return RIEN
+    contrat, corps = suivre(operation.contrat, operation.description["requestBody"])
+    contenu = corps.get("content", {}).get("application/json")
+    return RIEN if contenu is None else _montre(contrat, contenu)

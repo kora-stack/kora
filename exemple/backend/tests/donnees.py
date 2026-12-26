@@ -21,12 +21,13 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from sqlalchemy import Connection
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
-from starlette.types import ASGIApp
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import horloge
 from app.base import migrer
@@ -37,6 +38,7 @@ from app.comptes.modeles import Compte
 from app.droits.modeles import MEMBRE, DroitDuRole, Role, VersionDesDroits
 from app.principal import creer_api
 from app.reglages import Reglages
+from tests.conformite import comparer
 
 SECRET = base64.b64encode(bytes(range(32))).decode()
 """Secret de l'application pendant les tests. Il ne protège rien."""
@@ -97,10 +99,47 @@ def navigateur(application: ASGIApp, hote: str = "testserver", schema: str = "ht
         schema: « http » ou « https ».
 
     Returns:
-        Un client qui annonce l'adresse de la page, comme un vrai navigateur.
+        Un client qui annonce l'adresse de la page, comme un vrai navigateur. Une réponse que
+        son contrat ne prévoit pas fait échouer le test qui la reçoit.
     """
+    servie: Scope = {}
+
+    async def noter(scope: Scope, receive: Receive, send: Send) -> None:
+        """Retient quelle route sert la demande en cours.
+
+        Args:
+            scope: Description de la demande, que l'API complète avec sa route.
+            receive: Fonction qui lit la suite de la demande.
+            send: Fonction qui envoie la réponse.
+        """
+
+        async def partir(message: Message) -> None:
+            """Note la route au départ de la réponse : le navigateur n'attend pas la suite.
+
+            Args:
+                message: Morceau de réponse.
+            """
+            servie["endpoint"] = scope.get("endpoint")
+            await send(message)
+
+        await application(scope, receive, partir)
+
+    def controler(reponse: Response) -> None:
+        """Compare une réponse à son contrat, si la route est celle de l'application.
+
+        Args:
+            reponse: La réponse reçue.
+        """
+        # Un test ajoute parfois sa propre route. Son adresse peut être aussi celle d'un
+        # module du projet, dont le contrat ne dit rien d'elle.
+        route = servie.get("endpoint")
+        if route is None or route.__module__.startswith("app."):
+            comparer(reponse)
+
     adresse = f"{schema}://{hote}"
-    return TestClient(application, base_url=adresse, headers={"origin": adresse})
+    client = TestClient(noter, base_url=adresse, headers={"origin": adresse})
+    client.event_hooks = {"response": [controler]}
+    return client
 
 
 def en_proprietaire[T](

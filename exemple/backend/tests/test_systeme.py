@@ -2,7 +2,6 @@
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from pathlib import Path
 from typing import Annotated, Any, cast
 
 import pytest
@@ -14,9 +13,9 @@ from pydantic import Field
 from app.contrats.systeme import Etat, EtatDeLaBase
 from app.principal import creer_api
 from app.reglages import Reglages
+from tests.conformite import CONTRATS, METHODES
 from tests.donnees import SECRET
 
-CONTRATS = Path(__file__).parents[2] / "contrats"
 # Ces textes expliquent le contrat sans rien imposer au code.
 DESCRIPTIF = {"title", "description", "summary"}
 
@@ -116,13 +115,18 @@ def routes(document: dict[str, Any]) -> dict[str, Any]:
         """
         if not contenu or "content" not in contenu:
             return None
-        schema = contenu["content"]["application/json"]["schema"]
+        # Un fichier reçu ou rendu n'a pas de forme à comparer.
+        schema = contenu["content"].get("application/json", {}).get("schema")
+        if schema is None:
+            return None
         nom = schema.get("$ref", "").rpartition("/")[2]
         return depouiller(formes[nom] if nom else schema)
 
     resultat: dict[str, Any] = {}
     for chemin, methodes in document["paths"].items():
         for methode, operation in methodes.items():
+            if methode not in METHODES:
+                continue
             reussites = {
                 code: forme(reponse)
                 for code, reponse in operation["responses"].items()

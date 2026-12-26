@@ -47,7 +47,7 @@ def avec_des_factures(scene: Scene, *droits: Droit) -> FastAPI:
         [Droit(LIRE, "Voir les factures", lecture=True), Droit(REGLER, "Régler", membre=True)],
     )
     declarer(api, "Autres", droits)
-    api.add_api_route("/api/factures", lambda: "lues", dependencies=[droit(LIRE)])
+    api.add_api_route("/api/factures-de-test", lambda: "lues", dependencies=[droit(LIRE)])
     return api
 
 
@@ -128,15 +128,15 @@ def test_creer_modifier_et_supprimer_un_role(scene: Scene, chef: TestClient) -> 
     scene.inscrire(role=cle)
     with ouvrir(scene, avec_des_factures(scene)) as visite:
         connecter(visite)
-        assert visite.get("/api/factures").json() == "lues"
+        assert visite.get("/api/factures-de-test").json() == "lues"
         # Un autre processus que « chef » : le numéro lu dans la base suffit à le prévenir.
         change = {"nom": "Comptable en chef", "droits": [REGLER]}
         assert chef.put(f"/api/roles/{cle}", json=change).status_code == 204
-        assert visite.get("/api/factures").status_code == 403
+        assert visite.get("/api/factures-de-test").status_code == 403
         compte = visite.get("/api/session").json()["compte"]
         assert (compte["role"], compte["droits"]) == ("Comptable en chef", [REGLER])
         chef.put(f"/api/roles/{cle}", json={"nom": "Comptable", "droits": [LIRE]})
-        assert visite.get("/api/factures").status_code == 200
+        assert visite.get("/api/factures-de-test").status_code == 200
 
         occupe = chef.delete(f"/api/roles/{cle}")
         assert occupe.status_code == 409
@@ -258,7 +258,7 @@ def test_on_ne_donne_pas_un_droit_que_l_on_n_a_pas(scene: Scene, chef: TestClien
         moins = visite.put(f"/api/roles/{mien}", json={"nom": "Rôles", "droits": [LIRE]})
         assert moins.status_code == 204
         assert visite.get("/api/roles").json()["type"] == "kora:droit-necessaire"
-        assert visite.get("/api/factures").status_code == 200
+        assert visite.get("/api/factures-de-test").status_code == 200
 
 
 def sans_tirets(cle: str) -> str:

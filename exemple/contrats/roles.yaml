@@ -46,6 +46,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/RoleSaisi" }
+            example: { nom: Comptable, droits: [] }
       responses:
         "201":
           description: Le rôle créé.
@@ -63,6 +64,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/RoleSaisi" }
+            example: { nom: Comptable adjoint, droits: [] }
       responses:
         "204": { description: C'est fait. }
         default: { $ref: "#/components/responses/Erreur" }

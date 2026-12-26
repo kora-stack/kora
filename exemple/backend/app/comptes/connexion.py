@@ -25,6 +25,7 @@ from app.comptes import double, liens, limites, motdepasse, sessions
 from app.comptes.acces import CONNEXION, double_exigee
 from app.comptes.modeles import Compte, SessionOuverte, normaliser_email
 from app.comptes.sessions import Visiteur
+from app.comptes.trace import tracer
 from app.contrats.commun import ErreurDeChamp
 from app.contrats.comptes import CeQuiManque, MonCompte, SessionCourante
 from app.droits.politique import Politique, Politiques
@@ -244,6 +245,8 @@ async def par_mot_de_passe(
     if complete:
         await limites.reussir(session, email, visiteur.adresse)
         noter(compte, f"connecté depuis {visiteur.adresse}")
+        await agir_pour(session, compte.id)
+        await tracer(session, compte, "Connexion")
     else:
         await limites.annuler(session, email, visiteur.adresse)
     return compte, jeton
@@ -304,6 +307,8 @@ async def par_code(
     jeton = await sessions.completer(session, attente)
     await limites.reussir(session, compte.email, visiteur.adresse)
     noter(compte, f"connecté depuis {visiteur.adresse}, avec {employe}")
+    await agir_pour(session, compte.id)
+    await tracer(session, compte, f"Connexion, avec {employe}")
     return compte, jeton
 
 
@@ -397,6 +402,8 @@ async def par_lien(
         f"depuis {visiteur.adresse}",
     )
     complete = compte.secret_du_code is None
+    if complete:
+        await tracer(session, compte, "Connexion, avec un lien")
     return compte, await sessions.ouvrir(session, compte, visiteur, complete=complete)
 
 
@@ -422,7 +429,9 @@ async def changer_mot_de_passe(
 
 
 def noter(compte: Compte, fait: str) -> None:
-    """Écrit au journal ce qui arrive à un compte.
+    """Écrit au journal technique ce qui arrive à un compte.
+
+    Le journal d'audit, lu dans la page « Journal », est à part : « app.comptes.trace ».
 
     Args:
         compte: Le compte. Seul son identifiant est écrit.

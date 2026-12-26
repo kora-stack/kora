@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import horloge
 from app.comptes import double, liens, limites, sessions
 from app.comptes.modeles import Compte, normaliser_email
+from app.comptes.trace import tracer
 from app.droits.modeles import ADMINISTRATEUR, ROLES, Role, VersionDesDroits
 
 
@@ -100,6 +101,7 @@ async def inviter(session: AsyncSession, email: str, role: str | None = None) ->
         compte.donner_le_role(role)
     # Des essais ont pu être comptés contre cette adresse avant que le compte existe.
     await limites.debloquer(session, email)
+    await tracer(session, compte, "Lien d'invitation créé")
     return compte, await liens.creer(session, compte.id)
 
 
@@ -125,6 +127,7 @@ async def depanner(session: AsyncSession, email: str) -> tuple[Compte, str]:
     await double.retirer(session, compte)
     await sessions.fermer_toutes(session, compte.id)
     await limites.debloquer(session, email)
+    await tracer(session, compte, "Accès perdu : tout est retiré, nouveau lien créé")
     return compte, await liens.creer(session, compte.id)
 
 

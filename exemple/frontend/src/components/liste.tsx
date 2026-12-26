@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -11,6 +12,7 @@ import { useGeste } from "@/components/ui/geste";
 import type { Suivi } from "@/contrats/commun";
 import { ErreurApi, lire } from "@/lib/api";
 import { montrerEntier, montrerSuivi } from "@/lib/champs";
+import { JOURNAL } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 /** Temps laissé pour finir de taper avant de chercher, en millisecondes. */
@@ -291,6 +293,10 @@ export function useFenetres<Element>() {
 
 /** Ce qu'une {@link Ligne} montre d'un élément. */
 export interface Description {
+  /**
+   * Son identifiant. Qui a le droit « journal.lire » reçoit alors un lien vers son histoire.
+   */
+  id?: string;
   /** Ce qui nomme l'élément. */
   nom: string;
   /**
@@ -309,10 +315,12 @@ export interface Description {
  * Ligne d'une {@link Liste} : le nom d'un élément, ses autres champs et ses boutons.
  *
  * @param props - Propriétés de la ligne.
+ * @param props.id - Son identifiant, pour le lien « Histoire ». La ligne est alors sous `Connecte`.
  * @param props.nom - Ce qui nomme l'élément.
  * @param props.details - Ses autres champs : voir {@link Description}.
  * @param props.suivi - Qui l'a ajouté, changé ou supprimé, d'après la base.
  * @param props.feminin - Vrai pour « une facture » : « Ajoutée par… ».
+ * @param props.note - Phrase ajoutée en petit, sous les champs.
  * @param props.modifier - Ouvre l'élément pour le changer. Absent : pas de bouton, pour
  * qui n'en a pas le droit. Son `ErreurApi` s'affiche sur la ligne.
  * @param props.supprimer - Demande à le supprimer. Absent : pas de bouton.
@@ -325,14 +333,17 @@ export interface Description {
  * ```
  */
 export function Ligne({
+  id,
   nom,
   details,
   suivi,
   feminin,
+  note,
   modifier,
   supprimer,
   remettre,
 }: Description & {
+  note?: string;
   modifier?: (() => Promise<void>) | undefined;
   supprimer?: (() => void) | undefined;
   remettre?: () => Promise<void>;
@@ -362,6 +373,7 @@ export function Ligne({
           {changements && (
             <p className="text-xs wrap-anywhere text-muted-foreground">{changements}</p>
           )}
+          {note && <p className="text-xs wrap-anywhere text-muted-foreground">{note}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           {modifier && (
@@ -395,10 +407,32 @@ export function Ligne({
               Remettre
             </Button>
           )}
+          {id && <Histoire id={id} nom={nom} />}
         </div>
       </div>
       {erreur && <Alerte genre="erreur">{erreur}</Alerte>}
     </li>
+  );
+}
+
+/**
+ * Lien vers ce que le journal d'audit sait d'un élément, pour qui a le droit de le lire.
+ *
+ * @param props - Propriétés du lien.
+ * @param props.id - Identifiant de l'élément.
+ * @param props.nom - Ce qui le nomme.
+ * @returns Le lien, ou rien.
+ */
+function Histoire({ id, nom }: { id: string; nom: string }) {
+  if (!usePersonne().peut("journal.lire")) return null;
+  return (
+    <Link
+      href={`${JOURNAL}?fiche=${encodeURIComponent(id)}`}
+      aria-label={`Histoire de ${nom}`}
+      className="py-1.5 text-sm underline underline-offset-4"
+    >
+      Histoire
+    </Link>
   );
 }
 

@@ -8,7 +8,17 @@ import { Coche, Formulaire } from "@/components/ui/formulaire";
 import { ErreurApi } from "@/lib/api";
 import { lireSaisie } from "@/lib/champs";
 
-import { cliquer, essai, json, plusTard, refus, remplir, SANS_SUIVI } from "./fausse-api";
+import {
+  cliquer,
+  COMPTE,
+  CONNECTEE,
+  essai,
+  json,
+  plusTard,
+  refus,
+  remplir,
+  SANS_SUIVI,
+} from "./fausse-api";
 
 const PREMIERE = "GET /api/essais?page=1";
 const SECONDE = "GET /api/essais?page=2";
@@ -327,6 +337,26 @@ describe("Ligne", () => {
     expect(screen.getByText(/^Ajoutée par Awa le 3 janvier 2020 à /)).toBeDefined();
     rerender(<Ligne nom="F-1" details={[]} suivi={{ ...suivi, ajoute_le: null }} />);
     expect(screen.queryByText(/Ajouté/)).toBeNull();
+  });
+
+  it.each([
+    [["journal.lire"], true],
+    [["roles.gerer"], false],
+  ])("mène à l'histoire de l'élément qui a le droit %o : %o", async (droits, attendu) => {
+    essai.reponses["GET /api/session"] = json({ ...CONNECTEE, compte: { ...COMPTE, droits } });
+    render(
+      <Connecte>
+        <ul>
+          <Ligne id="a b" nom="F-1" details={[]} />
+          <Ligne nom="F-2" details={[]} />
+        </ul>
+      </Connecte>,
+    );
+    await screen.findByText("F-1");
+    const liens = screen.queryAllByRole("link").map((lien) => lien.getAttribute("href"));
+    // Next n'ajoute la barre finale qu'une fois le front compilé.
+    expect(liens).toEqual(attendu ? [expect.stringMatching(/^\/journal\/?\?fiche=a%20b$/)] : []);
+    expect(screen.queryByRole("link", { name: "Histoire de F-1" }) !== null).toBe(attendu);
   });
 
   it("dit pourquoi l'élément ne s'ouvre pas", async () => {

@@ -24,6 +24,7 @@ from app.comptes.acces import (
 )
 from app.comptes.modeles import SessionOuverte
 from app.comptes.sessions import DUREE_MAXIMALE, Visiteur
+from app.comptes.trace import tracer
 from app.contrats.comptes import (
     CeQuiManque,
     CodeSaisi,
@@ -236,6 +237,7 @@ async def se_deconnecter(
         cast("Secours", requete.app.state.secours).fermer(donnees, moi.id)
     else:
         await sessions.fermer(donnees, moi)
+        await tracer(donnees, moi.compte, "Déconnexion")
     reponse.delete_cookie(
         nom_du_cookie(reglages), path="/", secure=reglages.domaine is not None, httponly=True
     )
@@ -344,6 +346,7 @@ async def fermer_session(session_id: UUID, session: SessionDuClient, moi: Moi) -
     if fermee is None:
         raise ProblemeError(404, "Cette session n'est plus ouverte.")
     connexion.noter(moi.compte, "une autre session fermée")
+    await tracer(session, moi.compte, "Autre navigateur déconnecté")
 
 
 @routeur.put(
@@ -421,6 +424,7 @@ async def activer_double(
         )
     await sessions.fermer_les_autres(session, moi)
     connexion.noter(moi.compte, "double authentification activée")
+    await tracer(session, compte, "Double authentification activée")
     return CodesDeSecours(codes=codes)
 
 
@@ -447,6 +451,7 @@ async def refaire_codes(session: SessionDuClient, moi: Moi) -> CodesDeSecours:
         raise ProblemeError(409, "La double authentification n'est pas active.")
     codes = await double.refaire_les_codes(session, moi.compte_id)
     connexion.noter(moi.compte, "codes de secours refaits")
+    await tracer(session, compte, "Codes de secours refaits")
     return CodesDeSecours(codes=codes)
 
 
@@ -472,5 +477,7 @@ async def retirer_double(
     """
     if double_exigee(droits, moi.compte, reglages):
         raise ProblemeError(403, "Votre rôle exige la double authentification.")
-    await double.retirer(session, await connexion.reserver(session, moi))
+    compte = await connexion.reserver(session, moi)
+    await double.retirer(session, compte)
     connexion.noter(moi.compte, "double authentification retirée")
+    await tracer(session, compte, "Double authentification retirée")

@@ -13,18 +13,26 @@ Example:
         def upgrade() -> None:
             creer_table_du_client("factures", ...)
             tenir_le_journal("factures", nom="numero")
+
+    Un fait qui ne change aucune ligne, dit par le module lui-même::
+
+        await noter(session, "Envoyée par courriel", facture)
 """
 
 import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from decimal import Decimal
+from typing import Any, override
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy import Connection
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.engine import Dialect
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.base.modeles import DuClient, Modele
@@ -47,6 +55,42 @@ sauvegarde."""
 
 VERROU = 7_305_812
 """Verrou qui fait sceller les lignes d'un client l'une après l'autre. Le nombre est quelconque."""
+
+
+class _Valeurs(sa.TypeDecorator[dict[str, Any]]):
+    """Valeurs d'une ligne du journal, dont les nombres à virgule restent justes.
+
+    Lus comme d'habitude, ils deviendraient des flottants : 0,1 et 0,2 F n'y font pas 0,3 F.
+    """
+
+    impl = sa.Text
+    cache_ok = True
+
+    @override
+    def column_expression(self, column: sa.ColumnElement[Any]) -> sa.ColumnElement[Any]:
+        """Demande le texte à la base : SQLAlchemy lirait lui-même un « jsonb ».
+
+        Args:
+            column: La colonne.
+
+        Returns:
+            Ce qui est demandé à sa place.
+        """
+        # Sans « type_coerce », SQLAlchemy rendrait ce texte sans passer par la lecture ci-dessous.
+        return sa.type_coerce(sa.cast(column, sa.Text), self)
+
+    @override
+    def process_result_value(self, value: str | None, dialect: Dialect) -> dict[str, Any] | None:
+        """Lit les valeurs.
+
+        Args:
+            value: Leur texte.
+            dialect: Inutile ici.
+
+        Returns:
+            Les valeurs, par colonne. Un nombre à virgule est un « Decimal ».
+        """
+        return None if value is None else json.loads(value, parse_float=Decimal)
 
 
 class Trace(DuClient, Modele):
@@ -76,8 +120,8 @@ class Trace(DuClient, Modele):
     nom: Mapped[str | None]
     geste: Mapped[str]
     fait: Mapped[str | None]
-    avant: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    apres: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    avant: Mapped[dict[str, Any] | None] = mapped_column(_Valeurs)
+    apres: Mapped[dict[str, Any] | None] = mapped_column(_Valeurs)
     caches: Mapped[list[str] | None] = mapped_column(sa.ARRAY(sa.Text))
 
 
@@ -355,6 +399,115 @@ _REGLAGES = sa.text(f"""
     order by 1
 """)  # noqa: S608
 
+_SUIVIES = sa.text("""
+    select c.relname::text, t.tgargs, (
+            select jsonb_object_agg(a.attname, v.relname)
+            from pg_constraint f join pg_class v on v.oid = f.confrelid
+                cross join unnest(f.conkey, f.confkey) cle (ici, la)
+                join pg_attribute a on a.attrelid = f.conrelid and a.attnum = cle.ici
+                join pg_attribute b on b.attrelid = f.confrelid and b.attnum = cle.la
+            where f.conrelid = c.oid and f.contype = 'f' and b.attname = 'id'
+        )
+    from pg_trigger t join pg_class c on c.oid = t.tgrelid
+    where t.tgname = 'kora_journaliser' and c.relnamespace = 'public'::regnamespace
+""")
+
+
+@dataclass(frozen=True, slots=True)
+class TableSuivie:
+    """Ce que la base sait d'une table qui tient son journal.
+
+    Attributes:
+        nom: Colonne qui nomme un élément.
+        element: Colonne qui dit de quel élément la ligne fait partie.
+        liens: Table désignée par chaque colonne qui garde l'identifiant d'un élément.
+    """
+
+    nom: str
+    element: str
+    liens: Mapping[str, str]
+
+
+async def tables_suivies(session: AsyncSession) -> dict[str, TableSuivie]:
+    """Lit comment chaque table tient son journal, tel que les migrations l'ont dit.
+
+    Args:
+        session: Session de la base.
+
+    Returns:
+        Les tables, par nom.
+    """
+    suivies: dict[str, TableSuivie] = {}
+    for table, brut, liens in await session.execute(_SUIVIES):
+        reglages = _lire_les_reglages(brut)
+        suivies[table] = TableSuivie(reglages["nom"], reglages["element"], liens or {})
+    return suivies
+
+
+async def noter(session: AsyncSession, fait: str, ligne: DuClient) -> None:
+    """Écrit au journal un fait qui ne change aucune ligne : un envoi, une lecture, un export.
+
+    Un changement n'en a pas besoin : la base l'écrit seule. Le fait est dans la transaction de la
+    demande : si elle échoue, il n'existe pas.
+
+    Args:
+        session: Session de la base.
+        fait: Ce qui s'est passé, en quelques mots. Jamais un mot de passe ni un jeton : le journal
+            ne s'efface pas.
+        ligne: La ligne concernée. Le fait entre dans l'histoire de son élément.
+
+    Raises:
+        ValueError: Le fait est vide, ou la table de cette ligne ne tient pas de journal.
+
+    Example:
+        Dans « depot.py », pour un dossier dont la lecture doit laisser une trace::
+
+            ligne = await session.scalar(sa.select(LignePatient).where(LignePatient.id == id))
+            if ligne:
+                await noter(session, "Dossier ouvert", ligne)
+    """
+    if not (fait := fait.strip()):
+        raise ValueError("le fait à noter est vide")
+    # Une ligne pas encore enregistrée n'a pas d'identifiant, et son ajout doit venir avant.
+    await session.flush()
+    correspondance = sa.inspect(ligne).mapper
+    table = correspondance.local_table.name
+    suivie = (await tables_suivies(session)).get(table)
+    if suivie is None:
+        raise ValueError(
+            f"la table « {table} » ne tient pas de journal : appelez « tenir_le_journal » dans une"
+            " migration"
+        )
+    colonnes = correspondance.local_table.c
+    lues = {
+        champ: correspondance.get_property_by_column(colonnes[champ]).key
+        for champ in (suivie.nom, suivie.element)
+    }
+    if depassees := {*lues.values()} & sa.inspect(ligne).expired_attributes:
+        await session.refresh(ligne, depassees)
+    nom = getattr(ligne, lues[suivie.nom])
+    await session.execute(
+        sa.insert(Trace).values(
+            source=table,
+            element=getattr(ligne, lues[suivie.element]),
+            nom=None if nom is None else str(nom)[:LONGUEUR],
+            geste="fait",
+            fait=fait[:LONGUEUR],
+        )
+    )
+
+
+def _lire_les_reglages(brut: bytes) -> dict[str, Any]:
+    """Lit ce que « tenir_le_journal » a donné au déclencheur d'une table.
+
+    Args:
+        brut: Ses arguments, tels que PostgreSQL les garde.
+
+    Returns:
+        Les réglages.
+    """
+    return json.loads(bytes(brut).rstrip(b"\0"))
+
 
 def creer_le_journal() -> None:
     """Crée le journal d'audit. La migration 0005 le fait dans tout nouveau projet.
@@ -552,7 +705,7 @@ def colonnes_a_revoir(connexion: Connection) -> list[str]:
     """
     a_revoir: list[str] = []
     for table, colonnes, binaires, brut in connexion.execute(_REGLAGES):
-        reglages = json.loads(bytes(brut).rstrip(b"\0"))
+        reglages = _lire_les_reglages(brut)
         nommees = {reglages["nom"], reglages["element"], *reglages["caches"], *reglages["ignores"]}
         inconnues = nommees - {*colonnes} | {*binaires} ^ {*reglages["binaires"]}
         a_revoir += [f"{table}.{colonne}" for colonne in sorted(inconnues)]

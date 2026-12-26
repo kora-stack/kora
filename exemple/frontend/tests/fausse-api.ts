@@ -141,9 +141,9 @@ export function proposer(adresse: string, recherche: string, elements: object[])
  * Ouvre la liste d'un `ChampLien`, puis choisit un élément.
  *
  * @param libelle - Texte de son libellé.
- * @param nom - Nom de l'élément. {@link proposer} l'a préparé, sans recherche.
+ * @param nom - Nom de l'élément, ou son début. {@link proposer} l'a préparé, sans recherche.
  */
-export async function choisirLien(libelle: string, nom: string) {
+export async function choisirLien(libelle: string, nom: string | RegExp) {
   fireEvent.click(screen.getByLabelText(libelle));
   fireEvent.click(await screen.findByRole("option", { name: nom }));
 }

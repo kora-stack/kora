@@ -1,6 +1,14 @@
 "use client";
 
-import { type KeyboardEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { usePersonne } from "@/components/connecte";
 import { ASPECT, Entourage, useGarde } from "@/components/ui/formulaire";
@@ -120,7 +128,8 @@ export function ChampLien<Element extends { id: string }>({
     if (document.activeElement !== texte.current) sortir();
   });
 
-  useEffect(() => {
+  // Avant que la liste paraisse : un clic à cet instant la fermerait, et la page bougerait sous lui.
+  useLayoutEffect(() => {
     if (!ouverte) return;
     let attente: ReturnType<typeof setTimeout>;
     /** Note que le geste commence : la page ne doit pas bouger sous lui. */

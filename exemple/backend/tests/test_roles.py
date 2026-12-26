@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from httpx2 import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.audit.droits import LIRE as LIRE_LE_JOURNAL
 from app.base.audit import Trace
 from app.base.connexion import Base
 from app.comptes import roles
@@ -101,14 +102,14 @@ def liste(visite: TestClient) -> dict[str, dict[str, Any]]:
 
 def test_les_droits_se_lisent_par_module(chef: TestClient) -> None:
     modules = chef.get("/api/droits").json()
-    assert [m["titre"] for m in modules] == ["Utilisateurs", "Factures", "Autres"]
-    assert modules[1]["droits"][0] == {
+    assert [m["titre"] for m in modules] == ["Utilisateurs", "Journal", "Factures", "Autres"]
+    assert modules[2]["droits"][0] == {
         "nom": LIRE,
         "phrase": "Voir les factures",
         "sensible": False,
         "permis": True,
     }
-    assert all(d["sensible"] for d in modules[0]["droits"])
+    assert all(d["sensible"] for m in modules[:2] for d in m["droits"])
 
 
 def test_creer_modifier_et_supprimer_un_role(scene: Scene, chef: TestClient) -> None:
@@ -268,6 +269,7 @@ def test_on_ne_donne_pas_un_droit_que_l_on_n_a_pas(scene: Scene, chef: TestClien
         assert permis == {
             GERER_LES_COMPTES: False,
             GERER_LES_ROLES: True,
+            LIRE_LE_JOURNAL: False,
             LIRE: True,
             REGLER: False,
         }

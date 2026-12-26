@@ -26,6 +26,7 @@ from app.base.listes import lire_page
 from app.comptes import connexion, gestion, liens, limites, sessions
 from app.comptes.acces import DroitManquantError
 from app.comptes.modeles import Compte, Lien, SessionOuverte, normaliser_email
+from app.comptes.trace import tracer
 from app.droits.modeles import ADMINISTRATEUR
 from app.droits.politique import Politique, Politiques
 from app.erreurs import ProblemeError
@@ -125,7 +126,7 @@ class Auteur:
             )
 
     def noter(self, fait: str) -> None:
-        """Écrit un geste au journal, avec son auteur, une fois le geste enregistré.
+        """Écrit un geste au journal technique, avec son auteur, une fois le geste enregistré.
 
         Si la base le refuse ou se coupe avant, le journal n'en dit rien.
 
@@ -347,6 +348,7 @@ async def refaire_le_lien(auteur: Auteur, compte: UUID) -> LienCree:
     await limites.debloquer(auteur.session, vise.email)
     jeton = await liens.creer(auteur.session, vise.id)
     auteur.noter(f"nouveau lien pour le compte {vise.id}")
+    await tracer(auteur.session, vise, "Nouveau lien créé")
     return _lien(vise, jeton)
 
 

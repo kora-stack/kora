@@ -1,0 +1,167 @@
+# Contrat de la page « Journal », pour ceux qui ont le droit « journal.lire ».
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+#
+# La base écrit le journal seule (backend/app/base/audit.py). Ici, il se lit.
+openapi: 3.1.0
+info:
+  title: Journal
+  description: Qui a fait quoi, quand, avec les valeurs d'avant et d'après.
+  version: 0.1.0
+paths:
+  /api/journal:
+    get:
+      operationId: lireLeJournal
+      summary: Donne 50 lignes du journal, les plus récentes d'abord.
+      parameters:
+        - name: personne
+          in: query
+          description: Compte de la personne qui a agi.
+          schema: { type: string, format: uuid }
+        - name: source
+          in: query
+          description: "Tables à montrer. Aucune : toutes."
+          schema:
+            type: array
+            maxItems: 50
+            items: { type: string, maxLength: 63 }
+        - name: geste
+          in: query
+          description: Geste à montrer.
+          schema: { $ref: "#/components/schemas/GesteDuJournal" }
+        - name: depuis
+          in: query
+          description: Premier moment montré.
+          schema: { type: string, format: date-time }
+        - name: jusqu_a
+          in: query
+          description: Moment où s'arrêter. Il n'est pas montré.
+          schema: { type: string, format: date-time }
+        - name: element
+          in: query
+          description: Élément dont on veut l'histoire.
+          schema: { type: string, format: uuid }
+        - name: apres
+          in: query
+          description: Dernière ligne déjà lue, donnée par « suite ».
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Les lignes trouvées.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PageDuJournal" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/journal/personnes:
+    get:
+      operationId: listerLesPersonnesDuJournal
+      summary: Liste les personnes à choisir dans le filtre, par nom, 50 par page.
+      parameters:
+        - name: recherche
+          in: query
+          description: Morceau du nom ou de l'adresse.
+          schema: { type: string, maxLength: 200, default: "" }
+        - name: page
+          in: query
+          description: Numéro de la page, à partir de 1.
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+      responses:
+        "200":
+          description: Les personnes trouvées, même celles dont le compte est désactivé.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PersonnesDuJournal" }
+        default: { $ref: "#/components/responses/Erreur" }
+components:
+  responses:
+    Erreur:
+      description: Erreur.
+      content:
+        application/problem+json:
+          schema: { $ref: "./commun.yaml#/components/schemas/Probleme" }
+  schemas:
+    GesteDuJournal:
+      description: Ce qui est arrivé. « fait » est ce qu'un module a noté lui-même.
+      type: string
+      enum: [ajoute, modifie, supprime, remis, efface, fait]
+    PageDuJournal:
+      type: object
+      required: [elements, suite]
+      additionalProperties: false
+      properties:
+        elements:
+          type: array
+          items: { $ref: "#/components/schemas/LigneDuJournal" }
+        suite:
+          description: À rendre dans « apres » pour lire plus loin. Null s'il n'y a plus rien.
+          type: [string, "null"]
+          format: uuid
+    LigneDuJournal:
+      type: object
+      required: [id, le, auteur, soi, source, element, nom, fiche, source_de_la_fiche, geste, fait, avant, apres, caches, noms]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        le: { type: string, format: date-time }
+        auteur:
+          description: Nom de la personne. Null si l'application a agi seule.
+          type: [string, "null"]
+        soi:
+          description: Vrai si l'élément est le compte de cette personne.
+          type: boolean
+        source:
+          description: Table dont une ligne a changé.
+          type: string
+        element:
+          description: Élément dont cette ligne fait partie.
+          type: [string, "null"]
+          format: uuid
+        nom:
+          description: "Nom de l'élément ce jour-là. Pour une personne jamais entrée : son adresse."
+          type: [string, "null"]
+        fiche:
+          description: Pour une ligne de détail, nom de l'élément dont elle fait partie.
+          type: [string, "null"]
+        source_de_la_fiche:
+          description: Table de cet élément.
+          type: [string, "null"]
+        geste: { $ref: "#/components/schemas/GesteDuJournal" }
+        fait:
+          description: Ce qu'un module a noté. Null pour un changement.
+          type: [string, "null"]
+        avant:
+          description: Valeurs d'avant, par colonne. Une valeur vide n'y est pas. Un nombre est un texte, pour rester juste.
+          type: object
+          additionalProperties: { type: string }
+        apres:
+          description: Valeurs d'après, de la même façon. Pour un ajout, toutes celles qui sont remplies.
+          type: object
+          additionalProperties: { type: string }
+        caches:
+          description: Colonnes qui ont changé, et dont la valeur n'est pas gardée.
+          type: array
+          items: { type: string }
+        noms:
+          description: Nom de chaque élément désigné par une valeur, par identifiant.
+          type: object
+          additionalProperties: { type: string }
+    PersonnesDuJournal:
+      type: object
+      required: [total, pages, elements]
+      additionalProperties: false
+      properties:
+        total: { type: integer, description: Nombre de personnes trouvées. }
+        pages: { type: integer, description: Nombre de pages. }
+        elements:
+          type: array
+          items: { $ref: "#/components/schemas/PersonneDuJournal" }
+    PersonneDuJournal:
+      type: object
+      required: [id, nom, email]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        nom:
+          description: Son nom, ou son adresse si elle n'est jamais entrée.
+          type: string
+        email: { type: string }

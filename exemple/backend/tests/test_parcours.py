@@ -27,6 +27,32 @@ def test_un_administrateur_active_son_telephone(ecran: Ecran) -> None:
     ecran.passer_au_telephone()
 
 
+def test_le_journal_dit_qui_a_fait_quoi(ecran: Ecran) -> None:
+    with ecran.coulisses() as visite:
+        for nom in ("Caisse", "Accueil du soir"):
+            cree = visite.post("/api/roles", json={"nom": nom, "droits": ["comptes.gerer"]})
+            assert cree.status_code == 201, cree.text
+        role = cree.json()["cle"]
+    ecran.entrer(ADMINISTRATEUR)
+    ecran.suivre("Journal")
+    ecran.attendre("coulisses-1 a ajouté « Caisse »")
+    ecran.attendre("parcours-1 : Connexion")
+    ecran.passer_au_telephone()
+
+    ecran.page.get_by_text("Filtrer").first.click()
+    ecran.remplir({"Personne": "coulisses-1", "Module": "Rôles", "Geste": "Ajouts"})
+    ecran.cliquer("Filtrer")
+    ecran.ne_plus_voir("parcours-1 : Connexion")
+    ecran.attendre("coulisses-1 a ajouté « Accueil du soir »")
+
+    # Une adresse gardée ou reçue ouvre l'histoire d'un seul élément.
+    ecran.page.goto(f"/journal/?fiche={role}")
+    ecran.attendre("Histoire de « Accueil du soir »")
+    ecran.attendre("dans « Accueil du soir »")
+    ecran.cliquer("Voir tout le journal")
+    ecran.attendre("parcours-1 : Connexion")
+
+
 def test_une_personne_en_remplace_une_autre(ecran: Ecran) -> None:
     ecran.entrer(ADMINISTRATEUR)
     ecran.entrer(MEMBRE)

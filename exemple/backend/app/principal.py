@@ -11,6 +11,8 @@ from fastapi import FastAPI
 from starlette.types import ASGIApp
 
 from app import erreurs, systeme
+from app.audit import droits as droits_du_journal
+from app.audit import routes as routes_du_journal
 from app.base.connexion import Base, OuvrirSession
 from app.compression import PagesCompressees
 from app.comptes import acces, routes, routes_roles, routes_utilisateurs
@@ -97,6 +99,8 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     api.include_router(routes.routeur)
     api.include_router(routes_utilisateurs.routeur)
     api.include_router(routes_roles.routeur)
+    declarer(api, "Journal", droits_du_journal.DROITS)
+    api.include_router(routes_du_journal.routeur)
     branches = registre.MODULES if modules is None else modules
     base.abonnements = reunir(branches)
     for module in branches:

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from httpx2 import ASGITransport, AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.audit.droits import LIRE as LIRE_LE_JOURNAL
 from app.base.connexion import Base
 from app.comptes import administration, double, gestion, limites
 from app.comptes.administration import Auteur
@@ -387,7 +388,7 @@ def test_le_dernier_administrateur_reste(scene: Scene, chef: TestClient) -> None
     assert refus.status_code == 409
     assert "dernier administrateur" in refus.json()["detail"]
     # Qui a tous les droits sans être administrateur ne le retire pas non plus.
-    tout = creer(scene, "Tout", GERER_LES_COMPTES, GERER_LES_ROLES)
+    tout = creer(scene, "Tout", GERER_LES_COMPTES, GERER_LES_ROLES, LIRE_LE_JOURNAL)
     scene.inscrire(role=tout)
     with scene.ouvrir(developpement=True) as visite:
         connecter(visite)

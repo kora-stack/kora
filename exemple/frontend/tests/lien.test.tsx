@@ -247,6 +247,22 @@ describe("champ qui désigne un élément d'un autre module", () => {
     });
   });
 
+  it("ne bouge pas la page, même si l'on presse à l'instant où la liste paraît", async () => {
+    const { champ } = await ouvrir();
+    const presse = new Promise<void>((suite) => {
+      new MutationObserver((_, guetteur) => {
+        if (!screen.queryByRole("listbox")) return;
+        guetteur.disconnect();
+        fireEvent.mouseDown(screen.getByRole("button", { name: "Enregistrer" }));
+        fireEvent.blur(champ);
+        suite();
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    fireEvent.click(champ);
+    await presse;
+    expect(screen.getByRole("listbox")).toBeDefined();
+  });
+
   it("garde le curseur dans le champ quand on touche au bord de la liste", async () => {
     const { champ } = await ouvrir();
     fireEvent.click(champ);

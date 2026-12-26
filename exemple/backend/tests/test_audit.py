@@ -17,8 +17,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.base import corbeille, migrer
 from app.base.audit import (
     LONGUEUR,
+    Trace,
     colonnes_a_revoir,
     ne_plus_tenir_le_journal,
+    noter,
     sans_journal,
     tables_sans_trace,
     tenir_le_journal,
@@ -33,6 +35,7 @@ from app.base.tables import (
     creer_table_du_client,
     suivre_les_changements,
 )
+from app.droits.modeles import DroitDuRole
 from tests.donnees import (
     TEMPORAIRES,
     Adresses,
@@ -88,6 +91,18 @@ def creer_la_table() -> None:
     suivre_les_changements(TABLE)
     ajouter_une_corbeille(TABLE)
     tenir_le_journal(TABLE, nom="nom", caches=("code",), ignores=("vues",))
+
+
+def fait(ligne: Ligne) -> tuple[object, ...]:
+    """Résume une ligne du journal.
+
+    Args:
+        ligne: La ligne, colonne par colonne.
+
+    Returns:
+        Son geste, son élément, son nom et son fait.
+    """
+    return ligne["geste"], ligne["element"], ligne["nom"], ligne["fait"]
 
 
 @pytest.fixture
@@ -740,3 +755,88 @@ def test_le_journal_connait_les_colonnes_a_cacher(base_a_jour: Adresses) -> None
         " Leur valeur pourrait entrer dans le journal. Dans une migration, appelez"
         " « ne_plus_tenir_le_journal », puis « tenir_le_journal » avec les noms d'aujourd'hui."
     )
+
+
+@pytest.mark.anyio
+async def test_un_module_note_un_fait(contrats: Adresses) -> None:
+    client = creer_client(contrats, "acme")
+    async with ouverte(contrats.application) as base:
+        awa = await creer_compte(base, client, "awa@exemple.ci")
+        async with base.session(client) as session:
+            await agir_pour(session, awa.id)
+            contrat = Contrat(nom="C-1")
+            session.add(contrat)
+            # Pas encore enregistré : son ajout doit quand même venir avant le fait.
+            await noter(session, "  Envoyé par courriel ", contrat)
+        ajout, envoi = await lire_chez(base, client)
+        assert fait(ajout) == ("ajoute", contrat.id, "C-1", None)
+        assert fait(envoi) == ("fait", contrat.id, "C-1", "Envoyé par courriel")
+        assert (envoi["auteur"], envoi["avant"], envoi["apres"]) == (awa.id, None, None)
+        assert recente(envoi["le"])
+
+        # Un fait trop long est coupé, et une demande qui échoue n'a rien fait.
+        async with base.session(client) as session:
+            contrat = await session.get_one(Contrat, (client, contrat.id))
+            await noter(session, "é" * (LONGUEUR + 1), contrat)
+        with pytest.raises(DBAPIError):
+            await envoyer_puis_echouer(base, client, contrat.id)
+        assert [ligne["fait"] for ligne in await lire_chez(base, client)][2:] == ["é" * LONGUEUR]
+    assert all(juste for _, _, juste in sceaux(contrats))
+
+
+async def envoyer_puis_echouer(base: Base, client: UUID, contrat: UUID) -> None:
+    """Note un envoi dans une demande qui échoue ensuite.
+
+    Args:
+        base: La base ouverte.
+        client: Le client.
+        contrat: Le contrat envoyé.
+    """
+    async with base.session(client) as session:
+        await noter(session, "Envoyé deux fois", await session.get_one(Contrat, (client, contrat)))
+        await session.execute(sa.text("select 1 / 0"))
+
+
+@pytest.mark.anyio
+async def test_un_fait_entre_dans_l_histoire_de_son_element(contrats: Adresses) -> None:
+    client = creer_client(contrats, "acme")
+    async with ouverte(contrats.application) as base:
+        role = UUID(await creer_role(base, client, "Caisse", "factures.lire"))
+        async with base.session(client) as session:
+            droit = (await session.scalars(sa.select(DroitDuRole))).one()
+            await noter(session, "Droit expliqué", droit)
+        assert fait((await lire_chez(base, client, "droits_des_roles"))[-1]) == (
+            "fait",
+            role,
+            "factures.lire",
+            "Droit expliqué",
+        )
+
+
+@pytest.mark.anyio
+async def test_un_fait_qui_n_irait_nulle_part_est_refuse(contrats: Adresses) -> None:
+    client = creer_client(contrats, "acme")
+    async with ouverte(contrats.application) as base:
+        async with base.session(client) as session:
+            contrat = Contrat(nom="C-1")
+            session.add(contrat)
+            with pytest.raises(ValueError, match="vide"):
+                await noter(session, " ", contrat)
+        jouer(contrats, lambda: ne_plus_tenir_le_journal(TABLE))
+        with pytest.raises(ValueError, match=f"« {TABLE} » ne tient pas de journal"):
+            async with base.session(client) as session:
+                await noter(session, "Envoyé", await session.get_one(Contrat, (client, contrat.id)))
+
+
+@pytest.mark.anyio
+async def test_un_montant_relu_reste_juste(contrats: Adresses) -> None:
+    client = creer_client(contrats, "acme")
+    async with ouverte(contrats.application) as base:
+        async with base.session(client) as session:
+            session.add(Contrat(nom="C-1", montant=Decimal("999999999999.99")))
+        async with base.session(client) as session:
+            trace = (await session.scalars(sa.select(Trace).where(Trace.source == TABLE))).one()
+            assert trace.avant is None
+            assert trace.apres is not None
+            assert trace.apres["montant"] == Decimal("999999999999.99")
+            assert isinstance(trace.apres["montant"], Decimal)

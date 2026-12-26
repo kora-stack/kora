@@ -8,6 +8,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- `kora module add` écrit aussi des scénarios en français, dans `scenarios.feature` : ce que le module promet, avec les mots du métier. `kora test` vérifie chaque phrase.
 - `kora verifier` lance tous les contrôles d'un projet, compile ses pages et lance tous ses tests, puis dit quoi corriger, avec le fichier et la ligne. `--rapide` s'arrête avant la compilation et les tests, `--fix` corrige avec votre accord, `--json` sert à un assistant IA.
 - `kora doctor` et `kora verifier` disent quel fichier de Kora a été modifié dans un projet, et `--fix` remet l'original avec votre accord. `kora new` écrit la liste de ces fichiers dans `kora-socle.json`.
 - `kora build --sans-verifier` livre sans contrôler le projet, pour une urgence.
@@ -31,6 +32,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Modifié
 
+- `kora module add` refuse un projet créé avant l'alpha.1, au lieu d'y écrire un module qui ne peut pas marcher.
 - **`kora build` contrôle le projet et lance ses tests avant de fabriquer un paquet,** et refuse de livrer s'ils échouent ou n'ont pas pu se lancer.
 - `kora test` lance plusieurs tests à la fois, chacun avec sa base : deux fois plus vite dans un projet neuf. La page « Tests » du manuel dit comment en profiter dans un projet déjà créé.
 - En mode manuel, `kora-wrapper base preparer` ne change plus les tables d'une base déjà remplie : `base migrer` la sauvegarde, puis fait le changement.

@@ -67,7 +67,11 @@ class Filtre:
 
 
 async def lire(
-    session: AsyncSession, filtre: Filtre, apres: UUID | None, phrases: Mapping[str, str]
+    session: AsyncSession,
+    filtre: Filtre,
+    apres: UUID | None,
+    phrases: Mapping[str, str],
+    nombre: int = PAR_PAGE,
 ) -> PageDuJournal:
     """Lit une page du journal, les lignes les plus récentes d'abord.
 
@@ -79,21 +83,22 @@ async def lire(
         filtre: Ce que la personne veut voir.
         apres: Dernière ligne déjà lue, ou None pour la première page.
         phrases: Ce que chaque droit permet, par nom de droit.
+        nombre: Combien de lignes, au plus.
 
     Returns:
         La page. Vide si « apres » n'est pas une ligne de ce client.
     """
-    voulues = _choisir(filtre).order_by(Trace.le.desc(), Trace.id.desc()).limit(PAR_PAGE + 1)
+    voulues = _choisir(filtre).order_by(Trace.le.desc(), Trace.id.desc()).limit(nombre + 1)
     if apres is not None:
         borne = (await session.execute(sa.select(Trace.le).where(Trace.id == apres))).one_or_none()
         if borne is None:
             return PageDuJournal(elements=[], suite=None)
         voulues = voulues.where(sa.tuple_(Trace.le, Trace.id) < sa.tuple_(borne.le, apres))
     traces = list(await session.scalars(voulues))
-    lues = traces[:PAR_PAGE]
+    lues = traces[:nombre]
     return PageDuJournal(
         elements=await _decrire(session, lues, phrases),
-        suite=lues[-1].id if len(traces) > PAR_PAGE else None,
+        suite=lues[-1].id if len(traces) > nombre else None,
     )
 
 

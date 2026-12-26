@@ -57,6 +57,13 @@ VERROU = 7_305_812
 """Verrou qui fait sceller les lignes d'un client l'une après l'autre. Le nombre est quelconque."""
 
 
+PREMIER_MOMENT = "timestamptz '0001-01-02 00:00+00'"
+"""Première date que Python sait lire dans tous les fuseaux, en SQL."""
+
+DERNIER_MOMENT = "timestamptz '9999-12-30 00:00+00'"
+"""Dernière date que Python sait lire dans tous les fuseaux, en SQL."""
+
+
 class _Valeurs(sa.TypeDecorator[dict[str, Any]]):
     """Valeurs d'une ligne du journal, dont les nombres à virgule restent justes.
 
@@ -93,6 +100,35 @@ class _Valeurs(sa.TypeDecorator[dict[str, Any]]):
         return None if value is None else json.loads(value, parse_float=Decimal)
 
 
+class _Moment(sa.TypeDecorator[datetime]):
+    """Date d'une ligne du journal, que Python sait lire.
+
+    PostgreSQL en accepte d'autres, comme « infinity » ou l'an 20000. Écrite à la main dans la base,
+    une seule empêcherait de lire tout le journal, et de dire qu'il a été retouché.
+    """
+
+    impl = sa.DateTime(timezone=True)
+    cache_ok = True
+
+    @override
+    def column_expression(self, column: sa.ColumnElement[Any]) -> sa.ColumnElement[Any]:
+        """Ramène la date entre les années 1 et 9999.
+
+        Args:
+            column: La colonne.
+
+        Returns:
+            Ce qui est demandé à sa place.
+        """
+        return sa.type_coerce(
+            sa.func.least(
+                sa.func.greatest(column, sa.literal_column(PREMIER_MOMENT)),
+                sa.literal_column(DERNIER_MOMENT),
+            ),
+            self,
+        )
+
+
 class Trace(DuClient, Modele):
     """Une ligne du journal. PostgreSQL l'écrit ; le code la lit.
 
@@ -111,9 +147,7 @@ class Trace(DuClient, Modele):
 
     __tablename__ = "audit"
 
-    le: Mapped[datetime] = mapped_column(
-        sa.DateTime(timezone=True), server_default=sa.FetchedValue()
-    )
+    le: Mapped[datetime] = mapped_column(_Moment, server_default=sa.FetchedValue())
     auteur: Mapped[uuid.UUID | None] = mapped_column(server_default=sa.FetchedValue())
     source: Mapped[str]
     element: Mapped[uuid.UUID | None]
@@ -290,19 +324,38 @@ end
 $$
 """
 
-# Les champs sont nommés un à un : une colonne ajoutée plus tard ne change pas les empreintes
-# déjà faites. La date est écrite en UTC, car le fuseau dépend de qui lit.
-_EMPREINTE = """
+
+def calculer_l_empreinte(ligne: str, numero: str, precedente: str) -> str:
+    """Écrit en SQL le calcul de l'empreinte d'une ligne du journal.
+
+    La base s'en sert pour sceller, et app/audit/controle.py pour contrôler. Le contrôle n'appelle
+    pas « kora_empreinte » : qui retouche le journal peut aussi remplacer cette fonction.
+
+    Args:
+        ligne: Nom de la ligne de la table « audit » dans la requête.
+        numero: Son numéro.
+        precedente: Empreinte de la ligne d'avant, vide pour la première.
+
+    Returns:
+        L'expression SQL. Elle suppose que « pg_catalog » est seul dans « search_path », ou que
+        personne n'y a mis d'autres fonctions.
+    """
+    # Les champs sont nommés un à un : une colonne ajoutée plus tard ne change pas les empreintes
+    # déjà faites. La date est écrite en UTC, car le fuseau dépend de qui lit.
+    return f"""sha256({precedente} || convert_to(jsonb_build_array(
+        {numero}, {ligne}.tenant_id, {ligne}.id,
+        to_char({ligne}.le at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), {ligne}.auteur,
+        {ligne}.source, {ligne}.element, {ligne}.nom, {ligne}.geste, {ligne}.fait, {ligne}.avant,
+        {ligne}.apres, {ligne}.caches
+    )::text, 'UTF8'))"""
+
+
+_EMPREINTE = f"""
 create or replace function public.kora_empreinte(ligne public.audit, numero bigint,
     precedente bytea) returns bytea
 language sql stable
 as $$
-    select sha256(precedente || convert_to(jsonb_build_array(
-        numero, ligne.tenant_id, ligne.id,
-        to_char(ligne.le at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), ligne.auteur,
-        ligne.source, ligne.element, ligne.nom, ligne.geste, ligne.fait, ligne.avant,
-        ligne.apres, ligne.caches
-    )::text, 'UTF8'))
+    select {calculer_l_empreinte("ligne", "numero", "precedente")}
 $$
 """
 

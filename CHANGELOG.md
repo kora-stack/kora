@@ -8,6 +8,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- Dans un projet neuf, `kora test` remplit la liste de chaque module avec 10 000 éléments, l'ouvre pour cinq personnes à la fois, et nomme celles qui répondent en plus d'une seconde, font trop de requêtes, lisent trop de lignes ou refusent des demandes. `kora verifier` en fait un avertissement.
 - `kora test --navigateur` suit des parcours dans un vrai navigateur, avec Playwright pour Python. `kora module add` en écrit un par module. `kora verifier`, `kora build` et la CI d'un projet neuf les suivent aussi.
 - Dans un projet neuf, `kora test` attaque toutes les routes, celles de vos modules comprises : sans session, sans droit, depuis un autre site, avec des valeurs piégées.
 - Dans un projet neuf, chaque réponse reçue par un test est comparée au contrat.

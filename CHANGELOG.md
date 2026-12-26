@@ -8,6 +8,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- Une personne peut avoir plusieurs rôles, et leurs droits s'ajoutent. La page « Utilisateurs » les montre en cases à cocher, le journal garde chaque rôle donné ou retiré, et `kora-wrapper compte inviter` accepte plusieurs `--role`. Si deux personnes changent les rôles du même compte, la seconde est prévenue, et rien ne se perd. Dans un projet déjà créé, `kora upgrade` puis la migration gardent à chacun le rôle qu'il avait.
 - `kora upgrade` donne à un projet le socle de ce kora : connexion, droits, listes, migrations de la base. Un fichier intact est remplacé, un fichier changé garde les changements de l'équipe. Si la même ligne a changé des deux côtés, rien n'est écrit : `--garder <fichier>` garde la sienne, `--partiel` écrit le reste. `--voir` montre sans écrire. Tout doit être dans git avant. Les bibliothèques de Kora (`pyproject.toml`, `package.json`) montent aussi, celles que l'équipe a ajoutées gardent leur version, et le tout est installé. `kora doctor` avertit quand le socle d'un projet est plus ancien que celui de ce kora.
 - Dans une liste, on va à une page en tapant son numéro, et on choisit 20, 50 ou 100 lignes. L'adresse retient les deux : recharger ou revenir en arrière mène au même endroit. L'API prend `nombre`, de 1 à 100. Un nouveau module et la page « Utilisateurs », qui s'arrêtait aux 100 premières personnes, le font d'office.
 - Dans un projet neuf, `<Photo>` ne demande une image qu'à l'approche de l'écran, et `auBesoin` fait de même pour le code d'une carte, d'un graphique ou d'un PDF. Leur place est réservée, et une coupure de réseau laisse le texte de la photo, ou un bouton « Réessayer ». La page « Règles : listes et chargement » (`kora docs regles-chargement`) en donne les bons et les mauvais exemples.
@@ -25,10 +26,12 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Changé
 
+- Les rôles d'une personne sont une liste, partout. Dans l'API : `roles` remplace `role` et `nom_du_role` dans `GET /api/utilisateurs`, `role` dans `GET /api/session` et dans l'invitation, et `PUT /api/utilisateurs/{id}/roles` remplace `…/role`. Dans le code d'un module : `compte.roles` remplace `cle_du_role(compte)`, et `droits.permet` prend cette liste. Un module fait par `kora module add` n'emploie rien de cela.
 - `GET /api/utilisateurs` va par pages, comme les autres listes : sa réponse contient `total`, `pages` et `elements`, qui remplace `utilisateurs`. Un projet déjà créé garde l'ancienne jusqu'à `kora upgrade`.
 
 ### Corrigé
 
+- `kora-wrapper compte inviter --role ""` est refusé. Il donnait le rôle d'administrateur : un script dont la variable était vide pouvait donc en créer un sans le vouloir.
 - Ctrl+C arrête `kora module champ` pendant la question « Écrire le reste ? ». Il fallait y répondre.
 - Dans un projet créé avec la page « Journal », `kora test` pouvait échouer selon l'ordre des tests : l'un d'eux laissait une fausse fonction dans la base d'essai. L'application, elle, n'avait rien.
 - Dans un champ qui désigne un élément, comme le client d'une facture, un clic à l'instant où la liste paraît ne la ferme plus.

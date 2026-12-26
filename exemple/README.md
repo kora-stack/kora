@@ -81,6 +81,8 @@ Les variables d'environnement que vous pouvez régler sont listées dans `.env.e
 
 ## Commandes
 
+`kora verifier` lance tous les contrôles et tous les tests, et dit quoi corriger. Lancez-le avant de demander une relecture. Pour un seul contrôle :
+
 | Vérification | API, dans `backend/` | Pages, dans `frontend/` |
 | --- | --- | --- |
 | Tests | `kora test`, depuis la racine | `pnpm test` |
@@ -94,6 +96,6 @@ Après avoir modifié un contrat, ou retiré un module, `kora gen` refait les ty
 
 Le parcours dans un vrai navigateur se lance pendant que l'application tourne, avec l'adresse qu'elle affiche : `KORA_URL=http://127.0.0.1:8080 pnpm e2e`. La première fois, `pnpm exec playwright install chromium` installe le navigateur. Le parcours d'un compte ne se joue que si `KORA_LIEN` donne le lien affiché par `kora dev`, car ce lien ne sert qu'une fois ; ajoutez alors `KORA_DEV=1`. Celui d'une panne de la base se joue à part, sur une application installée : son début, dans `e2e/secours.spec.ts`, dit quelles commandes lui donner.
 
-`kora doctor` contrôle le poste, le projet et sa sécurité, et dit comment corriger. Il ne remplace pas les tests.
+`kora doctor` contrôle en quelques secondes le poste, le projet et sa sécurité, quand quelque chose ne marche pas. Il ne lance pas les tests.
 
 `kora ai init` remet `AGENTS.md` ou `CLAUDE.md` s'il manque, sans rien remplacer.

@@ -25,7 +25,7 @@ Le projet contient une application de départ : `backend/` (API FastAPI), `front
 - Messages de commit en Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`), en français.
 - Toute modification notable s'inscrit dans `CHANGELOG.md`, section « Non publié ».
 - Toute décision d'architecture donne un nouvel ADR dans `docs/adr/`, à partir de `docs/adr/0000-modele.md`. Un ADR accepté ne se réécrit pas : un nouvel ADR le remplace.
-- `kora doctor` ne doit rien signaler de critique avant une demande de revue. Un contrôle « non contrôlé » n'est pas juste : dis-le. La CI du projet doit être verte aussi : elle rejoue les tests et les contrôles, et refuse les lignes d'attribution.
+- `kora verifier` doit réussir avant une demande de revue : il lance tous les contrôles et tous les tests. Un contrôle « non contrôlé » n'est pas juste : dis-le. La CI du projet doit être verte aussi : elle rejoue les tests et les contrôles, et refuse les lignes d'attribution.
 
 ## Architecture
 
@@ -125,8 +125,13 @@ uv sync --project backend          # dépendances de l'API
 pnpm --dir frontend install        # dépendances des pages
 kora dev                           # lancer l'application et sa base de données
 kora test                          # tests de l'API, sur une base PostgreSQL jetable
+kora verifier --json               # tous les contrôles et tous les tests ; à lancer avant de dire « fini »
 kora build                         # fabriquer les paquets .deb et .exe
 ```
+
+`kora verifier --json` prend quelques minutes, bien plus sur un petit poste : donne-lui un délai d'au moins vingt minutes, ou lance-la en arrière-plan. Coupée avant la fin, elle ne prouve rien. `reussi` dit si tout est bon.
+
+`kora verifier --rapide --json` s'arrête avant la compilation des pages et les tests. Pour un seul contrôle :
 
 | Vérification | API, dans `backend/` | Pages, dans `frontend/` |
 | --- | --- | --- |

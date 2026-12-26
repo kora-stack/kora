@@ -8,6 +8,8 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- Un champ réservé à un droit : `kora module add` et `kora module champ` acceptent `--champ "Marge:argent:reserve"`. Sans ce droit, le champ n'est pas dans la page, l'API le rend vide, le journal dit qu'il a changé sans donner sa valeur, et PostgreSQL refuse qu'on le remplisse. Corriger le reste ne l'efface pas : la page n'envoie que ce qu'elle montre, et un champ réservé absent de la saisie garde sa valeur. Dans le contrat, c'est `x-droit` ; dans une migration, `reserver`.
+- Un nouveau module sépare le droit d'ajouter, `factures.ajouter`, de celui de modifier. Un module déjà créé garde le sien.
 - Un rôle dit pour quels éléments vaut chaque droit : tous, ceux de l'équipe, ou seulement ceux que la personne a ajoutés. PostgreSQL l'applique lui-même à toute requête. La page « Équipes » dit qui travaille avec qui ; elle demande le droit sensible `equipes.gerer`, que seul l'administrateur a au départ. Un nouveau module suit ces règles sans rien coder. Un module déjà créé garde « tous les éléments » : `limiter`, dans une migration, et `portee=True`, sur ses droits, lui donnent le choix. Dans l'API : `/api/equipes`, `limites` dans les rôles et la session, `portee` dans `GET /api/droits`, et `a_qui` dans le suivi d'un élément.
 - Avant d'enregistrer un rôle, l'application dit qui perdrait quel droit, en comptant ses autres rôles. Chaque version d'un rôle est gardée, avec son auteur et sa date : « Versions », page « Rôles », montre ce que chacune a changé et permet d'y revenir. Si deux personnes changent le même rôle, la seconde est prévenue. Dans l'API : `POST /api/roles/{cle}/apercu`, `GET /api/roles/{cle}/versions`, et `version`, facultatif, dans `PUT /api/roles/{cle}`.
 - Une personne peut avoir plusieurs rôles, et leurs droits s'ajoutent. La page « Utilisateurs » les montre en cases à cocher, le journal garde chaque rôle donné ou retiré, et `kora-wrapper compte inviter` accepte plusieurs `--role`. Si deux personnes changent les rôles du même compte, la seconde est prévenue, et rien ne se perd. Dans un projet déjà créé, `kora upgrade` puis la migration gardent à chacun le rôle qu'il avait.
@@ -34,6 +36,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- Page « Installer Kora » et README public : les commandes pour Linux s'arrêtent à la première erreur, et disent de ne pas prendre « Source code », que GitHub ajoute à chaque version. Celles du README téléchargent aussi les fichiers.
 - `kora-wrapper compte inviter --role ""` est refusé. Il donnait le rôle d'administrateur : un script dont la variable était vide pouvait donc en créer un sans le vouloir.
 - Ctrl+C arrête `kora module champ` pendant la question « Écrire le reste ? ». Il fallait y répondre.
 - Dans un projet créé avec la page « Journal », `kora test` pouvait échouer selon l'ordre des tests : l'un d'eux laissait une fausse fonction dans la base d'essai. L'application, elle, n'avait rien.

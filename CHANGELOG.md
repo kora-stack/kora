@@ -8,6 +8,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- `kora test --navigateur` suit des parcours dans un vrai navigateur, avec Playwright pour Python. `kora module add` en écrit un par module. `kora verifier`, `kora build` et la CI d'un projet neuf les suivent aussi.
 - Dans un projet neuf, `kora test` attaque toutes les routes, celles de vos modules comprises : sans session, sans droit, depuis un autre site, avec des valeurs piégées.
 - Dans un projet neuf, chaque réponse reçue par un test est comparée au contrat.
 - `kora module add` écrit aussi des scénarios en français, dans `scenarios.feature` : ce que le module promet, avec les mots du métier. `kora test` vérifie chaque phrase.
@@ -34,6 +35,8 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Modifié
 
+- `kora module add` refuse les noms « Accueil », « Utilisateurs » et « Rôles », déjà pris dans le menu.
+- Un nom long passe à la ligne sur un téléphone, dans les listes et sur le bouton « Ajouter », au lieu de déborder.
 - `kora module add` refuse un projet créé avant l'alpha.1, au lieu d'y écrire un module qui ne peut pas marcher.
 - **`kora build` contrôle le projet et lance ses tests avant de fabriquer un paquet,** et refuse de livrer s'ils échouent ou n'ont pas pu se lancer.
 - `kora test` lance plusieurs tests à la fois, chacun avec sa base : deux fois plus vite dans un projet neuf. La page « Tests » du manuel dit comment en profiter dans un projet déjà créé.

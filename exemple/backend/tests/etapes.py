@@ -14,7 +14,7 @@ Example:
 """
 
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
@@ -77,6 +77,8 @@ class Histoire:
         self._scene = scene
         self._portes = portes
         self._visites: dict[str, TestClient] = {}
+        self._ailleurs: dict[str, bool] = {}
+        self._coulisses: dict[bool, TestClient] = {}
         self._fiche: dict[str, Any] | None = None
         self._reponse: Response | None = None
 
@@ -89,8 +91,23 @@ class Histoire:
             ailleurs: Vrai si elle travaille chez l'autre client.
         """
         email = f"personne-{len(self._visites) + 1}@exemple.ci"
+        self._visites[nom] = self._ouvrir(email, choisir(role, ROLES), nom, ailleurs)
+        self._ailleurs[nom] = ailleurs
+
+    def _ouvrir(self, email: str, role: str, nom: str, ailleurs: bool) -> TestClient:
+        """Inscrit un compte et le connecte.
+
+        Args:
+            email: Son adresse.
+            role: Son rôle dans le code.
+            nom: Son nom.
+            ailleurs: Vrai pour l'autre client.
+
+        Returns:
+            Son navigateur.
+        """
         client = self._scene.globex if ailleurs else None
-        self._scene.inscrire(email, role=choisir(role, ROLES), nom=nom, client=client)
+        self._scene.inscrire(email, role=role, nom=nom, client=client)
         # En développement, la double authentification n'est pas exigée.
         visite = self._portes.enter_context(
             self._scene.ouvrir(
@@ -98,7 +115,24 @@ class Histoire:
             )
         )
         assert connecter(visite, email).status_code == 200
-        self._visites[nom] = visite
+        return visite
+
+    def coulisses(self, nom: str) -> TestClient:
+        """Donne de quoi préparer ce que l'histoire ne raconte pas, comme le client d'une facture.
+
+        Args:
+            nom: Nom d'une personne du scénario : la préparation se fait dans son entreprise.
+
+        Returns:
+            Le navigateur d'un administrateur dont aucune phrase ne parle.
+        """
+        self.navigateur(nom)
+        ailleurs = self._ailleurs[nom]
+        if ailleurs not in self._coulisses:
+            self._coulisses[ailleurs] = self._ouvrir(
+                "coulisses@exemple.ci", ADMINISTRATEUR, "Coulisses", ailleurs
+            )
+        return self._coulisses[ailleurs]
 
     def navigateur(self, nom: str) -> TestClient:
         """Donne le navigateur d'une personne.
@@ -266,6 +300,29 @@ def remplir(
         noms = (valeurs_des_choix or {}).get(champ)
         valeurs[champ] = lire(valeur.strip(), exemple[champ], noms)
     return valeurs
+
+
+def designer(
+    champs: dict[str, object],
+    liens: Mapping[str, Callable[[TestClient, str], str]],
+    coulisses: TestClient,
+) -> dict[str, object]:
+    """Remplace le nom de chaque élément désigné par son identifiant.
+
+    Une phrase dit « dont « Client » vaut « Kouassi » ». Ce client est ajouté s'il manque.
+
+    Args:
+        champs: Ce que « remplir » a lu.
+        liens: Pour chaque champ qui est un lien, « designer » de la fabrique de l'autre module.
+        coulisses: Le navigateur de « Histoire.coulisses ».
+
+    Returns:
+        Les champs, prêts à être envoyés.
+    """
+    return {
+        champ: liens[champ](coulisses, str(valeur)) if champ in liens and valeur else valeur
+        for champ, valeur in champs.items()
+    }
 
 
 def relire(fichier_de_test: str) -> None:

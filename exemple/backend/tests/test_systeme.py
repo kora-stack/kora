@@ -17,7 +17,7 @@ from app.reglages import Reglages
 from tests.conformite import CONTRATS, METHODES
 from tests.donnees import SECRET
 
-# Ces textes expliquent le contrat sans rien imposer au code.
+# Ces textes expliquent le contrat sans rien imposer au code, comme toute note « x-… ».
 DESCRIPTIF = {"title", "description", "summary"}
 
 
@@ -45,14 +45,14 @@ def depouiller(forme: object) -> object:
         forme: Un schéma JSON, ou un morceau de schéma.
 
     Returns:
-        Le même schéma sans titre, description ni résumé, champs obligatoires
-        triés.
+        Le même schéma sans titre, description, résumé ni note « x-… », champs
+        obligatoires triés.
     """
     if isinstance(forme, dict):
         resultat: dict[str, object] = {}
         for cle, valeur in cast("dict[str, object]", forme).items():
             # Une propriété peut s'appeler « title » : sa valeur est un schéma.
-            if cle in DESCRIPTIF and isinstance(valeur, str):
+            if isinstance(valeur, str) and (cle in DESCRIPTIF or cle.startswith("x-")):
                 continue
             resultat[cle] = (
                 sorted(cast("list[str]", valeur)) if cle == "required" else depouiller(valeur)
@@ -181,6 +181,12 @@ def test_une_forme_commune_se_compare_par_son_nom() -> None:
     suivi = {"$ref": "#/components/schemas/Suivi"}
     assert depouiller({"$ref": "./commun.yaml#/components/schemas/Suivi"}) == suivi
     assert depouiller({"$ref": "./commun.yaml#/components/schemas/Probleme"}) != suivi
+
+
+def test_une_note_du_contrat_n_impose_rien_au_code() -> None:
+    assert depouiller({"type": "string", "x-lien": "clients"}) == {"type": "string"}
+    # Une propriété qui porte ce nom reste comparée : sa valeur est un schéma.
+    assert depouiller({"x-lien": {"type": "string"}}) == {"x-lien": {"type": "string"}}
 
 
 def test_une_valeur_facultative_n_est_pas_une_valeur_obligatoire() -> None:

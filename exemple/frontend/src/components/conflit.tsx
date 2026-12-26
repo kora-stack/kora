@@ -8,11 +8,15 @@ import type { Suivi } from "@/contrats/commun";
 import { envoyer, ErreurApi, lire, MODIFIE } from "@/lib/api";
 import { montrerMoment } from "@/lib/champs";
 
-/** Un champ prêt à lire : son nom dans le contrat, son libellé et sa valeur. */
+/**
+ * Un champ prêt à lire : son nom dans le contrat, son libellé et sa valeur. `cle` est à comparer à
+ * la place du texte, quand deux valeurs différentes se lisent pareil : deux clients de même nom.
+ */
 export type ChampMontre<Saisie> = readonly [
   nom: keyof Saisie & string,
   libelle: string,
   texte: string,
+  cle?: string,
 ];
 
 /** Un élément enregistré : ses champs, son identifiant, sa version, et qui l'a changé si on le sait. */
@@ -118,9 +122,9 @@ function differents<Saisie>(
   une: Saisie,
   autre: Saisie,
 ): (keyof Saisie & string)[] {
-  const textes = new Map(montrer(autre).map(([nom, , texte]) => [nom, texte]));
+  const textes = new Map(montrer(autre).map(([nom, , texte, cle]) => [nom, cle ?? texte]));
   return montrer(une)
-    .filter(([nom, , texte]) => textes.get(nom) !== texte)
+    .filter(([nom, , texte, cle]) => textes.get(nom) !== (cle ?? texte))
     .map(([nom]) => nom);
 }
 

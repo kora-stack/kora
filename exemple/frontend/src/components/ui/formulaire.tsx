@@ -22,6 +22,9 @@ import { cn } from "@/lib/utils";
 /** Erreur du dernier envoi, que chaque Champ consulte pour trouver la sienne. */
 const Refus = createContext<ErreurApi | undefined>(undefined);
 
+/** De quoi garder la saisie, pour un champ que le formulaire ne voit pas changer. */
+const Garde = createContext<() => void>(() => undefined);
+
 /** Saisie gardée tant qu'elle n'est pas enregistrée. `useBrouillon` la prépare. */
 export interface Brouillon {
   /** Ce qui avait été tapé, avec le numéro de l'envoi s'il était déjà parti. */
@@ -214,7 +217,9 @@ export function Formulaire({
       onSubmit={(evenement) => void soumettre(evenement)}
     >
       {retrouve && <Alerte>Votre saisie a été retrouvée.</Alerte>}
-      <Refus value={erreur}>{children}</Refus>
+      <Garde value={garder}>
+        <Refus value={erreur}>{children}</Refus>
+      </Garde>
       {erreur && <Alerte genre="erreur">{erreur.message}</Alerte>}
       {/* Pendant l'envoi, « disabled » ferait perdre sa place à qui navigue au clavier. */}
       <Button type="submit" disabled={!pret} aria-disabled={occupe}>
@@ -243,6 +248,16 @@ export function useRefus(nom: string) {
   return useContext(Refus)?.probleme?.erreurs?.find(({ champ }) => champ.split(".").at(-1) === nom);
 }
 
+/**
+ * Donne de quoi garder la saisie. À appeler sous `Formulaire`, par un champ dont le code change
+ * lui-même la valeur : le navigateur ne le dit alors à personne.
+ *
+ * @returns La fonction à appeler après chaque changement.
+ */
+export function useGarde() {
+  return useContext(Garde);
+}
+
 /** Ce qui relie un champ à son libellé, à son erreur et à son aide. */
 interface Attaches {
   id: string;
@@ -251,7 +266,8 @@ interface Attaches {
   "aria-describedby": string | undefined;
 }
 
-const ASPECT =
+/** Classes communes à tout ce qui se remplit. */
+export const ASPECT =
   "h-9 w-full min-w-0 rounded-md border bg-background px-3 text-base outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive sm:text-sm";
 
 /**
@@ -264,7 +280,7 @@ const ASPECT =
  * @param props.children - Reçoit les attributs à poser sur le champ, et le rend.
  * @returns Le champ entouré.
  */
-function Entourage({
+export function Entourage({
   nom,
   libelle,
   aide,

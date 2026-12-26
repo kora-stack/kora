@@ -122,6 +122,33 @@ export function remplir(libelle: string, valeur: string) {
 }
 
 /**
+ * Prépare ce qu'un `ChampLien` trouve quand on y tape un nom.
+ *
+ * @param adresse - Liste de l'autre module, comme « /api/clients ».
+ * @param recherche - Ce qui est tapé. Vide : ce que la liste montre dès qu'on l'ouvre.
+ * @param elements - Les éléments trouvés.
+ */
+export function proposer(adresse: string, recherche: string, elements: object[]) {
+  const demande = new URLSearchParams({ page: "1", ...(recherche && { recherche }) });
+  essai.reponses[`GET ${adresse}?${demande.toString()}`] = json({
+    total: elements.length,
+    pages: 1,
+    elements,
+  });
+}
+
+/**
+ * Ouvre la liste d'un `ChampLien`, puis choisit un élément.
+ *
+ * @param libelle - Texte de son libellé.
+ * @param nom - Nom de l'élément. {@link proposer} l'a préparé, sans recherche.
+ */
+export async function choisirLien(libelle: string, nom: string) {
+  fireEvent.click(screen.getByLabelText(libelle));
+  fireEvent.click(await screen.findByRole("option", { name: nom }));
+}
+
+/**
  * Clique sur un bouton, une fois qu'il est là.
  *
  * @param nom - Son texte.
@@ -155,6 +182,8 @@ beforeEach(() => {
     this.open = false;
     this.dispatchEvent(new Event("close"));
   };
+  // jsdom ne fait pas défiler non plus.
+  Element.prototype.scrollIntoView = () => undefined;
   visiter("/");
 });
 

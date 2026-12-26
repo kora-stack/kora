@@ -19,6 +19,7 @@ Example:
         async def lire_horaires() -> Horaires: ...
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, cast
@@ -156,6 +157,24 @@ async def _politique(requete: Request, donnees: DonneesDuClient, moi: Moi) -> Po
 LesDroits = Annotated[Politique, Depends(_politique)]
 """À mettre dans les arguments d'une route qui décide elle-même d'après un droit :
 « droits.permet(moi.compte.cle_du_role, "factures.annuler") »."""
+
+
+async def _peut(moi: Moi, droits: LesDroits) -> Callable[[str], bool]:
+    """Donne à une route de quoi demander si la personne a un droit.
+
+    Args:
+        moi: Session de la personne.
+        droits: Droits des rôles du client.
+
+    Returns:
+        Une fonction, qui reçoit le nom d'un droit.
+    """
+    return lambda nom: droits.permet(moi.compte.cle_du_role, nom)
+
+
+Peut = Annotated[Callable[[str], bool], Depends(_peut)]
+"""À mettre dans les arguments d'une route dont une partie demande un autre droit que le sien :
+« peut("clients.lire") »."""
 
 
 def double_exigee(droits: Politique, compte: Compte, reglages: Reglages) -> bool:

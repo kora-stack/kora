@@ -48,9 +48,10 @@ LIMITE = 1.0
 """Secondes au-delà desquelles une liste est dite lente : une personne se met à attendre. Une
 liste de Kora répond dix fois plus vite, même sur un poste occupé par d'autres tests."""
 
-REQUETES = 20
-"""Requêtes au-delà desquelles une réponse en fait trop. Une liste de Kora en fait sept ; une
-requête de plus par ligne en fait 50 par page."""
+REQUETES = 40
+"""Requêtes au-delà desquelles une réponse en fait trop. Une liste de Kora en fait sept, sa
+corbeille quatorze, et chaque module désigné par un lien en ajoute une ; une requête de plus par
+ligne en fait 50 par page."""
 
 LIGNES = 1_000
 """Lignes lues au-delà desquelles une réponse en lit trop : elle trie ou compte elle-même, au
@@ -148,7 +149,7 @@ def remplir(scene: Scene, visite: TestClient, liste: Operation) -> None:
         raise RemplissageError("rien de ce que le module supprime n'y arrive")
     if "id" not in connues:
         ajout = next(o for o in operations() if (o.methode, o.chemin) == ("POST", liste.chemin))
-        reponse = visite.request(**ordinaire(ajout).arguments())
+        reponse = visite.request(**ordinaire(ajout, connues).arguments())
         raise RemplissageError(
             "ce qu'elle ajoute n'a pas d'identifiant"
             if reponse.is_success

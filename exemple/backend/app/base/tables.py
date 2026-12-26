@@ -246,6 +246,32 @@ def ajouter_une_corbeille(table: str) -> None:
     )
 
 
+def relier(table: str, champ: str, cible: str) -> None:
+    """Fait désigner par une colonne une ligne d'une autre table, comme le client d'une facture.
+
+    À appeler dans une migration, une fois la colonne créée. PostgreSQL refuse alors un
+    identifiant qui n'existe pas, ou celui d'un autre client. Il refuse aussi d'effacer pour de
+    bon une ligne encore désignée.
+
+    Rien n'est à défaire dans « downgrade » : retirer la colonne ou la table retire le lien.
+
+    Args:
+        table: Nom de la table qui désigne.
+        champ: Nom de sa colonne, de type « sa.Uuid ».
+        cible: Nom de la table désignée, créée par « creer_table_du_client ».
+
+    Example:
+        Un lien ajouté à un module qui a déjà des lignes::
+
+            op.add_column("factures", sa.Column("client", sa.Uuid))
+            relier("factures", "client", "clients")
+    """
+    op.create_foreign_key(None, table, cible, ["tenant_id", champ], ["tenant_id", "id"])
+    # Sans index, vider la corbeille de la table désignée lirait toutes les lignes de celle-ci.
+    # PostgreSQL le nomme : deux liens d'une même table auraient sinon le même nom.
+    op.execute(f"create index on {citer(table)} (tenant_id, {citer(champ)})")
+
+
 def retirer_la_corbeille(table: str) -> None:
     """Défait « ajouter_une_corbeille ». Les lignes supprimées sont effacées pour de bon.
 
@@ -282,10 +308,10 @@ def ne_plus_suivre(table: str) -> None:
 
 
 def citer(nom: str) -> str:
-    """Met un nom de table entre guillemets, pour l'écrire dans un ordre SQL.
+    """Met un nom de table ou de colonne entre guillemets, pour l'écrire dans un ordre SQL.
 
     Args:
-        nom: Nom de la table, tel quel.
+        nom: Le nom, tel quel.
 
     Returns:
         Le nom, que ses caractères ne peuvent plus faire sortir des guillemets.

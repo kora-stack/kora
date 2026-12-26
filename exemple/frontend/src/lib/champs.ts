@@ -6,6 +6,7 @@
  */
 import type { ErreurDeChamp, Suivi } from "@/contrats/commun";
 import { ErreurApi } from "@/lib/api";
+import { nomDuLien, retenirNom } from "@/lib/liens";
 
 /** Ce que devient chaque genre de champ. Avec « ? », il peut rester vide. */
 interface Genres {
@@ -18,6 +19,8 @@ interface Genres {
   date: string;
   "date?": string | null;
   "oui-non": boolean;
+  lien: string;
+  "lien?": string | null;
 }
 
 /** Valeurs d'un choix, et leur nom à l'écran : `choix.ts` d'un module en contient. */
@@ -63,7 +66,11 @@ export function lireSaisie<const Forme extends Record<string, Attendu>>(
   for (const [champ, attendu] of Object.entries<Attendu>(forme)) {
     const texte = valeurs[champ] ?? "";
     const lecture =
-      typeof attendu === "string" ? lireChamp(texte, attendu) : lireChoix(texte, attendu);
+      typeof attendu !== "string"
+        ? lireChoix(texte, attendu)
+        : attendu === "lien" || attendu === "lien?"
+          ? lireLien(texte, valeurs[nomDuLien(champ)] ?? "", attendu)
+          : lireChamp(texte, attendu);
     if ("raison" in lecture) erreurs.push({ champ: `body.${champ}`, message: lecture.raison });
     else lues[champ] = lecture.valeur;
   }
@@ -93,13 +100,31 @@ function lireChoix(texte: string, attendu: Noms | readonly [Noms, "?"]): Lecture
 }
 
 /**
+ * Lit un champ qui désigne un élément d'un autre module. `ChampLien` le montre.
+ *
+ * @param id - Identifiant de l'élément choisi. Vide : aucun.
+ * @param nom - Ce qui est écrit dans le champ.
+ * @param genre - Son genre.
+ * @returns L'identifiant, ou la raison de le refuser.
+ */
+function lireLien(id: string, nom: string, genre: "lien" | "lien?"): Lecture {
+  if (id !== "") {
+    retenirNom(id, nom);
+    return { valeur: id };
+  }
+  // Quelques lettres sans choix : les ignorer ferait croire que c'est enregistré.
+  if (nom.trim() !== "") return { raison: "Choisissez dans la liste." };
+  return genre === "lien?" ? { valeur: null } : { raison: "Ce champ est obligatoire." };
+}
+
+/**
  * Lit un champ.
  *
  * @param texte - Ce que la personne a rempli.
  * @param genre - Son genre.
  * @returns La valeur, ou la raison de la refuser.
  */
-function lireChamp(texte: string, genre: keyof Genres): Lecture {
+function lireChamp(texte: string, genre: Exclude<keyof Genres, "lien" | "lien?">): Lecture {
   // Le navigateur n'envoie rien d'une case vide.
   if (genre === "oui-non") return { valeur: texte !== "" };
   if (texte.trim() === "") {

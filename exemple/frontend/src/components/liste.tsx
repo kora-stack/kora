@@ -27,6 +27,7 @@ interface Page<Element> {
 interface Lue<Element> extends Page<Element> {
   recherche: string;
   numero: number;
+  lecture: number;
 }
 
 /**
@@ -101,7 +102,7 @@ export function Liste<Element>({
         if (abandon.signal.aborted) return;
         setPanne(undefined);
         if (page > 1 && page > rendue.pages) setPage(Math.max(1, rendue.pages));
-        else setLue({ ...rendue, recherche, numero: page });
+        else setLue({ ...rendue, recherche, numero: page, lecture: lectures });
       } catch (refus) {
         if (!(refus instanceof ErreurApi)) throw refus;
         // Une autre demande a pris la place de celle-ci.
@@ -120,11 +121,13 @@ export function Liste<Element>({
    * Dit ce que la liste contient.
    *
    * @param affichee - La page affichée.
-   * @returns La phrase.
+   * @returns La phrase, ou rien tant qu'une liste vide est relue : un élément vient peut-être
+   *   d'y être ajouté.
    */
   function compter(affichee: Lue<Element>): string {
     const { total } = affichee;
     if (total > 0) return `${montrerEntier(total)} élément${total > 1 ? "s" : ""}`;
+    if (affichee.lecture !== lectures) return "";
     return affichee.recherche ? "Rien ne correspond à cette recherche." : vide;
   }
 

@@ -34,6 +34,12 @@ def test_une_personne_en_remplace_une_autre(ecran: Ecran) -> None:
     ecran.ne_plus_voir("Utilisateurs")
 
 
+def test_les_coulisses_s_ouvrent_plusieurs_fois(ecran: Ecran) -> None:
+    for _ in range(2):
+        with ecran.coulisses() as visite:
+            assert visite.get("/api/utilisateurs").status_code == 200
+
+
 def test_un_echec_dit_ce_qui_est_a_l_ecran(ecran: Ecran, monkeypatch: pytest.MonkeyPatch) -> None:
     ecran.entrer(MEMBRE)
     # Sur un poste occupé, la page peut finir de s'afficher après la connexion.
@@ -56,6 +62,16 @@ def test_un_echec_dit_ce_qui_est_a_l_ecran(ecran: Ecran, monkeypatch: pytest.Mon
     ecran.remplir({"Statut": "Réglée"})
     with pytest.raises(AssertionError, match="propose : « Brouillon », « Réglée »"):
         ecran.remplir({"Statut": "Payée"})
+    ecran.page.evaluate("""document.querySelector("main").innerHTML +=
+        "<label for=c>Client</label><input id=c role=combobox>\
+        <ul role=listbox aria-label=Propositions><li role=option>Koné</ul>" """)
+    with pytest.raises(
+        AssertionError, match=r"« Yao » n'est pas proposé\. La page propose : « Koné »$"
+    ):
+        ecran.remplir({"Client": "Yao"})
+    ecran.remplir({"Client": "Koné"})
+    # Rien n'est à choisir dans la liste pour vider un lien facultatif.
+    ecran.remplir({"Client": ""})
     ecran.page.evaluate("""document.querySelector("main").innerHTML =
         "<dl><div><dt>Quantité :</dt> <dd>12</dd></div></dl>" """)
     ecran.lire({"Quantité": "12"})

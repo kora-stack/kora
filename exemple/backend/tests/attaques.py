@@ -63,6 +63,10 @@ montre à la fin."""
 CORBEILLE = "/corbeille"
 """Fin de l'adresse où un module montre ce qui a été supprimé, comme « /api/factures/corbeille »."""
 
+LIEN = "x-lien"
+"""Mot qu'un contrat ajoute à un champ qui désigne un élément d'un autre module. Il donne
+l'adresse de cette liste, comme « x-lien: /api/clients »."""
+
 CODES_DE_CONTROLE = {"octets illisibles": "%ff%fe", "remontée": "..%2f..%2f"}
 """Morceaux d'adresse déjà codés, que le navigateur n'écrirait pas lui-même."""
 
@@ -243,7 +247,8 @@ def ordinaire(operation: Operation, connues: Mapping[str, str] | None = None) ->
 
     Args:
         operation: La route, telle que son contrat la décrit.
-        connues: Valeur de certains paramètres, comme l'identifiant d'un élément qui existe.
+        connues: Valeur de certains paramètres, comme l'identifiant d'un élément qui existe,
+            telle que « existants » la donne.
 
     Returns:
         La demande, avec un exemple pour chaque paramètre et chaque champ.
@@ -267,7 +272,7 @@ def ordinaire(operation: Operation, connues: Mapping[str, str] | None = None) ->
             case _:
                 # Le seul cookie de l'application est celui de la session.
                 pass
-    corps = _corps(operation)
+    corps = _corps(operation, connues)
     ecrit = None if corps is RIEN else json.dumps(corps).encode()
     return Demande(operation.methode, chemin, parametres, entetes, ecrit)
 
@@ -301,7 +306,7 @@ def pieges(operation: Operation, connues: Mapping[str, str] | None = None) -> It
                 bonne = ordinaire(operation, connues)
                 entetes = {**bonne.entetes, nom: texte}
                 yield replace(bonne, entetes=entetes, piege=f"{piege}, dans « {nom} »")
-    corps = _corps(operation)
+    corps = _corps(operation, connues)
     if corps is RIEN:
         return
     for piege, ecrit in CORPS.items():
@@ -414,11 +419,12 @@ RIEN: Any = object()
 """Rendu par « _corps » pour une route qui ne reçoit pas de JSON."""
 
 
-def _corps(operation: Operation) -> Any:  # noqa: ANN401
+def _corps(operation: Operation, connues: Mapping[str, str] | None = None) -> Any:  # noqa: ANN401
     """Donne un exemple de ce que reçoit une route.
 
     Args:
         operation: La route.
+        connues: Ce que « existants » a trouvé, dont les éléments que ses champs désignent.
 
     Returns:
         L'exemple, ou RIEN si elle ne reçoit rien, ou autre chose que du JSON.
@@ -427,7 +433,54 @@ def _corps(operation: Operation) -> Any:  # noqa: ANN401
         return RIEN
     contrat, corps = suivre(operation.contrat, operation.description["requestBody"])
     contenu = corps.get("content", {}).get("application/json")
-    return RIEN if contenu is None else _montre(contrat, contenu)
+    if contenu is None:
+        return RIEN
+    montre = _montre(contrat, contenu)
+    if isinstance(montre, dict):
+        for champ, liste in _liens(operation).items():
+            if champ in montre and (element := (connues or {}).get(f"{LIEN} {liste}")):
+                montre[champ] = element
+    return cast("Any", montre)
+
+
+def _liens(operation: Operation) -> dict[str, str]:
+    """Cherche les champs qui désignent un élément d'un autre module.
+
+    Args:
+        operation: La route.
+
+    Returns:
+        L'adresse de la liste où se trouve l'élément, par nom de champ.
+    """
+    if "requestBody" not in operation.description:
+        return {}
+    contrat, corps = suivre(operation.contrat, operation.description["requestBody"])
+    forme = corps.get("content", {}).get("application/json", {}).get("schema")
+    champs: Mapping[str, Any] = suivre(contrat, forme)[1].get("properties", {}) if forme else {}
+    liens: dict[str, str] = {}
+    for nom, champ in champs.items():
+        # Une forme peut être « true », qui accepte tout.
+        if champ is not True and LIEN in champ:
+            liens[nom] = champ[LIEN]
+    return liens
+
+
+def _relier(
+    visite: TestClient, operation: Operation, connues: dict[str, str], vues: frozenset[str]
+) -> None:
+    """Ajoute les éléments qu'une route désigne : sans eux, elle refuserait sa demande ordinaire.
+
+    Args:
+        visite: Un navigateur où un administrateur est connecté.
+        operation: La route.
+        connues: Reçoit leurs identifiants. Ceux qui y sont déjà ne sont pas refaits.
+        vues: Listes où l'on est déjà en train d'ajouter. Un lien qui y ramène reste vide.
+    """
+    for liste in set(_liens(operation).values()):
+        if f"{LIEN} {liste}" not in connues and liste not in vues:
+            element = replace(operation, chemin=liste + "/{id}", description={})
+            if (id := existants(visite, element, vues | {liste}).get("id")) is not None:
+                connues[f"{LIEN} {liste}"] = id
 
 
 def envoyer(visite: TestClient, demande: Demande, **entetes: str) -> Response:
@@ -446,17 +499,22 @@ def envoyer(visite: TestClient, demande: Demande, **entetes: str) -> Response:
     return visite.request(**arguments)
 
 
-def existants(visite: TestClient, operation: Operation) -> dict[str, str]:
+def existants(
+    visite: TestClient, operation: Operation, vues: frozenset[str] = frozenset()
+) -> dict[str, str]:
     """Trouve de quoi viser un élément qui existe : sans lui, une route répondrait « absent ».
 
     Args:
         visite: Un navigateur où un administrateur est connecté.
         operation: Une route comme « PUT /api/factures/{id} ».
+        vues: Listes où l'on est déjà en train d'ajouter, quand un lien mène à un autre.
 
     Returns:
-        La valeur de chaque paramètre trouvé, comme « id » et « version ».
+        La valeur de chaque paramètre trouvé, comme « id » et « version », et l'identifiant de
+        chaque élément que ses champs désignent.
     """
     connues: dict[str, str] = {}
+    _relier(visite, operation, connues, vues)
     morceaux = re.split(r"/\{(\w+)\}", operation.chemin)
     for rang in range(1, len(morceaux), 2):
         debut = "".join(
@@ -469,6 +527,7 @@ def existants(visite: TestClient, operation: Operation) -> dict[str, str]:
         if debut.endswith(CORBEILLE):
             _jeter(visite, replace(operation, chemin=debut.removesuffix(CORBEILLE) + "/{id}"))
         if "POST" in ici:
+            _relier(visite, ici["POST"], connues, vues | {debut})
             reponse = envoyer(visite, ordinaire(ici["POST"], connues))
             rendu = reponse.json() if reponse.is_success and reponse.content else None
         nom = morceaux[rang]

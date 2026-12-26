@@ -34,7 +34,7 @@ Quatre règles gardent les modules séparés. `kora test` et `pnpm lint` échoue
 3. Le socle (`base`, `comptes`, `droits`…) n'appelle aucun module.
 4. Un fichier `metier.py` ne connaît ni la base ni le web : ses règles se testent seules.
 
-Retirer un module : supprimer ses deux dossiers, ses pages dans `frontend/src/app/`, ses tests des deux côtés, son contrat et sa documentation, lancer `kora gen`, puis écrire une migration qui retire sa table, par `op.drop_table("<table>")` : écrit ainsi, `kora module add` sait que le nom est de nouveau libre. Celle qui l'a créée reste.
+Retirer un module : retirer d'abord les liens des modules qui le désignent (leur champ, et sa colonne par une migration), puis supprimer ses deux dossiers, ses pages dans `frontend/src/app/`, ses tests des deux côtés, son contrat et sa documentation, lancer `kora gen`, puis écrire une migration qui retire sa table, par `op.drop_table("<table>")` : écrit ainsi, `kora module add` sait que le nom est de nouveau libre. Celle qui l'a créée reste.
 
 Deux branches qui ajoutent chacune un module donnent deux migrations du même numéro. Après la fusion, lancez `kora doctor --fix` : il demande laquelle est déjà livrée, change le numéro de l'autre, puis refait les deux registres, même si git y a laissé un conflit. Un développeur qui avait déjà la migration renumérotée efface ensuite sa base de développement (`docs/exploitation.md`).
 

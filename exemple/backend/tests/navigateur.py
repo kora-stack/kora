@@ -35,6 +35,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
+from fastapi.testclient import TestClient
 from playwright.sync_api import (
     ConsoleMessage,
     Locator,
@@ -46,12 +47,13 @@ from playwright.sync_api import (
 from pyotp.totp import TOTP
 from starlette.types import ASGIApp
 
+from app.droits.modeles import ADMINISTRATEUR
 from app.modules.registre import MODULES
 from app.principal import creer
 from app.reglages import RACINE
 from outils.navigateur import NavigateurAbsentError, ouvrir
 from tests.donnees import creer_role
-from tests.scene import MOT_DE_PASSE, Scene
+from tests.scene import MOT_DE_PASSE, Scene, connecter
 
 PAGES = RACINE / "frontend" / "out"
 """Pages compilées, que « kora test --navigateur » refait avant les parcours."""
@@ -93,6 +95,7 @@ class Ecran:
         self.page = page
         self._scene = scene
         self._personnes = 0
+        self._coulisses = 0
         self._telephone = False
 
     def entrer(self, role: str | None = None) -> None:
@@ -120,6 +123,20 @@ class Ecran:
         # La page y mène d'elle-même qui n'a pas encore la double authentification exigée.
         if self.page.url.endswith("/compte/"):
             self._activer_le_telephone()
+
+    @contextmanager
+    def coulisses(self) -> Generator[TestClient]:
+        """Donne de quoi préparer ce que le parcours ne montre pas, comme le client d'une facture.
+
+        Yields:
+            Un navigateur simulé chez « acme », où un administrateur est connecté.
+        """
+        self._coulisses += 1
+        email = f"coulisses-{self._coulisses}@exemple.ci"
+        self._scene.inscrire(email, role=ADMINISTRATEUR)
+        with self._scene.ouvrir(modules=MODULES, developpement=True) as visite:
+            connecter(visite, email)
+            yield visite
 
     def _activer_le_telephone(self) -> None:
         """Active la double authentification sur la page du compte, puis revient à l'accueil."""
@@ -202,7 +219,8 @@ class Ecran:
         Args:
             saisie: La valeur de chaque champ, par son nom à l'écran, sans « (facultatif) ».
                 Une date s'écrit « 31/01/2026 ». Une case à cocher vaut « oui » ou « non ».
-                Une liste vaut le texte du choix.
+                Une liste vaut le texte du choix. Un lien vaut le nom de l'élément, qui
+                existe déjà.
 
         Raises:
             AssertionError: Aucun champ ne porte ce nom, ou plusieurs.
@@ -372,6 +390,9 @@ def _ecrire(champ: Locator, valeur: str) -> None:
             liste, un choix qu'elle ne propose pas.
     """
     __tracebackhide__ = True
+    if champ.get_attribute("role") == "combobox":
+        _choisir(champ, valeur)
+        return
     match champ.evaluate("(champ) => champ.type"):
         case "checkbox":
             if valeur not in ("oui", "non"):
@@ -388,6 +409,32 @@ def _ecrire(champ: Locator, valeur: str) -> None:
             champ.fill(re.sub(r"^(\d\d)/(\d\d)/(\d{4})$", r"\3-\2-\1", valeur))
         case _:
             champ.fill(valeur)
+
+
+def _choisir(champ: Locator, nom: str) -> None:
+    """Choisit un élément d'un autre module, comme une personne : quelques lettres, puis un clic.
+
+    Args:
+        champ: Le champ.
+        nom: Nom de l'élément. Vide : le champ est vidé.
+
+    Raises:
+        AssertionError: Rien de ce nom n'est proposé.
+    """
+    __tracebackhide__ = True
+    champ.fill(nom)
+    if not nom:
+        return
+    # Les listes de choix du formulaire ont aussi des options.
+    proposes = champ.page.get_by_role("listbox", name="Propositions").get_by_role("option")
+    propose = proposes.and_(champ.page.get_by_role("option", name=nom, exact=True)).first
+    try:
+        expect(propose).to_be_visible(timeout=ATTENTE)
+    except AssertionError:
+        noms = proposes.all_inner_texts()
+        liste = ", ".join(f"« {autre} »" for autre in noms) or "rien"
+        raise AssertionError(f"« {nom} » n'est pas proposé. La page propose : {liste}") from None
+    propose.click()
 
 
 @pytest.fixture

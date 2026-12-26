@@ -116,6 +116,17 @@ describe("Liste", () => {
     expect(screen.getByRole("status").textContent).toBe("1 élément");
   });
 
+  it("ne se dit plus vide dès qu'un élément vient d'être ajouté", async () => {
+    const lente = plusTard(page(["un"]));
+    essai.reponses[PREMIERE] = [page([]), lente.reponse];
+    const { rerender } = render(liste());
+    await screen.findByText("Aucun essai.");
+    rerender(liste(1));
+    expect(screen.queryByText("Aucun essai.")).toBeNull();
+    await lente.arriver();
+    expect(screen.getByRole("status").textContent).toBe("1 élément");
+  });
+
   it("nomme la page qu'elle montre, pas celle qui n'arrive pas", async () => {
     essai.reponses[PREMIERE] = page(["un"], 51, 2);
     essai.reponses[SECONDE] = refus(503, "La base ne répond pas.");

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from fastapi import FastAPI
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
@@ -20,6 +21,7 @@ from app.droits.politique import CONNECTE, PUBLIQUE
 from app.modules.registre import MODULES
 from tests.attaques import (
     CORBEILLE,
+    LIEN,
     PEU_PROFONDE,
     envoyer,
     exemple,
@@ -185,6 +187,29 @@ def test_chaque_demande_est_un_nouvel_envoi() -> None:
     operation = Operation("commun.yaml", "POST", "/api/fiches", description)
     envoyees = [ordinaire(operation), *pieges(operation)]
     assert len({demande.entetes["Idempotency-Key"] for demande in envoyees}) == len(envoyees)
+
+
+def test_un_lien_vers_soi_meme_ne_tourne_pas_sans_fin(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Écrit à la main, « le dossier parent » mène à la liste où le dossier s'ajoute.
+    forme = {"properties": {"parent": {"type": "string", "format": "uuid", LIEN: "/api/dossiers"}}}
+    corps = {"requestBody": {"content": {"application/json": {"schema": forme}}}}
+    routes = [
+        Operation("commun.yaml", "POST", "/api/dossiers", corps),
+        Operation("commun.yaml", "PUT", "/api/dossiers/{id}", corps),
+    ]
+    monkeypatch.setattr("tests.attaques.operations", lambda: routes)
+    api = FastAPI()
+
+    def ajouter() -> dict[str, str]:
+        """Ajoute un dossier.
+
+        Returns:
+            Son identifiant.
+        """
+        return {"id": "d1"}
+
+    api.post("/api/dossiers")(ajouter)
+    assert existants(TestClient(api), routes[1])["id"] == "d1"
 
 
 def test_une_demande_ordinaire_vise_un_element_qui_existe(scene: Scene, visite: TestClient) -> None:

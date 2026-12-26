@@ -49,6 +49,27 @@ function Essai({ element = LU }: { element?: typeof LU & { suivi?: Suivi } }) {
 }
 
 /**
+ * Facture dont le client a changé pour un autre de même nom.
+ *
+ * @returns Le formulaire, ou le conflit.
+ */
+function HomonymesEnConflit() {
+  const { modifier, conflit } = useModification<{ client: string }>({
+    adresse: "/api/factures",
+    element: { id: "un", version: 1, client: "k3" },
+    montrer: ({ client }) => [["client", "Client", "Kouassi", client]],
+    fini,
+  });
+  return (
+    conflit ?? (
+      <Formulaire bouton="Enregistrer" envoyer={() => modifier({ client: "k1" })}>
+        Champs
+      </Formulaire>
+    )
+  );
+}
+
+/**
  * Lit ce qui est coché dans un champ.
  *
  * @param libelle - Libellé du champ.
@@ -165,6 +186,17 @@ describe("useModification", () => {
       expect(fini).toHaveBeenCalledOnce();
     });
     expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  it("montre deux valeurs différentes qui se lisent pareil", async () => {
+    // Deux clients de même nom : comparer ce qui se lit effacerait un changement en silence.
+    cleanup();
+    essai.reponses["PUT /api/factures/un?version=1"] = refus(409, "Modifié.", { type: MODIFIE });
+    essai.reponses["GET /api/factures/un"] = json({ id: "un", version: 2, client: "k2" });
+    render(<HomonymesEnConflit />);
+    await cliquer("Enregistrer");
+    expect(await screen.findByRole("group", { name: "Client" })).toBeDefined();
+    expect(fini).not.toHaveBeenCalled();
   });
 
   it("garde la saisie et dit la panne ou la suppression", async () => {

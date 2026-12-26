@@ -8,6 +8,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- Un nouveau module tient un journal d'audit : qui a changé quoi, quand, avant et après. PostgreSQL l'écrit dans la même transaction que le changement. Les comptes, les rôles et leurs droits y sont aussi, sans aucun secret. L'application ne peut ni le changer ni l'effacer, et chaque ligne dépend de la précédente : une retouche faite dans la base se voit. Un test du projet refuse une table qui ne laisse pas de trace.
 - `kora module champ factures --champ "Remise:argent" --valeur 0` ajoute un champ à un module qui existe : colonne, API, page, tests et documentation. Le code changé par l'équipe est gardé. Si elle a changé la même ligne, ou déplacé le bloc où le champ va, rien n'est écrit et la commande montre quoi ajouter ; `--partiel` écrit le reste.
 - Un nouveau module annonce ce qui lui arrive : ajouté, modifié, supprimé, remis. Un autre s'y abonne en une ligne, et agit dans la même transaction : s'il refuse, rien n'est enregistré.
 - Un champ peut désigner un élément d'un autre module : `kora module add … --champ "Client:lien=clients"`. La page y cherche par les premières lettres, la liste montre le nom, et PostgreSQL refuse l'élément d'un autre client de l'application. Un élément supprimé garde son nom là où il est désigné.
@@ -21,6 +22,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 - Après l'ajout du premier élément, la page ne dit plus « Aucun… » le temps de relire la liste.
 - Sous Windows, dans un projet neuf, `kora test --navigateur` ne reste plus figé après un parcours.
+- Une fiche garde son auteur et ses dates même si une requête de l'application se fait passer pour une migration. Dans un projet déjà créé, la correction arrive avec le prochain module ajouté. L'application refuse aussi un compte qui peut créer des tables temporaires ; celui que Kora prépare ne le peut pas.
 
 ## Alpha.1, en préparation
 

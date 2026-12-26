@@ -90,7 +90,7 @@ Les variables d'environnement que vous pouvez régler sont listées dans `.env.e
 | Règles de code | `uv run ruff check .` | `pnpm lint` |
 | Mise en forme | `uv run ruff format .` | `pnpm format` |
 
-`kora module add` crée un module complet : il demande son nom et ses champs, puis écrit son contrat, sa table, son API, ses droits, sa page, ses tests et sa documentation, dans `docs/modules/`.
+`kora module add` crée un module complet : il demande son nom et ses champs, puis écrit son contrat, sa table, son API, ses droits, sa page, ses tests et sa documentation, dans `docs/modules/`. `kora module champ` lui ajoute un champ ensuite, sans réécrire votre code.
 
 Après avoir modifié un contrat, ou retiré un module, `kora gen` refait les types des deux côtés et la liste des modules. `kora gen --verifier` dit seulement s'il faut le lancer.
 

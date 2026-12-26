@@ -50,10 +50,10 @@ components:
           type: string
     Suivi:
       description: >-
-        Qui a ajouté un élément, qui l'a changé en dernier, et quand. La base l'écrit elle-même :
+        Qui a ajouté un élément, qui l'a changé en dernier, qui l'a supprimé, et quand. La base l'écrit elle-même :
         aucune demande ne peut le donner.
       type: object
-      required: [ajoute_le, ajoute_par, modifie_le, modifie_par]
+      required: [ajoute_le, ajoute_par, modifie_le, modifie_par, supprime_le, supprime_par, efface_le]
       additionalProperties: false
       properties:
         ajoute_le:
@@ -70,3 +70,14 @@ components:
         modifie_par:
           description: Nom de qui l'a fait. null si l'application a agi seule.
           type: [string, "null"]
+        supprime_le:
+          description: Date de la suppression. null hors de la corbeille.
+          type: [string, "null"]
+          format: date-time
+        supprime_par:
+          description: Nom de qui l'a supprimé. null si l'application a agi seule.
+          type: [string, "null"]
+        efface_le:
+          description: Date à partir de laquelle il ne pourra plus revenir. null hors de la corbeille.
+          type: [string, "null"]
+          format: date-time

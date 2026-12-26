@@ -1,0 +1,206 @@
+"""Corbeille : une ligne supprimée se garde 30 jours, et peut revenir.
+
+PostgreSQL cache ces lignes à toute requête (« ajouter_une_corbeille », dans
+app/base/tables.py). Les fonctions d'ici sont les seules à les voir.
+"""
+
+import contextlib
+from collections.abc import AsyncGenerator
+from datetime import timedelta
+from typing import cast
+from uuid import UUID
+
+import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.base.listes import lire_page
+from app.base.modeles import Jetable
+from app.base.tables import CORBEILLE, citer
+
+DUREE = timedelta(days=30)
+"""Temps pendant lequel une ligne supprimée peut revenir."""
+
+MENAGE = 500
+"""Lignes effacées au plus à chaque suppression : la personne attend pendant ce temps."""
+
+
+_REGLER = sa.text("select set_config(:reglage, :valeur, true)")
+
+_LIENS = sa.text("""
+select n.nspname::text as schema, t.relname::text as nom,
+    array(
+        select a.attname::text from unnest(c.conkey) with ordinality as k (numero, rang)
+        join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.numero order by k.rang
+    ) as de,
+    array(
+        select a.attname::text from unnest(c.confkey) with ordinality as k (numero, rang)
+        join pg_attribute a on a.attrelid = c.confrelid and a.attnum = k.numero order by k.rang
+    ) as vers
+from pg_constraint c
+join pg_class t on t.oid = c.conrelid
+join pg_namespace n on n.oid = t.relnamespace
+where c.contype = 'f' and c.confdeltype in ('a', 'r')
+    and c.confrelid = cast(:table as regclass)
+""")
+"""Clés étrangères vers une table qui empêchent d'effacer la ligne désignée, avec leurs colonnes."""
+
+
+@contextlib.asynccontextmanager
+async def ouvrir_la_corbeille(session: AsyncSession) -> AsyncGenerator[None]:
+    """Fait voir les lignes supprimées aux requêtes du bloc.
+
+    À garder court : dans ce bloc, une requête qui ne filtre pas « supprime_le » les mélange
+    aux autres. Une erreur défait ce que le bloc a fait, et referme la corbeille.
+
+    Args:
+        session: Session de la base.
+
+    Yields:
+        Rien.
+
+    Example:
+        ::
+
+            async with ouvrir_la_corbeille(session):
+                nombre = await session.scalar(
+                    sa.select(sa.func.count()).where(Facture.supprime_le.is_not(None))
+                )
+    """
+    # Un point de reprise : y revenir rend aussi au réglage sa valeur d'avant, même quand la base
+    # refuse toute autre requête après une erreur.
+    async with session.begin_nested():
+        avant = await session.scalar(sa.select(sa.func.current_setting(CORBEILLE, True)))
+        await session.execute(_REGLER, {"reglage": CORBEILLE, "valeur": "ouverte"})
+        yield
+        await session.execute(_REGLER, {"reglage": CORBEILLE, "valeur": avant or ""})
+
+
+async def jeter[Ligne: Jetable](
+    session: AsyncSession, table: type[Ligne], id: UUID, version: int
+) -> bool:
+    """Met une ligne dans la corbeille, et efface celles qui y sont depuis trop longtemps.
+
+    Args:
+        session: Session de la base.
+        table: Modèle de la table.
+        id: Identifiant de la ligne.
+        version: Version que la personne a lue.
+
+    Returns:
+        Faux si la ligne n'existe pas chez ce client sous cette version, ou y est déjà.
+
+    Example:
+        ::
+
+            if not await jeter(session, Facture, id, version):
+                raise ModifieEntreTempsError
+    """
+    async with ouvrir_la_corbeille(session):
+        jetee = await session.scalar(
+            sa.update(table)
+            .where(table.id == id, table.version == version, table.supprime_le.is_(None))
+            # La base remplace cette date par la sienne, et ajoute la personne.
+            .values(supprime_le=sa.func.now(), version=version + 1)
+            .returning(table.id)
+        )
+        if jetee is not None:
+            await _faire_le_menage(session, table)
+    return jetee is not None
+
+
+async def remettre[Ligne: Jetable](
+    session: AsyncSession, table: type[Ligne], id: UUID
+) -> Ligne | None:
+    """Sort une ligne de la corbeille, telle qu'elle était.
+
+    Args:
+        session: Session de la base.
+        table: Modèle de la table.
+        id: Identifiant de la ligne.
+
+    Returns:
+        La ligne, ou None si elle n'est pas, ou plus, dans la corbeille de ce client.
+
+    Raises:
+        IntegrityError: Une valeur unique a été reprise entre-temps par une autre ligne.
+    """
+    async with ouvrir_la_corbeille(session):
+        return await session.scalar(
+            sa.update(table)
+            .where(table.id == id, _recuperable(table))
+            .values(supprime_le=None, version=table.version + 1)
+            .returning(table)
+        )
+
+
+async def lire_la_corbeille[Ligne: Jetable](
+    session: AsyncSession, table: type[Ligne], taille: int, page: int = 1
+) -> tuple[int, list[Ligne]]:
+    """Lit une page de la corbeille, les dernières supprimées d'abord.
+
+    Args:
+        session: Session de la base.
+        table: Modèle de la table.
+        taille: Nombre de lignes d'une page.
+        page: Numéro de la page, à partir de 1.
+
+    Returns:
+        Le nombre de lignes qui peuvent revenir, et celles de la page.
+    """
+    voulues = (
+        sa.select(table)
+        .where(_recuperable(table))
+        .order_by(table.supprime_le.desc(), table.id.desc())
+    )
+    async with ouvrir_la_corbeille(session):
+        return await lire_page(session, voulues, taille, page)
+
+
+def _recuperable(table: type[Jetable]) -> sa.ColumnElement[bool]:
+    """Choisit les lignes de la corbeille qui peuvent encore revenir.
+
+    Args:
+        table: Modèle de la table.
+
+    Returns:
+        La condition. Une ligne trop ancienne n'y répond pas, même si le ménage n'est pas
+        encore passé.
+    """
+    return table.supprime_le > sa.func.now() - DUREE
+
+
+async def _faire_le_menage(session: AsyncSession, table: type[Jetable]) -> None:
+    """Efface pour de bon les lignes trop anciennes du client.
+
+    Fait à chaque suppression : aucune tâche de nuit n'est à installer. Une ligne qu'une
+    autre désigne encore reste, cachée.
+
+    Args:
+        session: Session de la base, où la corbeille est ouverte.
+        table: Modèle de la table.
+    """
+    cible = cast("sa.Table", sa.inspect(table).local_table)
+    # Écartées tout de suite : essayées, elles prendraient à chaque fois la place des autres.
+    libres: list[sa.ColumnElement[bool]] = []
+    nom = f"public.{citer(cible.name)}"
+    for lien in await session.execute(_LIENS, {"table": nom}):
+        autre = sa.table(lien.nom, *map(sa.column, lien.de), schema=lien.schema).alias()
+        paires: list[tuple[str, str]] = list(zip(lien.de, lien.vers, strict=True))
+        meme: list[sa.ColumnElement[bool]] = [autre.c[de] == cible.c[vers] for de, vers in paires]
+        libres.append(~sa.exists().where(*meme))
+    anciennes = (
+        sa.select(table.id)
+        .where(table.supprime_le <= sa.func.now() - DUREE, *libres)
+        .order_by(table.supprime_le)
+        .limit(MENAGE)
+        # Une ligne que quelqu'un remet, ou qu'un autre ménage efface, est laissée.
+        .with_for_update(skip_locked=True)
+    )
+    choisies = list(await session.scalars(anciennes))
+    if not choisies:
+        return
+    # Une ligne désignée à l'instant même fait tout remettre à la suppression suivante.
+    with contextlib.suppress(IntegrityError):
+        async with session.begin_nested():
+            await session.execute(sa.delete(table).where(table.id.in_(choisies)))

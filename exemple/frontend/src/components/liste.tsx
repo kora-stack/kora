@@ -286,19 +286,35 @@ export function useFenetres<Element>() {
   return { ouverte, ouvrir, fermer, retirer, liste: { fait, lectures, etat } };
 }
 
+/** Ce qu'une {@link Ligne} montre d'un élément. */
+export interface Description {
+  /** Ce qui nomme l'élément. */
+  nom: string;
+  /**
+   * Ses autres champs : le libellé, puis la valeur prête à lire. Une valeur null n'est pas
+   * montrée. « long » pour un texte de plusieurs lignes : il vient après les autres, et seul son
+   * début se voit.
+   */
+  details: (readonly [libelle: string, valeur: string | null, taille?: "long"])[];
+  /** Qui l'a ajouté, changé ou supprimé, d'après la base. Absent : la ligne n'en dit rien. */
+  suivi?: Suivi;
+  /** Vrai pour « une facture » : « Ajoutée par… ». */
+  feminin?: boolean;
+}
+
 /**
  * Ligne d'une {@link Liste} : le nom d'un élément, ses autres champs et ses boutons.
  *
  * @param props - Propriétés de la ligne.
  * @param props.nom - Ce qui nomme l'élément.
- * @param props.details - Ses autres champs : le libellé, puis la valeur prête à lire. Une
- * valeur null n'est pas montrée. « long » pour un texte de plusieurs lignes : il vient après les
- * autres, et seul son début se voit.
- * @param props.suivi - Qui l'a ajouté et changé, d'après la base. Absent : la ligne n'en dit rien.
+ * @param props.details - Ses autres champs : voir {@link Description}.
+ * @param props.suivi - Qui l'a ajouté, changé ou supprimé, d'après la base.
  * @param props.feminin - Vrai pour « une facture » : « Ajoutée par… ».
  * @param props.modifier - Ouvre l'élément pour le changer. Absent : pas de bouton, pour
  * qui n'en a pas le droit. Son `ErreurApi` s'affiche sur la ligne.
  * @param props.supprimer - Demande à le supprimer. Absent : pas de bouton.
+ * @param props.remettre - Le sort de la corbeille. Absent : pas de bouton. Son `ErreurApi`
+ * s'affiche sur la ligne.
  * @returns La ligne.
  * @example
  * ```tsx
@@ -312,13 +328,11 @@ export function Ligne({
   feminin,
   modifier,
   supprimer,
-}: {
-  nom: string;
-  details: (readonly [libelle: string, valeur: string | null, taille?: "long"])[];
-  suivi?: Suivi;
-  feminin?: boolean;
+  remettre,
+}: Description & {
   modifier?: (() => Promise<void>) | undefined;
   supprimer?: (() => void) | undefined;
+  remettre?: () => Promise<void>;
 }) {
   const { faire, erreur, occupe } = useGeste();
   const changements = suivi && montrerSuivi(suivi, feminin);
@@ -363,6 +377,19 @@ export function Ligne({
           {supprimer && (
             <Button variant="outline" size="sm" aria-label={`Supprimer ${nom}`} onClick={supprimer}>
               Supprimer
+            </Button>
+          )}
+          {remettre && (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Remettre ${nom}`}
+              aria-disabled={occupe}
+              onClick={() => {
+                faire(remettre);
+              }}
+            >
+              Remettre
             </Button>
           )}
         </div>

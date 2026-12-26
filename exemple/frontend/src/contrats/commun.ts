@@ -49,7 +49,7 @@ export type ErreurDeChamp = {
 };
 
 /**
- * Qui a ajouté un élément, qui l'a changé en dernier, et quand. La base l'écrit elle-même : aucune demande ne peut le donner.
+ * Qui a ajouté un élément, qui l'a changé en dernier, qui l'a supprimé, et quand. La base l'écrit elle-même : aucune demande ne peut le donner.
  */
 export type Suivi = {
     /**
@@ -68,4 +68,16 @@ export type Suivi = {
      * Nom de qui l'a fait. null si l'application a agi seule.
      */
     modifie_par: string | null;
+    /**
+     * Date de la suppression. null hors de la corbeille.
+     */
+    supprime_le: string | null;
+    /**
+     * Nom de qui l'a supprimé. null si l'application a agi seule.
+     */
+    supprime_par: string | null;
+    /**
+     * Date à partir de laquelle il ne pourra plus revenir. null hors de la corbeille.
+     */
+    efface_le: string | null;
 };

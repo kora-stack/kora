@@ -6,7 +6,7 @@ import { Formulaire } from "@/components/ui/formulaire";
 import type { Suivi } from "@/contrats/commun";
 import { MODIFIE } from "@/lib/api";
 
-import { cliquer, essai, json, refus } from "./fausse-api";
+import { cliquer, essai, json, refus, SANS_SUIVI } from "./fausse-api";
 
 /** Un rendez-vous d'une clinique, comme un module le recevrait. */
 interface Saisie {
@@ -92,7 +92,10 @@ describe("useModification", () => {
     expect(coche("Patient")).toBe("actuelle");
     expect(coche("Salle")).toBe("mienne");
     expect(coche("Note")).toBe("mienne");
-    expect(document.activeElement).toBe(screen.getAllByRole("radio")[1]);
+    // Le curseur bouge juste après l'affichage.
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(screen.getAllByRole("radio")[1]);
+    });
     expect(fini).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("radio", { name: /Enregistré entre-temps\s*C/ }));
@@ -111,8 +114,7 @@ describe("useModification", () => {
     [null, /^L'application a modifié cet élément le 3 janvier 2020/],
   ])("dit qui l'a changé : %s", async (nom, phrase) => {
     const suivi = {
-      ajoute_le: null,
-      ajoute_par: null,
+      ...SANS_SUIVI,
       modifie_le: "2020-01-03T10:00:00Z",
       modifie_par: nom,
     };
@@ -123,8 +125,7 @@ describe("useModification", () => {
 
   it("n'accuse pas le dernier auteur d'un changement fait par une migration", async () => {
     const suivi = {
-      ajoute_le: null,
-      ajoute_par: null,
+      ...SANS_SUIVI,
       modifie_le: "2020-01-03T10:00:00Z",
       modifie_par: "Koffi",
     };

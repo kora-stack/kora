@@ -8,7 +8,7 @@ import { Coche, Formulaire } from "@/components/ui/formulaire";
 import { ErreurApi } from "@/lib/api";
 import { lireSaisie } from "@/lib/champs";
 
-import { cliquer, essai, json, plusTard, refus, remplir } from "./fausse-api";
+import { cliquer, essai, json, plusTard, refus, remplir, SANS_SUIVI } from "./fausse-api";
 
 const PREMIERE = "GET /api/essais?page=1";
 const SECONDE = "GET /api/essais?page=2";
@@ -311,12 +311,7 @@ describe("Ligne", () => {
   });
 
   it("dit qui a ajouté l'élément, s'il le sait", () => {
-    const suivi = {
-      ajoute_le: "2020-01-03T10:00:00Z",
-      ajoute_par: "Awa",
-      modifie_le: null,
-      modifie_par: null,
-    };
+    const suivi = { ...SANS_SUIVI, ajoute_le: "2020-01-03T10:00:00Z", ajoute_par: "Awa" };
     const { rerender } = render(<Ligne nom="F-1" details={[]} suivi={suivi} feminin />);
     expect(screen.getByText(/^Ajoutée par Awa le 3 janvier 2020 à /)).toBeDefined();
     rerender(<Ligne nom="F-1" details={[]} suivi={{ ...suivi, ajoute_le: null }} />);

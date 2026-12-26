@@ -81,3 +81,33 @@ class Suivie:
     modifie_par: Mapped[uuid.UUID | None] = mapped_column(
         server_default=sa.FetchedValue(), server_onupdate=sa.FetchedValue()
     )
+
+
+class Jetable(Suivie, DuClient):
+    """Colonnes d'une table qui a une corbeille.
+
+    La migration de la table appelle « ajouter_une_corbeille ». Une ligne supprimée n'est vue
+    d'aucune requête : voir « app.base.corbeille ».
+
+    Attributes:
+        version: Avance à chaque changement de la ligne. La migration la crée :
+            « sa.Column("version", sa.Integer, nullable=False, server_default="1") ».
+        supprime_le: Date de la suppression. None pour une ligne en place.
+        supprime_par: Compte de qui l'a supprimée. None si l'application a agi seule.
+
+    Example:
+        ::
+
+            class Facture(Jetable, Modele):
+                __tablename__ = "factures"
+    """
+
+    version: Mapped[int] = mapped_column(default=1)
+    supprime_le: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True),
+        server_default=sa.FetchedValue(),
+        server_onupdate=sa.FetchedValue(),
+    )
+    supprime_par: Mapped[uuid.UUID | None] = mapped_column(
+        server_default=sa.FetchedValue(), server_onupdate=sa.FetchedValue()
+    )

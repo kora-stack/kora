@@ -60,6 +60,9 @@ PEU_PROFONDE = "attaque peu profonde"
 """Nom de ce que retient un test dont la demande ordinaire est refusée. tests/conftest.py le
 montre à la fin."""
 
+CORBEILLE = "/corbeille"
+"""Fin de l'adresse où un module montre ce qui a été supprimé, comme « /api/factures/corbeille »."""
+
 CODES_DE_CONTROLE = {"octets illisibles": "%ff%fe", "remontée": "..%2f..%2f"}
 """Morceaux d'adresse déjà codés, que le navigateur n'écrirait pas lui-même."""
 
@@ -463,6 +466,8 @@ def existants(visite: TestClient, operation: Operation) -> dict[str, str]:
         ici = {o.methode: o for o in operations() if o.chemin == debut}
         avant = lister(visite, ici, connues)
         rendu: object = None
+        if debut.endswith(CORBEILLE):
+            _jeter(visite, replace(operation, chemin=debut.removesuffix(CORBEILLE) + "/{id}"))
         if "POST" in ici:
             reponse = envoyer(visite, ordinaire(ici["POST"], connues))
             rendu = reponse.json() if reponse.is_success and reponse.content else None
@@ -476,6 +481,19 @@ def existants(visite: TestClient, operation: Operation) -> dict[str, str]:
                     connues["version"] = str(valeurs["version"])
                 break
     return connues
+
+
+def _jeter(visite: TestClient, element: Operation) -> None:
+    """Ajoute un élément, puis le supprime : rien d'autre ne remplit une corbeille.
+
+    Args:
+        visite: Un navigateur où un administrateur est connecté.
+        element: Une route de l'élément, comme « … /api/factures/{id} ». Sans suppression à cette
+            adresse, rien n'est fait.
+    """
+    for route in operations():
+        if (route.methode, route.chemin) == ("DELETE", element.chemin):
+            envoyer(visite, ordinaire(route, existants(visite, route)))
 
 
 def lister(

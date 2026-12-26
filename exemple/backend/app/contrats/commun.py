@@ -25,7 +25,7 @@ class ErreurDeChamp(Forme):
 
 class Suivi(Forme):
     """
-    Qui a ajouté un élément, qui l'a changé en dernier, et quand. La base l'écrit elle-même : aucune demande ne peut le donner.
+    Qui a ajouté un élément, qui l'a changé en dernier, qui l'a supprimé, et quand. La base l'écrit elle-même : aucune demande ne peut le donner.
     """
 
     model_config = ConfigDict(
@@ -46,6 +46,18 @@ class Suivi(Forme):
     modifie_par: str | None
     """
     Nom de qui l'a fait. null si l'application a agi seule.
+    """
+    supprime_le: AwareDatetime | None
+    """
+    Date de la suppression. null hors de la corbeille.
+    """
+    supprime_par: str | None
+    """
+    Nom de qui l'a supprimé. null si l'application a agi seule.
+    """
+    efface_le: AwareDatetime | None
+    """
+    Date à partir de laquelle il ne pourra plus revenir. null hors de la corbeille.
     """
 
 

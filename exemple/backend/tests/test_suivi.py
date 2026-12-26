@@ -1,13 +1,10 @@
 """Auteur et date de chaque changement, écrits par un vrai PostgreSQL."""
 
-from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
 import pytest
 import sqlalchemy as sa
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from fastapi import FastAPI
 from sqlalchemy import Connection
 from sqlalchemy.exc import IntegrityError
@@ -27,7 +24,16 @@ from app.comptes.acces import connecte
 from app.comptes.suivi import lire_le_suivi
 from app.contrats.commun import Suivi
 from tests.charge import compter
-from tests.donnees import Adresses, creer_client, creer_compte, en_transaction, executer, ouverte
+from tests.donnees import (
+    Adresses,
+    creer_client,
+    creer_compte,
+    en_transaction,
+    executer,
+    jouer,
+    ouverte,
+    recente,
+)
 from tests.scene import Scene, connecter
 
 
@@ -41,27 +47,6 @@ class Fiche(Suivie, DuClient, Modele):
     __tablename__ = "fiches_de_test"
 
     nom: Mapped[str]
-
-
-def jouer(adresses: Adresses, *gestes: Callable[[], None]) -> None:
-    """Fait ce qu'une migration ferait.
-
-    Args:
-        adresses: Adresses de la base de test.
-        *gestes: Ce que la migration fait.
-    """
-
-    def faire(connexion: Connection) -> None:
-        """Joue la migration.
-
-        Args:
-            connexion: Connexion du compte propriétaire.
-        """
-        with Operations.context(MigrationContext.configure(connexion)):
-            for geste in gestes:
-                geste()
-
-    en_transaction(adresses, faire)
 
 
 def creer_la_table() -> None:
@@ -96,18 +81,6 @@ async def lire(session: AsyncSession, nom: str) -> Suivi:
     fiche = (await session.scalars(sa.select(Fiche).where(Fiche.nom == nom))).one()
     await session.refresh(fiche)
     return (await lire_le_suivi(session, [fiche]))[0]
-
-
-def recente(date: datetime | None) -> bool:
-    """Dit si une date vient d'être écrite.
-
-    Args:
-        date: La date.
-
-    Returns:
-        Vrai à moins d'une minute de maintenant.
-    """
-    return date is not None and abs(datetime.now(UTC) - date) < timedelta(minutes=1)
 
 
 @pytest.mark.anyio

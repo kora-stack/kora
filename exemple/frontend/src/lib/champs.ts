@@ -169,6 +169,17 @@ export function montrerDate(date: string): string {
   return date.split("-").reverse().join("/");
 }
 
+/**
+ * Écrit l'heure d'un moment.
+ *
+ * @param date - Le moment.
+ * @returns Par exemple « 9 h 10 ».
+ */
+function montrerHeure(date: Date): string {
+  // Des espaces insécables : une heure ne se coupe pas en fin de ligne.
+  return `${String(date.getHours())}\u00a0h\u00a0${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
 const enMois = new Intl.DateTimeFormat("fr-FR", { month: "long" });
 
 /**
@@ -183,8 +194,7 @@ export function montrerMoment(moment: string, maintenant = new Date()): string {
   const date = new Date(moment);
   const veille = new Date(maintenant);
   veille.setDate(veille.getDate() - 1);
-  // Des espaces insécables : une heure ne se coupe pas en fin de ligne.
-  const heure = `${String(date.getHours())}\u00a0h\u00a0${String(date.getMinutes()).padStart(2, "0")}`;
+  const heure = montrerHeure(date);
   if (date.toDateString() === maintenant.toDateString()) return `aujourd'hui à ${heure}`;
   if (date.toDateString() === veille.toDateString()) return `hier à ${heure}`;
   const jour = date.getDate() === 1 ? "1er" : String(date.getDate());
@@ -194,7 +204,25 @@ export function montrerMoment(moment: string, maintenant = new Date()): string {
 }
 
 /**
- * Raconte qui a ajouté un élément et qui l'a changé en dernier.
+ * Dit dans combien de temps un moment arrive, en jours du calendrier.
+ *
+ * @param moment - Le moment rendu par l'API.
+ * @param maintenant - L'heure qu'il est.
+ * @returns Par exemple « dans 29 jours », « demain à 9 h 10 », ou « aujourd'hui à 9 h 10 ».
+ */
+function montrerEcheance(moment: string, maintenant: Date): string {
+  const date = new Date(moment);
+  // À midi : le passage à l'heure d'été ne change pas le compte.
+  const midi = (jour: Date) => new Date(jour).setHours(12, 0, 0, 0);
+  const jours = Math.round((midi(date) - midi(maintenant)) / 86_400_000);
+  if (jours > 1) return `dans ${String(jours)} jours`;
+  if (jours < 1) return montrerMoment(moment, maintenant);
+  return `demain à ${montrerHeure(date)}`;
+}
+
+/**
+ * Raconte qui a ajouté un élément et qui l'a changé en dernier. Pour un élément de la
+ * corbeille, dit seulement qui l'a supprimé et quand il s'effacera.
  *
  * @param suivi - Ce que la base a noté.
  * @param feminin - Vrai pour « une facture » : « Ajoutée ».
@@ -202,15 +230,20 @@ export function montrerMoment(moment: string, maintenant = new Date()): string {
  * @returns Une ou deux phrases, ou un texte vide si rien n'a été noté.
  */
 export function montrerSuivi(suivi: Suivi, feminin = false, maintenant = new Date()): string {
-  const gestes = [
-    ["Ajouté", suivi.ajoute_le, suivi.ajoute_par],
-    ["Modifié", suivi.modifie_le, suivi.modifie_par],
-  ] as const;
-  return gestes
-    .flatMap(([geste, moment, nom]) =>
-      moment === null
-        ? []
-        : `${geste}${feminin ? "e" : ""} par ${nom ?? "l'application"} ${montrerMoment(moment, maintenant)}.`,
-    )
-    .join(" ");
+  const accord = feminin ? "e" : "";
+  const raconter = (geste: string, moment: string | null, nom: string | null) =>
+    moment === null
+      ? []
+      : [`${geste}${accord} par ${nom ?? "l'application"} ${montrerMoment(moment, maintenant)}.`];
+  const phrases =
+    suivi.efface_le === null
+      ? [
+          ...raconter("Ajouté", suivi.ajoute_le, suivi.ajoute_par),
+          ...raconter("Modifié", suivi.modifie_le, suivi.modifie_par),
+        ]
+      : [
+          ...raconter("Supprimé", suivi.supprime_le, suivi.supprime_par),
+          `Effacé${accord} pour de bon ${montrerEcheance(suivi.efface_le, maintenant)}.`,
+        ];
+  return phrases.join(" ");
 }

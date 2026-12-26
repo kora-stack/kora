@@ -71,6 +71,54 @@ end
 $$
 """
 
+CORBEILLE = "kora.corbeille"
+"""Réglage PostgreSQL qui fait voir les lignes supprimées. Voir
+« app.base.corbeille.ouvrir_la_corbeille »."""
+
+VISIBLE = f"supprime_le is null or current_setting('{CORBEILLE}', true) = 'ouverte'"
+"""Condition que toute ligne lue ou écrite doit remplir, dans une table qui a une corbeille."""
+
+# Comme « _SUIVRE ». Supprimer ne change pas la fiche : elle garde son dernier auteur.
+# Remettre la change : on voit ainsi qui l'a fait.
+_SUIVRE_LA_CORBEILLE = f"""
+create or replace function public.kora_suivre_la_corbeille() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+    if current_setting('{MIGRATION}', true) = 'oui' then
+        return new;
+    end if;
+    if tg_op = 'INSERT' then
+        new.ajoute_le := clock_timestamp();
+        new.ajoute_par := {COMPTE_COURANT};
+        new.modifie_le := null;
+        new.modifie_par := null;
+        new.supprime_le := null;
+        new.supprime_par := null;
+        return new;
+    end if;
+    new.ajoute_le := old.ajoute_le;
+    new.ajoute_par := old.ajoute_par;
+    if old.supprime_le is null and new.supprime_le is not null then
+        new.supprime_le := clock_timestamp();
+        new.supprime_par := {COMPTE_COURANT};
+        new.modifie_le := old.modifie_le;
+        new.modifie_par := old.modifie_par;
+        return new;
+    end if;
+    if new.supprime_le is null then
+        new.supprime_par := null;
+    else
+        new.supprime_le := old.supprime_le;
+        new.supprime_par := old.supprime_par;
+    end if;
+    new.modifie_le := clock_timestamp();
+    new.modifie_par := {COMPTE_COURANT};
+    return new;
+end
+$$
+"""
+
 
 def creer_table_du_client(nom: str, *elements: sa.schema.SchemaItem) -> None:
     """Crée une table dont chaque client ne voit que ses lignes.
@@ -151,6 +199,73 @@ def suivre_les_changements(table: str) -> None:
         f"create trigger kora_suivre before insert or update on {citer(table)} "
         "for each row execute function public.kora_suivre()"
     )
+
+
+def ajouter_une_corbeille(table: str) -> None:
+    """Fait garder par une table ses lignes supprimées, que plus rien ne montre.
+
+    À appeler dans une migration, après « suivre_les_changements ». La table reçoit
+    « supprime_le » et « supprime_par », que le modèle déclare en héritant de
+    « app.base.modeles.Jetable ». Supprimer se fait ensuite par « app.base.corbeille.jeter ».
+
+    PostgreSQL cache lui-même ces lignes : une requête ne peut pas les montrer par oubli.
+    Seul « app.base.corbeille.ouvrir_la_corbeille » les fait voir.
+
+    Args:
+        table: Nom de la table, dont les changements sont déjà suivis.
+
+    Example:
+        Une valeur unique ne doit pas être prise par une ligne supprimée. Un index partiel
+        remplace alors « UniqueConstraint »::
+
+            op.create_index(
+                "numero_unique", "factures", ["tenant_id", "numero"], unique=True,
+                postgresql_where=sa.text("supprime_le is null"),
+            )
+    """
+    nom = citer(table)
+    op.add_column(table, sa.Column("supprime_le", sa.DateTime(timezone=True)))
+    op.add_column(table, sa.Column("supprime_par", sa.Uuid))
+    op.create_foreign_key(
+        None, table, "comptes", ["tenant_id", "supprime_par"], ["tenant_id", "id"]
+    )
+    op.create_index(
+        None,
+        table,
+        ["tenant_id", "supprime_le"],
+        postgresql_where=sa.text("supprime_le is not null"),
+    )
+    # « restrictive » : elle s'ajoute à la règle des clients, sans pouvoir l'assouplir. Pas de
+    # « for select » : un « delete » sans condition ne lit rien, et viderait la corbeille.
+    op.execute(f"create policy corbeille on {nom} as restrictive using ({VISIBLE})")
+    op.execute(_SUIVRE_LA_CORBEILLE)
+    op.execute(f"drop trigger kora_suivre on {nom}")
+    op.execute(
+        f"create trigger kora_suivre before insert or update on {nom} "
+        "for each row execute function public.kora_suivre_la_corbeille()"
+    )
+
+
+def retirer_la_corbeille(table: str) -> None:
+    """Défait « ajouter_une_corbeille ». Les lignes supprimées sont effacées pour de bon.
+
+    À appeler dans « downgrade », avant « ne_plus_suivre ». Si une autre table désigne une de
+    ces lignes, PostgreSQL refuse et la nomme : retirez d'abord ce lien.
+
+    Args:
+        table: Nom de la table.
+    """
+    nom = citer(table)
+    # Sans la colonne, elles reviendraient parmi les autres.
+    op.execute(f"delete from {nom} where supprime_le is not null")  # noqa: S608
+    op.execute(f"drop trigger kora_suivre on {nom}")
+    op.execute(
+        f"create trigger kora_suivre before insert or update on {nom} "
+        "for each row execute function public.kora_suivre()"
+    )
+    op.execute(f"drop policy corbeille on {nom}")
+    op.drop_column(table, "supprime_par")
+    op.drop_column(table, "supprime_le")
 
 
 def ne_plus_suivre(table: str) -> None:

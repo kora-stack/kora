@@ -16,6 +16,7 @@ from app.comptes.acces import connecte
 from app.droits.modeles import ADMINISTRATEUR
 from app.modules.registre import MODULES
 from tests import charge, conformite
+from tests.attaques import CORBEILLE
 from tests.charge import (
     NON_MESUREE,
     PEINE,
@@ -42,10 +43,11 @@ def test_les_listes_tiennent_la_charge(
     with scene.ouvrir(modules=MODULES, developpement=True) as visite:
         connecter(visite)
         dites: set[str] = set()
-        # Toutes d'abord : une page peut lire les données d'un autre module.
-        for lecture in trouvees:
+        # Toutes d'abord : une page peut lire les données d'un autre module. Les corbeilles à la
+        # fin : elles se remplissent de copies d'un élément de leur liste.
+        for lecture in sorted(trouvees, key=lambda lecture: _corbeille(lecture)):
             chemin = lecture.operation.chemin
-            if chemin in ajouts:
+            if chemin in ajouts or _corbeille(lecture):
                 try:
                     remplir(scene, visite, lecture.operation)
                 except RemplissageError as erreur:
@@ -56,6 +58,18 @@ def test_les_listes_tiennent_la_charge(
         for lecture in trouvees:
             for genre, phrase in regarder(visite, lecture, dite=lecture.operation.chemin in dites):
                 record_property(genre, phrase)
+
+
+def _corbeille(lecture: Lecture) -> bool:
+    """Dit si une lecture est la corbeille d'un module.
+
+    Args:
+        lecture: La lecture.
+
+    Returns:
+        Vrai pour « /api/factures/corbeille ».
+    """
+    return lecture.operation.chemin.endswith(CORBEILLE)
 
 
 async def ajouter(base: Base, client: UUID) -> UUID:

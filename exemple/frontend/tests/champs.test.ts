@@ -10,6 +10,8 @@ import {
   montrerSuivi,
 } from "@/lib/champs";
 
+import { SANS_SUIVI } from "./fausse-api";
+
 /**
  * Lit une saisie qui doit être refusée.
  *
@@ -175,10 +177,10 @@ describe("montrer", () => {
   it("qui a ajouté et modifié, sans rien inventer", () => {
     const maintenant = new Date(2026, 0, 3, 18);
     const suivi = {
+      ...SANS_SUIVI,
       ajoute_le: new Date(2026, 0, 2, 14, 32).toISOString(),
       ajoute_par: "Awa",
       modifie_le: new Date(2026, 0, 3, 9, 10).toISOString(),
-      modifie_par: null,
     };
     const lu = (...options: Parameters<typeof montrerSuivi>) =>
       montrerSuivi(...options).replaceAll("\u00a0", " ");
@@ -194,6 +196,30 @@ describe("montrer", () => {
       "Modifié par Koffi aujourd'hui à 9 h 10.",
     );
     expect(lu({ ...ancien, modifie_le: null }, false, maintenant)).toBe("");
+  });
+
+  it.each([
+    [new Date(2026, 0, 31, 9, 10), "dans 29 jours"],
+    // Minuit passe entre les deux : c'est demain, même dans moins d'une heure.
+    [new Date(2026, 0, 3, 0, 5), "demain à 0 h 05"],
+    [new Date(2026, 0, 2, 23, 50), "aujourd'hui à 23 h 50"],
+    // Le ménage n'est pas encore passé.
+    [new Date(2026, 0, 1, 9, 10), "hier à 9 h 10"],
+    // L'heure d'été commence entre les deux.
+    [new Date(2026, 3, 2, 0, 30), "dans 90 jours"],
+  ])("qui a supprimé, et quand cela s'efface : %s", (efface, quand) => {
+    const suivi = {
+      ...SANS_SUIVI,
+      ajoute_le: new Date(2025, 0, 1).toISOString(),
+      ajoute_par: "Awa",
+      supprime_le: new Date(2026, 0, 1, 9, 10).toISOString(),
+      supprime_par: "Koffi",
+      efface_le: efface.toISOString(),
+    };
+    const lu = montrerSuivi(suivi, true, new Date(2026, 0, 2, 23, 40));
+    expect(lu.replaceAll("\u00a0", " ")).toBe(
+      `Supprimée par Koffi hier à 9 h 10. Effacée pour de bon ${quand}.`,
+    );
   });
 
   it("ce qui se relit sans changer", () => {

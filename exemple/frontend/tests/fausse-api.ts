@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 
+import type { Suivi } from "@/contrats/commun";
 import type { MonCompte as Compte, SessionCourante } from "@/contrats/comptes";
 
 export const COMPTE: Compte = {
@@ -15,6 +16,17 @@ export const COMPTE: Compte = {
 };
 export const CONNECTEE: SessionCourante = { manque: "rien", compte: COMPTE, secours: false };
 export const PERSONNE: SessionCourante = { manque: "connexion", compte: null, secours: false };
+
+/** Suivi d'un élément dont la base ne sait rien : à compléter par ce que le test montre. */
+export const SANS_SUIVI: Suivi = {
+  ajoute_le: null,
+  ajoute_par: null,
+  modifie_le: null,
+  modifie_par: null,
+  supprime_le: null,
+  supprime_par: null,
+  efface_le: null,
+};
 
 /** De quoi fabriquer une réponse, tout de suite ou plus tard. */
 type Reponse = () => Response | Promise<Response>;

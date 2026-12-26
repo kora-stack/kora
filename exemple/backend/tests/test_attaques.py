@@ -5,6 +5,7 @@ La liste vient des contrats : une route ajoutée est attaquée sans rien écrire
 
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from itertools import chain
 from pathlib import Path
 from typing import Any, cast
@@ -18,6 +19,7 @@ from app.droits.modeles import ADMINISTRATEUR
 from app.droits.politique import CONNECTE, PUBLIQUE
 from app.modules.registre import MODULES
 from tests.attaques import (
+    CORBEILLE,
     PEU_PROFONDE,
     envoyer,
     exemple,
@@ -196,6 +198,30 @@ def test_une_demande_ordinaire_vise_un_element_qui_existe(scene: Scene, visite: 
     # Le compte visé n'est pas celui de la personne connectée, que la route protège.
     actif = trouvees["PUT /api/utilisateurs/{compte_id}/actif"]
     assert envoyer(visite, ordinaire(actif, existants(visite, actif))).status_code == 204
+
+
+def test_une_corbeille_est_attaquee_avec_un_element_dedans(
+    scene: Scene, visite: TestClient
+) -> None:
+    scene.inscrire(role=ADMINISTRATEUR)
+    connecter(visite)
+    for operation in operations():
+        if operation.methode == "POST" and operation.chemin.endswith(CORBEILLE + "/{id}"):
+            reponse = envoyer(visite, ordinaire(operation, existants(visite, operation)))
+            assert reponse.is_success, f"{operation.chemin} : {reponse.text}"
+
+
+def test_ce_qui_est_supprime_n_est_dans_aucune_autre_liste(
+    scene: Scene, visite: TestClient
+) -> None:
+    scene.inscrire(role=ADMINISTRATEUR)
+    connecter(visite)
+    listes = [o for o in operations() if o.methode == "GET" and "{" not in o.chemin]
+    for corbeille in (o for o in listes if o.chemin.endswith(CORBEILLE)):
+        dedans = replace(corbeille, chemin=corbeille.chemin + "/{id}")
+        supprime = existants(visite, dedans)["id"]
+        montrent = {o.chemin for o in listes if supprime in envoyer(visite, ordinaire(o)).text}
+        assert montrent == {corbeille.chemin}
 
 
 def test_sans_session_rien_ne_repond(scene: Scene, visite: TestClient) -> None:

@@ -218,6 +218,39 @@ def executer(adresses: Adresses, *ordres: str) -> None:
     en_transaction(adresses, faire)
 
 
+def jouer(adresses: Adresses, *gestes: Callable[[], None]) -> None:
+    """Fait ce qu'une migration ferait.
+
+    Args:
+        adresses: Adresses de la base de test.
+        *gestes: Ce que la migration fait.
+    """
+
+    def faire(connexion: Connection) -> None:
+        """Joue la migration.
+
+        Args:
+            connexion: Connexion du compte propriétaire.
+        """
+        with Operations.context(MigrationContext.configure(connexion)):
+            for geste in gestes:
+                geste()
+
+    en_transaction(adresses, faire)
+
+
+def recente(date: datetime | None) -> bool:
+    """Dit si une date vient d'être écrite.
+
+    Args:
+        date: La date.
+
+    Returns:
+        Vrai à moins d'une minute de maintenant.
+    """
+    return date is not None and abs(datetime.now(UTC) - date) < timedelta(minutes=1)
+
+
 def vider(adresses: Adresses) -> None:
     """Retire tout ce que les migrations et les tests ont créé.
 

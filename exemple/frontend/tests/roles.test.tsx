@@ -155,8 +155,8 @@ describe("Roles", () => {
     expect(await screen.findByText("Rôle supprimé.")).toBeDefined();
     await waitFor(() => {
       expect(screen.queryByText("Caisse")).toBeNull();
+      expect(document.activeElement?.textContent).toBe("Créer un rôle");
     });
-    expect(document.activeElement?.textContent).toBe("Créer un rôle");
   });
 
   it("dit pourquoi un rôle ne se supprime ou ne se modifie pas", async () => {

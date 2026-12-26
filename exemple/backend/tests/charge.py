@@ -12,7 +12,7 @@ import time
 from collections import Counter
 from collections.abc import Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from typing import Any, cast
 from uuid import UUID
@@ -23,13 +23,14 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy import event
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.base.connexion import Base, agir_pour
+from app.base.corbeille import ouvrir_la_corbeille
 from app.base.tables import citer
 from app.comptes.modeles import Compte
 from app.modules.registre import MODULES
-from tests.attaques import Demande, existants, lire_les_parametres, ordinaire
+from tests.attaques import CORBEILLE, Demande, existants, lire_les_parametres, ordinaire
 from tests.conformite import Operation, operations, suivre
 from tests.donnees import en_proprietaire
 from tests.scene import Scene
@@ -134,13 +135,17 @@ def remplir(scene: Scene, visite: TestClient, liste: Operation) -> None:
     Args:
         scene: L'application.
         visite: Un navigateur chez « acme », où un administrateur est connecté.
-        liste: Une route comme « GET /api/factures ».
+        liste: Une route comme « GET /api/factures », ou « GET /api/factures/corbeille » : les
+            copies sont alors supprimées à leur tour.
 
     Raises:
         RemplissageError: L'élément n'a pas pu être ajouté, ou recopié, ou ses copies ne
             respectent pas le contrat. Il reste alors seul.
     """
     connues = existants(visite, replace(liste, chemin=liste.chemin + "/{id}"))
+    jetee = liste.chemin.endswith(CORBEILLE)
+    if "id" not in connues and jetee:
+        raise RemplissageError("rien de ce que le module supprime n'y arrive")
     if "id" not in connues:
         ajout = next(o for o in operations() if (o.methode, o.chemin) == ("POST", liste.chemin))
         reponse = visite.request(**ordinaire(ajout).arguments())
@@ -154,7 +159,7 @@ def remplir(scene: Scene, visite: TestClient, liste: Operation) -> None:
     except ValueError:
         raise RemplissageError("ses éléments n'ont pas l'identifiant des tables de Kora") from None
     refusait = _refus(visite, liste)
-    table = scene.faire(lambda base: recopier(base, scene.acme, element))
+    table = scene.faire(lambda base: recopier(base, scene.acme, element, jetee=jetee))
     if not refusait and (refus := _refus(visite, liste)):
 
         async def effacer(base: Base) -> None:
@@ -163,8 +168,11 @@ def remplir(scene: Scene, visite: TestClient, liste: Operation) -> None:
             Args:
                 base: La base ouverte.
             """
-            async with base.session(scene.acme) as session:
+            # Une liste et sa corbeille partagent la table : l'autre reste pleine.
+            async with base.session(scene.acme) as session, _voir(session, jetee):
                 copies = f"delete from {citer(table)} where id <> :id"  # noqa: S608
+                if jetee:
+                    copies += " and supprime_le is not null"
                 await session.execute(sa.text(copies), {"id": element})
 
         scene.faire(effacer)
@@ -222,7 +230,22 @@ def _refus(visite: TestClient, liste: Operation) -> str:
     return "" if reponse.is_success else raison(reponse)
 
 
-async def recopier(base: Base, client: UUID, element: UUID, nombre: int = ELEMENTS) -> str:
+def _voir(session: AsyncSession, jetee: bool) -> AbstractAsyncContextManager[None]:
+    """Fait voir les lignes supprimées, s'il s'agit d'une corbeille.
+
+    Args:
+        session: Session de la base.
+        jetee: Vrai pour une corbeille.
+
+    Returns:
+        De quoi entourer les requêtes.
+    """
+    return ouvrir_la_corbeille(session) if jetee else nullcontext()
+
+
+async def recopier(
+    base: Base, client: UUID, element: UUID, nombre: int = ELEMENTS, *, jetee: bool = False
+) -> str:
     """Recopie une ligne, avec le compte de l'application : la séparation des clients s'applique.
 
     Args:
@@ -230,6 +253,7 @@ async def recopier(base: Base, client: UUID, element: UUID, nombre: int = ELEMEN
         client: Le client à qui est la ligne.
         element: Son identifiant.
         nombre: Nombre de copies.
+        jetee: Vrai si la ligne est dans la corbeille : ses copies y vont aussi.
 
     Returns:
         La table qui la contient.
@@ -237,7 +261,7 @@ async def recopier(base: Base, client: UUID, element: UUID, nombre: int = ELEMEN
     Raises:
         RemplissageError: Aucune table ne la contient, ou une règle de la table refuse la copie.
     """
-    async with base.session(client) as session:
+    async with base.session(client) as session, _voir(session, jetee):
         # Avec un auteur, comme de vraies lignes : lire son nom fait aussi travailler la base.
         if compte := await session.scalar(sa.select(Compte.id).limit(1)):
             await agir_pour(session, compte)
@@ -255,6 +279,14 @@ async def recopier(base: Base, client: UUID, element: UUID, nombre: int = ELEMEN
             )
             try:
                 await session.execute(sa.text(copie), {"nombre": nombre, "id": element})
+                if jetee:
+                    # Une ligne ne naît pas supprimée : la base l'interdit. « now » est le début de
+                    # cette transaction, donc avant les copies et après tout le reste.
+                    jeter = (
+                        f"update {citer(table)} set supprime_le = now()"  # noqa: S608
+                        " where supprime_le is null and ajoute_le >= now()"
+                    )
+                    await session.execute(sa.text(jeter))
                 # Une règle contrôlée à la validation l'est ainsi tout de suite.
                 await session.execute(sa.text("set constraints all immediate"))
             except DBAPIError as erreur:

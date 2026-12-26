@@ -8,6 +8,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- Dans une liste, on va à une page en tapant son numéro, et on choisit 20, 50 ou 100 lignes. L'adresse retient les deux : recharger ou revenir en arrière mène au même endroit. L'API prend `nombre`, de 1 à 100. Un nouveau module et la page « Utilisateurs », qui s'arrêtait aux 100 premières personnes, le font d'office.
 - Un nouveau module tient un journal d'audit : qui a changé quoi, quand, avant et après. PostgreSQL l'écrit dans la même transaction que le changement. Les comptes, les rôles et leurs droits y sont aussi, sans aucun secret. L'application ne peut ni le changer ni l'effacer, et chaque ligne dépend de la précédente : une retouche faite dans la base se voit. Un test du projet refuse une table qui ne laisse pas de trace.
 - La page « Journal » montre le journal d'audit avec les mots de l'application : « Montant : 50 000, puis 75 000 ». Elle se filtre par personne, module, geste et dates, et « Histoire », à côté de chaque élément, montre ce qui lui est arrivé. Le droit `journal.lire` y donne accès ; il exige la double authentification, et seul l'administrateur l'a au départ. Les connexions, les déconnexions, les liens d'accès et la double authentification y sont notés. `await noter(session, "Envoyée par courriel", ligne)` ajoute un fait. Un projet créé avant la reçoit en copiant les fichiers que le manuel nomme.
 - `kora audit`, et `kora-wrapper audit` sur le serveur, montrent le journal d'audit dans le terminal : `--module factures`, `--personne awa@exemple.ci`, `--depuis 2026-12-01`. `audit verifier` dit si quelqu'un a changé, effacé ou ajouté une ligne directement dans la base, nomme la première et sort avec le code 1. Il affiche un repère à noter ailleurs : redonné plus tard avec `--repere`, il montre aussi une fin de journal effacée. Une application installée doit être livrée à nouveau pour l'avoir ; pour un projet créé avant, le manuel dit d'abord quoi copier (« Ajouter la page à un projet déjà créé »).
@@ -20,8 +21,13 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Chaque module garde sa description dans `backend/app/modules/<nom>/module.json`.
 - `kora doctor` nomme une migration sans numéro.
 
+### Changé
+
+- `GET /api/utilisateurs` va par pages, comme les autres listes : sa réponse contient `total`, `pages` et `elements`, qui remplace `utilisateurs`. Un projet déjà créé garde l'ancienne tant qu'il ne copie pas les fichiers du nouveau.
+
 ### Corrigé
 
+- Dans un projet créé avec la page « Journal », `kora test` pouvait échouer selon l'ordre des tests : l'un d'eux laissait une fausse fonction dans la base d'essai. L'application, elle, n'avait rien.
 - Dans un champ qui désigne un élément, comme le client d'une facture, un clic à l'instant où la liste paraît ne la ferme plus.
 - Après l'ajout du premier élément, la page ne dit plus « Aucun… » le temps de relire la liste.
 - Sous Windows, dans un projet neuf, `kora test --navigateur` ne reste plus figé après un parcours.

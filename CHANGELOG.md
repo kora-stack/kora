@@ -4,6 +4,13 @@ Tout ce qui change dans Kora Stack pour celui qui s'en sert, du plus récent au 
 
 Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Pendant les versions d'essai, chaque changement est publié dès qu'il est prêt : les titres ci-dessous sont donc des étapes, et non des numéros de version.
 
+## Alpha.2, en préparation
+
+### Ajouté
+
+- `kora module add` connaît deux types de champ de plus : `choix`, une valeur dans une liste (`--champ "Statut:choix=Brouillon,Réglée"`), et `texte-long`, un texte de plusieurs lignes. Un projet créé avant doit mettre à jour six fichiers pour s'en servir ; la commande les nomme.
+- Chaque module garde sa description dans `backend/app/modules/<nom>/module.json`.
+
 ## Alpha.1, en préparation
 
 ### Ajouté

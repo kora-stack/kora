@@ -8,7 +8,7 @@ une base qui ne sépare pas les clients n'est jamais utilisée.
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Sequence
 from contextlib import AbstractAsyncContextManager
 from uuid import UUID
 
@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import Session, SessionTransaction
 
 from app.base import isolation, migrer
+from app.base.evenements import ABONNEMENTS, Abonnement
 from app.base.isolation import IsolationIncompleteError
 from app.base.tables import COMPTE, REGLAGE
 
@@ -150,6 +151,8 @@ class Base:
         prete: Vrai si la base répond, est à jour et sépare bien les clients.
         au_retour: Travail à faire à chaque retour de la base, avant toute demande, et au
             démarrage. Il reçoit de quoi ouvrir une session.
+        abonnements: Qui écoute les modules, donné par « creer_api ». None tant que personne ne
+            l'a dit : un module refuse alors d'enregistrer, plutôt que d'oublier un abonné.
     """
 
     def __init__(self, adresse: str | None) -> None:
@@ -161,6 +164,7 @@ class Base:
         """
         self.prete = False
         self.au_retour: Callable[[OuvrirSession], Awaitable[None]] | None = None
+        self.abonnements: Sequence[Abonnement] | None = None
         self._adresse = adresse
         self._raison = ""
         self._reprise: asyncio.Task[None] | None = None
@@ -395,6 +399,7 @@ class Base:
         """
         async with self._sessions() as session:
             attacher(session, client)
+            session.info[ABONNEMENTS] = self.abonnements
             with self._surveiller():
                 # Ouvre la connexion tout de suite : la suite n'échoue plus pour cela.
                 await session.connection()

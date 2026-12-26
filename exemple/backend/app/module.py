@@ -1,9 +1,11 @@
 """Ce qu'un module apporte à l'application."""
 
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 
 from fastapi import APIRouter
 
+from app.base.evenements import Abonnement
 from app.droits.catalogue import Droit
 
 
@@ -19,6 +21,7 @@ class Module:
         droits: Droits que ses routes demandent.
         routeur: Ses routes. Chacune dit qui peut s'en servir (app/comptes/acces.py),
             sinon l'application ne démarre pas.
+        abonnements: Ce qu'il écoute chez les autres modules (app/base/evenements.py).
 
     Example:
         Le fichier app/modules/factures/__init__.py::
@@ -33,3 +36,20 @@ class Module:
     titre: str
     droits: tuple[Droit, ...]
     routeur: APIRouter
+    abonnements: tuple[Abonnement, ...] = ()
+
+
+def reunir(modules: Iterable[Module]) -> tuple[Abonnement, ...]:
+    """Réunit les abonnements de l'application, à donner à « Base.abonnements ».
+
+    Args:
+        modules: Ses modules, ceux de app/modules/registre.py.
+
+    Returns:
+        Les abonnements, dans l'ordre des modules. Chacun sait de quel module il est.
+    """
+    return tuple(
+        replace(abonnement, module=module.titre)
+        for module in modules
+        for abonnement in module.abonnements
+    )

@@ -18,7 +18,7 @@ from app.comptes.droits import DROITS
 from app.droits.catalogue import Catalogue, declarer
 from app.droits.politique import Politiques
 from app.front import Aiguillage, creer_front
-from app.module import Module
+from app.module import Module, reunir
 from app.modules import registre
 from app.reglages import Reglages
 from app.secours.fichiers import Fichiers
@@ -97,7 +97,9 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     api.include_router(routes.routeur)
     api.include_router(routes_utilisateurs.routeur)
     api.include_router(routes_roles.routeur)
-    for module in registre.MODULES if modules is None else modules:
+    branches = registre.MODULES if modules is None else modules
+    base.abonnements = reunir(branches)
+    for module in branches:
         declarer(api, module.titre, module.droits)
         api.include_router(module.routeur)
     return api

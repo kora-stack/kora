@@ -29,6 +29,7 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.base.connexion import ATTENTE, BaseIndisponibleError, TravailArreteError
+from app.base.evenements import SuiteRefuseeError
 from app.contrats.commun import ErreurDeChamp, Probleme
 from app.diagnostic import Endroit, expliquer
 from app.reglages import RACINE, Reglages
@@ -185,6 +186,7 @@ def installer(api: FastAPI, reglages: Reglages) -> None:
     api.add_exception_handler(HTTPException, _erreur_http)
     api.add_exception_handler(RequestValidationError, _donnee_refusee)
     api.add_exception_handler(SaisieRefuseeError, _saisie_refusee)
+    api.add_exception_handler(SuiteRefuseeError, _suite_refusee)
     api.add_exception_handler(BaseIndisponibleError, _base_indisponible)
     api.add_exception_handler(TravailArreteError, _travail_arrete)
     # Un middleware plutôt qu'un gestionnaire : Starlette relance toujours
@@ -400,6 +402,42 @@ async def _saisie_refusee(requete: Request, erreur: Exception) -> Response:
             ErreurDeChamp(champ=f"body.{champ}", message=raison)
             for champ, raison in erreur.refus.items()
         ],
+    )
+
+
+async def _suite_refusee(requete: Request, erreur: Exception) -> Response:
+    """Répond qu'un autre module, qui suit ce changement, ne l'accepte pas.
+
+    Args:
+        requete: La demande reçue, pour la nommer dans le journal.
+        erreur: Le refus, toujours une SuiteRefuseeError.
+
+    Returns:
+        Une réponse 409. Elle ne nomme aucun champ à la page : ce ne serait pas l'un des siens.
+    """
+    assert isinstance(erreur, SuiteRefuseeError)  # noqa: S101
+    if isinstance(erreur.refus, SaisieRefuseeError):
+        raisons = [f"{champ} : {raison}" for champ, raison in erreur.refus.refus.items()]
+    else:
+        raisons = [
+            f"{'.'.join(str(partie) for partie in refus['loc'])} : "
+            + _phrase(refus["type"], refus["msg"], refus.get("ctx", {}))
+            for refus in erreur.refus.errors(include_input=False)
+        ]
+    journal.warning(
+        "✗ « %s » refuse la suite de %s\n  %s",
+        erreur.module,
+        nommer(requete.scope),
+        "\n  ".join(raisons),
+    )
+    return repondre(
+        Probleme(
+            type="about:blank",
+            title=_titre(409),
+            status=409,
+            detail=f"Rien n'a été enregistré : « {erreur.module} » suit ce changement, et ne "
+            f"l'accepte pas. {' '.join(raisons)}",
+        )
     )
 
 

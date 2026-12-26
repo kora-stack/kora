@@ -9,10 +9,12 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.base.evenements import SuiteRefuseeError
 from app.contrats.commun import Probleme
 from app.reglages import Reglages
+from app.saisie import SaisieRefuseeError
 from tests.donnees import SECRET, socle
 
 
@@ -223,6 +225,47 @@ def test_une_donnee_refusee_nomme_le_champ(
     assert "douze" not in reponse.text
     assert "POST /api/factures" in caplog.text
     assert "body.montant : " in caplog.text
+
+
+def test_le_refus_d_un_module_qui_ecoute_n_accuse_aucun_champ_de_la_page(
+    api: FastAPI, client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    @api.post("/api/metier")
+    def metier() -> None:
+        """Refuse comme le métier d'un abonné.
+
+        Raises:
+            SuiteRefuseeError: Toujours.
+        """
+        raise SuiteRefuseeError("Relances", SaisieRefuseeError({"client": "Il n'existe plus."}))
+
+    @api.post("/api/forme")
+    def forme() -> None:
+        """Refuse comme la forme de ce qu'un abonné enregistre.
+
+        Raises:
+            SuiteRefuseeError: Toujours.
+        """
+        try:
+            Saisie(texte="abcdef")
+        except ValidationError as refus:
+            raise SuiteRefuseeError("Relances", refus) from None
+
+    for adresse, raison in (
+        ("/api/metier", "client : Il n'existe plus."),
+        ("/api/forme", "texte : 5 caractères au plus."),
+    ):
+        with caplog.at_level(logging.WARNING, "app"):
+            reponse = client.post(adresse)
+        recu = probleme(reponse.content)
+        # Une page met « erreurs » sous ses propres champs : la personne chercherait en vain.
+        assert (reponse.status_code, recu.erreurs) == (409, None)
+        assert recu.detail == (
+            "Rien n'a été enregistré : « Relances » suit ce changement, et ne l'accepte pas. "
+            + raison
+        )
+        assert raison in caplog.text
+        assert f"POST {adresse}" in caplog.text
 
 
 def test_une_erreur_interne_ne_montre_rien_mais_donne_sa_reference(

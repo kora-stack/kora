@@ -131,6 +131,8 @@ async def remettre[Ligne: Jetable](
             .where(table.id == id, _recuperable(table))
             .values(supprime_le=None, version=table.version + 1)
             .returning(table)
+            # Sans cela, la session rendrait la ligne telle qu'elle l'a déjà lue.
+            .execution_options(populate_existing=True)
         )
 
 

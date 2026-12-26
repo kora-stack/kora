@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from fastapi import FastAPI
@@ -20,7 +20,7 @@ from app.comptes import liens, motdepasse
 from app.comptes.acces import connecte
 from app.comptes.modeles import Compte
 from app.droits.modeles import MEMBRE
-from app.module import Module
+from app.module import Module, reunir
 from app.principal import assembler, creer_api
 from app.reglages import Reglages
 from tests.donnees import (
@@ -74,6 +74,7 @@ class Scene:
         client: str = "acme",
         *,
         modules: Sequence[Module] = (),
+        abonnes: Sequence[Module] = (),
         ajouter: Callable[[FastAPI], None] | None = None,
         **changements: Any,  # noqa: ANN401
     ) -> Generator[TestClient]:
@@ -84,6 +85,9 @@ class Scene:
             modules: Modules à brancher. Aucun par défaut : les tests du socle passent
                 ainsi dans tout projet. Ceux d'un module donnent MODULES
                 (app/modules/registre.py), comme l'application livrée.
+            abonnes: Modules qui écoutent les autres (app/base/evenements.py). Aucun par
+                défaut : un élément ajouté par un test n'en crée pas un second dans un autre
+                module. Le test d'un abonné donne MODULES.
             ajouter: Ajoute des routes à l'API.
             **changements: Réglages à remplacer.
 
@@ -92,6 +96,7 @@ class Scene:
         """
         reglages = replace(self.reglages, **changements)
         api = self.api = creer_api(reglages, modules=modules)
+        cast("Base", api.state.base).abonnements = reunir(abonnes)
         api.add_api_route("/api/essai", lambda: "ouvert", dependencies=[connecte()])
         if ajouter is not None:
             ajouter(api)
@@ -99,7 +104,7 @@ class Scene:
             yield visite
 
     def faire[T](self, travail: Callable[[Base], Coroutine[Any, Any, T]]) -> T:
-        """Fait un travail dans la base, avec le compte de l'application.
+        """Fait un travail dans la base, avec le compte de l'application. Aucun module n'écoute.
 
         Args:
             travail: Fonction asynchrone qui reçoit la base.
@@ -115,6 +120,7 @@ class Scene:
                 Ce que le travail rend.
             """
             async with ouverte(self.adresses.application) as base:
+                base.abonnements = ()
                 return await travail(base)
 
         # À part : le vrai navigateur d'un parcours occupe déjà la boucle de ce fil.

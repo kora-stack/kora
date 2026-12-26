@@ -229,6 +229,21 @@ async def test_une_ligne_supprimee_disparait_de_toute_requete_et_revient(
 
 
 @pytest.mark.anyio
+async def test_une_ligne_deja_lue_revient_telle_que_la_base_la_garde(documents: Adresses) -> None:
+    acme = creer_client(documents, "acme")
+    async with ouverte(documents.application) as base, chez(base, acme) as session:
+        (a,) = await ajouter(session, "a")
+        lue = await session.scalar(sa.select(Document).where(Document.id == a))
+        assert lue is not None
+        assert await jeter(session, Document, a, 1)
+        async with ouvrir_la_corbeille(session):
+            await session.execute(sa.text(f"update {TABLE} set nom = 'b'"))  # noqa: S608
+        revenue = await remettre(session, Document, a)
+        assert revenue is not None
+        assert (revenue.nom, revenue.version, revenue.supprime_le) == ("b", 3, None)
+
+
+@pytest.mark.anyio
 async def test_ce_qui_ne_se_supprime_pas_et_ne_revient_pas(documents: Adresses) -> None:
     acme, globex = creer_client(documents, "acme"), creer_client(documents, "globex")
     async with ouverte(documents.application) as base:

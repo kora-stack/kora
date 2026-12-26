@@ -8,6 +8,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- Un nouveau module annonce ce qui lui arrive : ajouté, modifié, supprimé, remis. Un autre s'y abonne en une ligne, et agit dans la même transaction : s'il refuse, rien n'est enregistré.
 - Un champ peut désigner un élément d'un autre module : `kora module add … --champ "Client:lien=clients"`. La page y cherche par les premières lettres, la liste montre le nom, et PostgreSQL refuse l'élément d'un autre client de l'application. Un élément supprimé garde son nom là où il est désigné.
 - Un nouveau module dit qui a ajouté chaque élément, qui l'a modifié en dernier, et quand. PostgreSQL l'écrit lui-même, sans qu'une requête de l'application puisse l'oublier. Un projet créé avant l'alpha.2 doit mettre à jour des fichiers avant de recevoir un nouveau module ; la commande les nomme.
 - Un élément supprimé dans un nouveau module va dans une corbeille. Pendant 30 jours, qui a le droit de supprimer peut le remettre, tel qu'il était. PostgreSQL le cache lui-même à toute requête.

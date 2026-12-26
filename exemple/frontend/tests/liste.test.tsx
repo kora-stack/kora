@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Connecte } from "@/components/connecte";
@@ -18,7 +18,13 @@ import {
   refus,
   remplir,
   SANS_SUIVI,
+  visiter,
 } from "./fausse-api";
+
+// Comme Next : l'adresse telle qu'elle est au moment de l'affichage.
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(location.search),
+}));
 
 const PREMIERE = "GET /api/essais?page=1";
 const SECONDE = "GET /api/essais?page=2";
@@ -63,6 +69,13 @@ const liste = (lectures = 0) => (
 const demandes = () =>
   essai.recues.map(([demande]) => demande).filter((demande) => demande.includes("/api/essais"));
 
+/**
+ * Donne la phrase qui dit ce que la liste contient.
+ *
+ * @returns La phrase.
+ */
+const etat = () => screen.getByRole("status").textContent;
+
 describe("Liste", () => {
   it("dit qu'elle est vide, sans proposer de pages", async () => {
     essai.reponses[PREMIERE] = page([]);
@@ -77,8 +90,7 @@ describe("Liste", () => {
     essai.reponses[PREMIERE] = page(["un"], 51, 2);
     essai.reponses[SECONDE] = page(["deux"], 51, 2);
     render(liste());
-    expect(await screen.findByText("Page 1 sur 2")).toBeDefined();
-    expect(screen.getByRole("status").textContent).toBe("51 éléments");
+    expect(await screen.findByText("51 éléments, page 1 sur 2")).toBeDefined();
     await cliquer("Précédente");
     await cliquer("Suivante");
     expect(await screen.findByText("deux")).toBeDefined();
@@ -86,6 +98,129 @@ describe("Liste", () => {
     await cliquer("Précédente");
     expect(await screen.findByText("un")).toBeDefined();
     expect(demandes()).toEqual([PREMIERE, SECONDE, PREMIERE]);
+  });
+
+  it("va à la page écrite, et à la dernière si elle est plus loin", async () => {
+    essai.reponses[PREMIERE] = page(["un"], 201, 5);
+    for (const numero of [4, 5])
+      essai.reponses[`GET /api/essais?page=${String(numero)}`] = page([String(numero)], 201, 5);
+    render(liste());
+    await screen.findByText("un");
+    const champ = screen.getByLabelText<HTMLInputElement>("Page");
+    remplir("Page", "4");
+    fireEvent.submit(champ);
+    expect(await screen.findByText("4")).toBeDefined();
+    remplir("Page", "900");
+    fireEvent.blur(champ);
+    expect(await screen.findByText("5")).toBeDefined();
+    // Pas de deuxième lecture pour la page où l'on est.
+    for (const faux of ["", "0", "-2", "deux", "5"]) {
+      remplir("Page", faux);
+      fireEvent.blur(champ);
+      expect(champ.value).toBe("5");
+    }
+    expect(demandes()).toHaveLength(3);
+    expect(location.search).toBe("?page=5");
+  });
+
+  it("ne saute pas la page écrite, si l'on clique ensuite sur un bouton", async () => {
+    essai.reponses[PREMIERE] = page(["un"], 201, 5);
+    essai.reponses["GET /api/essais?page=3"] = page(["trois"], 201, 5);
+    render(liste());
+    await screen.findByText("un");
+    remplir("Page", "3");
+    // Ce que fait un vrai clic : le bouton est touché, le champ perd le curseur, puis le clic arrive.
+    const suivante = screen.getByRole("button", { name: "Suivante" });
+    fireEvent.pointerDown(suivante);
+    fireEvent.blur(screen.getByLabelText("Page"));
+    fireEvent.click(suivante);
+    expect(await screen.findByText("trois")).toBeDefined();
+    expect(demandes()).toEqual([PREMIERE, "GET /api/essais?page=3"]);
+  });
+
+  it("annule la saisie d'un numéro avec Échap", async () => {
+    essai.reponses[PREMIERE] = page(["un"], 201, 5);
+    render(liste());
+    await screen.findByText("un");
+    const champ = screen.getByLabelText<HTMLInputElement>("Page");
+    remplir("Page", "3");
+    fireEvent.keyDown(champ, { key: "Escape" });
+    fireEvent.blur(champ);
+    expect(champ.value).toBe("1");
+    expect(demandes()).toEqual([PREMIERE]);
+  });
+
+  it("montre tout de suite la page demandée, et la redemande après une panne", async () => {
+    const lente = plusTard(page(["deux"], 51, 2));
+    essai.reponses[PREMIERE] = page(["un"], 51, 2);
+    essai.reponses[SECONDE] = [refus(503, "La base ne répond pas."), lente.reponse];
+    render(liste());
+    await screen.findByText("un");
+    const champ = screen.getByLabelText<HTMLInputElement>("Page");
+    await cliquer("Suivante");
+    await screen.findByRole("alert");
+    expect(champ.value).toBe("1");
+    remplir("Page", "2");
+    fireEvent.submit(champ);
+    await lente.arriver();
+    expect(await screen.findByText("deux")).toBeDefined();
+    expect(champ.value).toBe("2");
+  });
+
+  it("garde la première ligne à l'écran quand leur nombre change", async () => {
+    visiter("/essais/?page=3&vue=mois#bas");
+    essai.reponses["GET /api/essais?page=3"] = page(["cent un"], 201, 5);
+    essai.reponses["GET /api/essais?page=6&nombre=20"] = page(["cent un", "suite"], 201, 11);
+    essai.reponses["GET /api/essais?page=2&nombre=100"] = page(["cent un", "fin"], 201, 3);
+    render(liste());
+    await screen.findByText("cent un");
+    const choix = screen.getByLabelText<HTMLSelectElement>("Lignes par page");
+    expect(choix.value).toBe("50");
+    fireEvent.change(choix, { target: { value: "20" } });
+    await screen.findByText("suite");
+    fireEvent.change(choix, { target: { value: "100" } });
+    await screen.findByText("fin");
+    // Le reste de l'adresse n'est pas à la liste.
+    expect(location.search).toBe("?page=2&vue=mois&lignes=100");
+    expect(location.hash).toBe("#bas");
+  });
+
+  it("ne propose le nombre de lignes que s'il change quelque chose", async () => {
+    essai.reponses[PREMIERE] = [page(["un"], 20), page(["un"], 21)];
+    const { rerender } = render(liste());
+    await screen.findByText("20 éléments");
+    expect(screen.queryByLabelText("Lignes par page")).toBeNull();
+    rerender(liste(1));
+    await screen.findByText("21 éléments");
+    expect(screen.getByLabelText("Lignes par page")).toBeDefined();
+    expect(screen.queryByRole("navigation")).toBeNull();
+  });
+
+  it("n'écrit pas la recherche dans l'adresse, et revient à sa page en l'effaçant", async () => {
+    visiter("/essais/?page=2");
+    essai.reponses[SECONDE] = page(["deux"], 51, 2);
+    essai.reponses[`${PREMIERE}&recherche=awa`] = page(["awa"], 60, 2);
+    essai.reponses[`${SECONDE}&recherche=awa`] = page(["awa bis"], 60, 2);
+    render(liste());
+    await screen.findByText("deux");
+    remplir("Chercher un nom", "awa");
+    await screen.findByText("awa");
+    await cliquer("Suivante");
+    await screen.findByText("awa bis");
+    expect(location.search).toBe("?page=2");
+    remplir("Chercher un nom", "");
+    expect(await screen.findByText("deux")).toBeDefined();
+  });
+
+  it("suit l'adresse, quand le menu mène à la même page", async () => {
+    visiter("/essais/?page=2");
+    essai.reponses[PREMIERE] = page(["un"], 51, 2);
+    essai.reponses[SECONDE] = page(["deux"], 51, 2);
+    const { rerender } = render(liste());
+    await screen.findByText("deux");
+    location.search = "";
+    rerender(liste());
+    expect(await screen.findByText("un")).toBeDefined();
   });
 
   it("revient à la dernière page qui reste, quand la sienne s'est vidée", async () => {
@@ -144,7 +279,8 @@ describe("Liste", () => {
     await cliquer("Suivante");
     await screen.findByRole("alert");
     expect(screen.getByText("un")).toBeDefined();
-    expect(screen.getByText("Page 1 sur 2")).toBeDefined();
+    expect(screen.getByLabelText<HTMLInputElement>("Page").value).toBe("1");
+    expect(etat()).toBe("51 éléments, page 1 sur 2");
   });
 
   it("garde la dernière demande, même si une plus ancienne répond après", async () => {
@@ -223,8 +359,6 @@ async function avecFenetres() {
 }
 
 describe("useFenetres", () => {
-  const etat = () => screen.getByRole("status").textContent;
-
   it("ne remplace pas une fenêtre ouverte par un élément lu trop tard", async () => {
     const fenetres = await avecFenetres();
     act(() => {
@@ -271,6 +405,18 @@ describe("useFenetres", () => {
     await waitFor(() => {
       expect(demandes().at(-1)).toContain("recherche=u");
     });
+  });
+
+  it("n'annonce plus un geste passé quand la personne change de page", async () => {
+    const fenetres = await avecFenetres();
+    essai.reponses[PREMIERE] = page(["un"], 51, 2);
+    essai.reponses[SECONDE] = page(["deux"], 51, 2);
+    act(() => {
+      fenetres().fermer("C'est enregistré.");
+    });
+    await screen.findByText("C'est enregistré. 51 éléments, page 1 sur 2");
+    await cliquer("Suivante");
+    expect(await screen.findByText("51 éléments, page 2 sur 2")).toBeDefined();
   });
 
   it("place le curseur sur l'annonce, quand le bouton est parti avec la ligne", async () => {

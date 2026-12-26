@@ -3,10 +3,12 @@
 import os
 
 import pytest
+import sqlalchemy as sa
+from sqlalchemy import Connection
 
 from outils import base_de_test
 from tests.conftest import choisir_la_base
-from tests.donnees import Adresses
+from tests.donnees import Adresses, en_transaction, vider
 
 
 def test_l_adresse_garde_le_serveur_et_ses_reglages() -> None:
@@ -73,3 +75,36 @@ def test_chaque_ouvrier_a_sa_base(
     # Sans la sienne, aucune : jamais celle d'un autre.
     assert os.environ["KORA_BASE"] == attendue
     assert os.environ["KORA_BASE_PROPRIETAIRE"] == attendue
+
+
+def test_une_base_remise_a_neuf_ne_garde_aucune_fonction(base_vide: Adresses) -> None:
+    def tromper(connexion: Connection) -> None:
+        """Pose une fonction qui passerait avant celle de PostgreSQL.
+
+        Args:
+            connexion: Connexion du compte propriétaire.
+        """
+        connexion.execute(
+            sa.text("create function public.now(text) returns text language sql as 'select $1'")
+        )
+
+    def compter(connexion: Connection) -> int:
+        """Compte les fonctions du compte propriétaire.
+
+        Args:
+            connexion: Connexion du compte propriétaire.
+
+        Returns:
+            Leur nombre.
+        """
+        return connexion.scalars(
+            sa.text(
+                "select count(*) from pg_proc where pronamespace = 'public'::regnamespace"
+                " and proowner = current_user::regrole"
+            )
+        ).one()
+
+    en_transaction(base_vide, tromper)
+    assert en_transaction(base_vide, compter) == 1
+    vider(base_vide)
+    assert en_transaction(base_vide, compter) == 0

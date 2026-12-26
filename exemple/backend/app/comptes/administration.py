@@ -31,9 +31,6 @@ from app.droits.modeles import ADMINISTRATEUR
 from app.droits.politique import Politique, Politiques
 from app.erreurs import ProblemeError
 
-NOMBRE_MAXIMAL = 100
-"""Comptes rendus au plus par « lister ». Au-delà, la personne cherche."""
-
 
 @dataclass(frozen=True, slots=True)
 class LienCree:
@@ -202,15 +199,19 @@ async def cible(auteur: Auteur, compte: UUID) -> Compte:
     return trouve
 
 
-async def lister(session: AsyncSession, recherche: str) -> tuple[int, list[Compte]]:
+async def lister(
+    session: AsyncSession, recherche: str, nombre: int, page: int
+) -> tuple[int, list[Compte]]:
     """Liste les comptes du client, par nom puis par adresse.
 
     Args:
         session: Session de la base.
         recherche: Morceau du nom ou de l'adresse. Vide : tous les comptes.
+        nombre: Nombre de comptes d'une page.
+        page: Numéro de la page, à partir de 1.
 
     Returns:
-        Le nombre de comptes trouvés, et les NOMBRE_MAXIMAL premiers.
+        Le nombre de comptes trouvés, et ceux de la page.
     """
     recherche = recherche.strip()
     connexion.exiger_du_texte("recherche", recherche, place="query")
@@ -225,7 +226,7 @@ async def lister(session: AsyncSession, recherche: str) -> tuple[int, list[Compt
         .order_by(sa.func.lower(sa.func.coalesce(sa.func.nullif(Compte.nom, ""), Compte.email)))
         .order_by(Compte.email)
     )
-    return await lire_page(session, comptes, NOMBRE_MAXIMAL)
+    return await lire_page(session, comptes, nombre, page)
 
 
 async def inviter(auteur: Auteur, email: str, role: str) -> LienCree:

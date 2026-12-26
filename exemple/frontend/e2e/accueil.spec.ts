@@ -152,7 +152,7 @@ test("changer de page ne fait pas attendre, même si l'API tarde", async ({ page
   const session: SessionCourante = { manque: "rien", secours: false, compte };
   await page.route("**/api/session", (route) => route.fulfill({ json: session }));
   await page.route("**/api/utilisateurs**", (route) =>
-    route.fulfill({ json: { total: 0, utilisateurs: [] } }),
+    route.fulfill({ json: { total: 0, pages: 0, elements: [] } }),
   );
   await page.route("**/api/utilisateurs/roles", (route) => route.fulfill({ json: [] }));
   await page.goto("/");

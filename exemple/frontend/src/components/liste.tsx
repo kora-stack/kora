@@ -1,18 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { usePersonne } from "@/components/connecte";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
-import { Champ } from "@/components/ui/formulaire";
+import { ASPECT, Champ } from "@/components/ui/formulaire";
 import { useGeste } from "@/components/ui/geste";
 import type { Suivi } from "@/contrats/commun";
 import { ErreurApi, lire } from "@/lib/api";
 import { montrerEntier, montrerSuivi } from "@/lib/champs";
 import { JOURNAL } from "@/lib/navigation";
+import { ecrirePlace, HABITUEL, lireLaPage, lirePlace, NOMBRES } from "@/lib/place";
 import { cn } from "@/lib/utils";
 
 /** Temps laissé pour finir de taper avant de chercher, en millisecondes. */
@@ -29,6 +31,7 @@ interface Page<Element> {
 interface Lue<Element> extends Page<Element> {
   recherche: string;
   numero: number;
+  nombre: number;
   lecture: number;
 }
 
@@ -36,11 +39,14 @@ interface Lue<Element> extends Page<Element> {
  * Liste d'un module, lue page par page, avec sa recherche.
  *
  * Elle dit le chargement, les pannes et le nombre d'éléments, et revient seule quand la
- * base arrêtée repart. À placer sous `Connecte`.
+ * base arrêtée repart. L'adresse retient la page et le nombre de lignes, mais pas la recherche :
+ * on y tape souvent le nom d'une personne, et une adresse reste dans l'historique et dans les
+ * journaux du serveur. À placer sous `Connecte`.
  *
  * @typeParam Element - Ce que la liste contient, d'après le contrat.
  * @param props - Propriétés de la liste.
- * @param props.adresse - Route de l'API, qui rend `total`, `pages` et `elements`.
+ * @param props.adresse - Route de l'API, qui prend `page` et `nombre`, et rend `total`, `pages`
+ * et `elements`.
  * @param props.titre - Nom de la liste, pour un lecteur d'écran.
  * @param props.vide - Phrase montrée tant que rien n'a été ajouté.
  * @param props.recherche - Libellé de la recherche. Absent : la liste n'en a pas.
@@ -49,6 +55,10 @@ interface Lue<Element> extends Page<Element> {
  * @param props.lectures - Nombre à changer pour relire la liste.
  * @param props.etat - Reçoit la phrase qui dit ce que la liste contient, pour y placer le
  * curseur. {@link useFenetres} donne ces trois dernières propriétés.
+ * @param props.unite - Ce que la liste compte, au singulier puis au pluriel.
+ * @param props.nom - Nom de la liste dans l'adresse. À donner s'il y en a deux sur la page.
+ * @param props.avec - Autre lecture à faire en même temps que chaque page. Sa panne est montrée
+ * comme celle de la liste. À garder d'un affichage à l'autre, avec `useCallback`.
  * @param props.children - Reçoit un élément et rend sa ligne : {@link Ligne}, ou tout autre
  * `<li>`, avec sa `key`.
  * @returns La liste.
@@ -69,6 +79,9 @@ export function Liste<Element>({
   fait,
   lectures,
   etat,
+  unite: [singulier, pluriel] = ["élément", "éléments"],
+  nom,
+  avec,
   children,
 }: {
   adresse: string;
@@ -79,32 +92,79 @@ export function Liste<Element>({
   fait?: string | undefined;
   lectures: number;
   etat?: Ref<HTMLParagraphElement>;
+  unite?: readonly [singulier: string, pluriel: string];
+  nom?: string;
+  avec?: (abandon: AbortSignal) => Promise<unknown>;
   children: (element: Element) => ReactNode;
 }) {
   const { secours } = usePersonne();
   const [recherche, setRecherche] = useState("");
-  const [page, setPage] = useState(1);
+  // Nul hors de Next, dans un test. Un lien du menu vers cette même page change l'adresse sans
+  // rien réafficher d'autre : la liste la suit.
+  const adresseVue = (useSearchParams() as URLSearchParams | null)?.toString() ?? "";
+  const [suivie, setSuivie] = useState(adresseVue);
+  const [place, setPlace] = useState(() => lirePlace(adresseVue, nom));
+  if (adresseVue !== suivie) {
+    setSuivie(adresseVue);
+    setPlace(lirePlace(adresseVue, nom));
+  }
+  // Page des résultats d'une recherche. L'adresse garde celle de la liste entière, où la personne
+  // revient en effaçant sa recherche.
+  const [trouvee, setTrouvee] = useState(1);
+  const { nombre } = place;
+  const page = recherche ? trouvee : place.page;
   const [lue, setLue] = useState<Lue<Element>>();
   const [panne, setPanne] = useState<string>();
   const [essais, setEssais] = useState(0);
-  // Lecture dont l'annonce n'a plus lieu d'être : la personne est passée à une recherche.
+  // Lecture dont l'annonce n'a plus lieu d'être : la personne est passée à autre chose.
   const [tue, setTue] = useState<number>();
+
+  /**
+   * Va à une page de la liste, ou des résultats de la recherche.
+   *
+   * @param numero - Son numéro.
+   */
+  const aller = useCallback(
+    (numero: number) => {
+      if (recherche) {
+        setTrouvee(numero);
+        return;
+      }
+      setPlace({ page: numero, nombre });
+      ecrirePlace({ page: numero, nombre }, nom);
+    },
+    [recherche, nombre, nom],
+  );
+
+  /**
+   * Change le nombre de lignes. La première ligne à l'écran y reste.
+   *
+   * @param voulu - Le nouveau nombre.
+   */
+  function compterPar(voulu: number) {
+    const convertir = (numero: number) => Math.floor(((numero - 1) * nombre) / voulu) + 1;
+    const suivante = { page: convertir(place.page), nombre: voulu };
+    setTrouvee(convertir(trouvee));
+    setPlace(suivante);
+    ecrirePlace(suivante, nom);
+  }
 
   useEffect(() => {
     const abandon = new AbortController();
     /** Demande la page. Si elle s'est vidée depuis, passe à la dernière qui reste. */
     async function chercher() {
       const demande = new URLSearchParams({ page: String(page) });
+      if (nombre !== HABITUEL) demande.set("nombre", String(nombre));
       if (recherche) demande.set("recherche", recherche);
       try {
-        const rendue = await lire<Page<Element>>(
-          `${adresse}?${demande.toString()}`,
-          abandon.signal,
-        );
+        const [rendue] = await Promise.all([
+          lire<Page<Element>>(`${adresse}?${demande.toString()}`, abandon.signal),
+          avec?.(abandon.signal),
+        ]);
         if (abandon.signal.aborted) return;
         setPanne(undefined);
-        if (page > 1 && page > rendue.pages) setPage(Math.max(1, rendue.pages));
-        else setLue({ ...rendue, recherche, numero: page, lecture: lectures });
+        if (page > 1 && page > rendue.pages) aller(Math.max(1, rendue.pages));
+        else setLue({ ...rendue, recherche, numero: page, nombre, lecture: lectures });
       } catch (refus) {
         if (!(refus instanceof ErreurApi)) throw refus;
         // Une autre demande a pris la place de celle-ci.
@@ -117,7 +177,7 @@ export function Liste<Element>({
       abandon.abort();
     };
     // « secours » : la liste revient seule avec la base.
-  }, [adresse, recherche, page, lectures, essais, secours]);
+  }, [adresse, recherche, page, nombre, aller, avec, lectures, essais, secours]);
 
   /**
    * Dit ce que la liste contient.
@@ -127,8 +187,12 @@ export function Liste<Element>({
    *   d'y être ajouté.
    */
   function compter(affichee: Lue<Element>): string {
-    const { total } = affichee;
-    if (total > 0) return `${montrerEntier(total)} élément${total > 1 ? "s" : ""}`;
+    const { total, pages, numero } = affichee;
+    if (total > 0) {
+      // Dit aussi la page : un lecteur d'écran l'annonce quand elle change.
+      const ou = pages > 1 ? `, page ${montrerEntier(numero)} sur ${montrerEntier(pages)}` : "";
+      return `${montrerEntier(total)} ${total > 1 ? pluriel : singulier}${ou}`;
+    }
     if (affichee.lecture !== lectures) return "";
     return affichee.recherche ? "Rien ne correspond à cette recherche." : vide;
   }
@@ -147,7 +211,7 @@ export function Liste<Element>({
               value={recherche}
               onChange={(evenement) => {
                 setRecherche(evenement.target.value);
-                setPage(1);
+                setTrouvee(1);
                 setTue(lectures);
               }}
             />
@@ -187,35 +251,138 @@ export function Liste<Element>({
           {lue.elements.map(children)}
         </ul>
       )}
-      {lue && lue.pages > 1 && (
-        <nav aria-label="Pages de la liste" className="flex items-center justify-between gap-3">
-          <Button
-            variant="outline"
-            size="sm"
-            // « disabled » ferait perdre sa place à qui navigue au clavier.
-            aria-disabled={page === 1}
-            onClick={() => {
-              if (page > 1) setPage(page - 1);
-            }}
-          >
-            Précédente
-          </Button>
-          <span className="text-sm text-muted-foreground">
-            Page {montrerEntier(lue.numero)} sur {montrerEntier(lue.pages)}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            aria-disabled={page >= lue.pages}
-            onClick={() => {
-              if (page < lue.pages) setPage(page + 1);
-            }}
-          >
-            Suivante
-          </Button>
-        </nav>
+      {lue && lue.total > NOMBRES[0] && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+          {lue.pages > 1 && (
+            <ChoixDeLaPage
+              titre={titre}
+              // Après une panne, celle qui est restée à l'écran.
+              page={panne ? lue.numero : page}
+              pages={lue.pages}
+              aller={(numero) => {
+                setTue(lectures);
+                if (numero !== page) aller(numero);
+                else if (panne) setEssais(essais + 1);
+              }}
+            />
+          )}
+          <label className="flex items-center gap-2">
+            Lignes par page
+            <select
+              className={cn(ASPECT, "h-8 w-auto px-2 text-foreground")}
+              value={nombre}
+              onChange={(evenement) => {
+                setTue(lectures);
+                compterPar(Number(evenement.target.value));
+              }}
+            >
+              {NOMBRES.map((choix) => (
+                <option key={choix}>{choix}</option>
+              ))}
+            </select>
+          </label>
+        </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Boutons et champ qui mènent d'une page à l'autre.
+ *
+ * @param props - Propriétés du choix.
+ * @param props.titre - Nom de la liste, pour un lecteur d'écran.
+ * @param props.page - La page demandée.
+ * @param props.pages - Nombre de pages.
+ * @param props.aller - Va à une page.
+ * @returns Le choix.
+ */
+function ChoixDeLaPage({
+  titre,
+  page,
+  pages,
+  aller,
+}: {
+  titre: string;
+  page: number;
+  pages: number;
+  aller: (numero: number) => void;
+}) {
+  const [saisie, setSaisie] = useState<string>();
+  const champ = useRef<HTMLInputElement>(null);
+  // Vrai si le doigt s'est posé sur un bouton pendant une saisie.
+  const enSaisie = useRef(false);
+
+  useEffect(() => {
+    // Le curseur reste dans le champ après « Entrée » : le numéro suivant remplace celui-ci.
+    if (saisie === undefined && document.activeElement === champ.current) champ.current?.select();
+  }, [saisie, page]);
+
+  /** Va à la page écrite, ou à la dernière si elle est plus loin. Sinon, remontre la page. */
+  function valider() {
+    const voulue = saisie === undefined ? undefined : lireLaPage(saisie);
+    setSaisie(undefined);
+    if (voulue !== undefined) aller(Math.min(voulue, pages));
+  }
+
+  /**
+   * Prépare un bouton qui avance ou recule.
+   *
+   * @param voulue - La page où il mène.
+   * @returns Ses propriétés.
+   */
+  const versLaPage = (voulue: number) => ({
+    variant: "outline" as const,
+    size: "sm" as const,
+    // « disabled » ferait perdre sa place à qui navigue au clavier.
+    "aria-disabled": voulue < 1 || voulue > pages,
+    onPointerDown: () => {
+      enSaisie.current = saisie !== undefined;
+    },
+    onClick: () => {
+      // Le champ vient de perdre le curseur, et mène à la page écrite : avancer la sauterait.
+      const deja = enSaisie.current;
+      enSaisie.current = false;
+      if (!deja && voulue >= 1 && voulue <= pages) aller(voulue);
+    },
+  });
+
+  return (
+    <nav aria-label={`Pages : ${titre}`} className="flex flex-wrap items-center gap-2">
+      <Button {...versLaPage(page - 1)}>Précédente</Button>
+      <form
+        className="flex items-center gap-2 whitespace-nowrap"
+        onSubmit={(evenement) => {
+          evenement.preventDefault();
+          valider();
+        }}
+      >
+        <label className="flex items-center gap-2">
+          Page
+          <input
+            ref={champ}
+            className={cn(ASPECT, "h-8 px-1 text-center text-foreground")}
+            style={{ width: `${String(String(pages).length + 3)}ch` }}
+            inputMode="numeric"
+            autoComplete="off"
+            value={saisie ?? String(page)}
+            onFocus={(evenement) => {
+              evenement.target.select();
+            }}
+            onChange={(evenement) => {
+              setSaisie(evenement.target.value);
+            }}
+            onKeyDown={(evenement) => {
+              if (evenement.key === "Escape") setSaisie(undefined);
+            }}
+            // Le clavier d'un téléphone n'a pas toujours de touche « Entrée » pour un nombre.
+            onBlur={valider}
+          />
+        </label>
+        sur {montrerEntier(pages)}
+      </form>
+      <Button {...versLaPage(page + 1)}>Suivante</Button>
+    </nav>
   );
 }
 

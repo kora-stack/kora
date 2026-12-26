@@ -6,10 +6,14 @@ export type ClientOptions = {
 
 export type Utilisateurs = {
     /**
-     * Nombre de personnes trouvées, même au-delà de la liste.
+     * Nombre de personnes trouvées, toutes pages comprises.
      */
     total: number;
-    utilisateurs: Array<Utilisateur>;
+    /**
+     * Nombre de pages. 0 si personne n'est trouvé.
+     */
+    pages: number;
+    elements: Array<Utilisateur>;
 };
 
 /**
@@ -134,6 +138,14 @@ export type ListerUtilisateursData = {
          * Morceau du nom ou de l'adresse.
          */
         recherche?: string;
+        /**
+         * Numéro de la page, à partir de 1.
+         */
+        page?: number;
+        /**
+         * Nombre d'éléments d'une page.
+         */
+        nombre?: number;
     };
     url: '/api/utilisateurs';
 };
@@ -149,7 +161,7 @@ export type ListerUtilisateursError = ListerUtilisateursErrors[keyof ListerUtili
 
 export type ListerUtilisateursResponses = {
     /**
-     * Les 100 premiers, et le nombre total.
+     * La page demandée. Vide si elle vient après la dernière.
      */
     200: Utilisateurs;
 };

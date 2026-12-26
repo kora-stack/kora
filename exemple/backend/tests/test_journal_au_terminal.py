@@ -9,8 +9,8 @@ import pytest
 import sqlalchemy as sa
 
 from app.audit.__main__ import executer
-from app.audit.lecture import PAR_PAGE
 from app.base.connexion import agir_pour
+from app.base.listes import PAR_PAGE
 from app.base.tables import REGLAGE
 from app.comptes.droits import GERER_LES_COMPTES
 from tests.donnees import (

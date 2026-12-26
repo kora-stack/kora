@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.audit import TableSuivie, Trace, tables_suivies
-from app.base.listes import lire_page
+from app.base.listes import PAR_PAGE, compter_les_pages, lire_page
 from app.base.tables import citer
 from app.comptes.modeles import Compte
 from app.contrats.journal import (
@@ -27,8 +27,6 @@ from app.contrats.journal import (
     PersonnesDuJournal,
 )
 from app.droits.modeles import DroitDuRole
-
-PAR_PAGE = 50
 
 COMPTES = Compte.__tablename__
 
@@ -127,7 +125,7 @@ async def lister_les_personnes(
     total, comptes = await lire_page(session, voulus, PAR_PAGE, page)
     return PersonnesDuJournal(
         total=total,
-        pages=-(-total // PAR_PAGE),
+        pages=compter_les_pages(total, PAR_PAGE),
         elements=[
             PersonneDuJournal(id=compte.id, nom=compte.nom or compte.email, email=compte.email)
             for compte in comptes

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Preuve } from "@/components/compte/preuve";
@@ -8,7 +8,7 @@ import type { Utilisateur } from "@/contrats/utilisateurs";
 
 import { cliquer, COMPTE, essai, json, refus, remplir, vide, visiter } from "./fausse-api";
 
-const LISTE = "GET /api/utilisateurs?recherche=";
+const LISTE = "GET /api/utilisateurs?page=1";
 const KOFFI: Utilisateur = {
   id: "0198-koffi",
   email: "koffi@exemple.ci",
@@ -40,7 +40,7 @@ const LIEN = {
  * @returns De quoi fabriquer la réponse.
  */
 const liste = (utilisateurs: Utilisateur[], total = utilisateurs.length) =>
-  json({ total, utilisateurs });
+  json({ total, pages: Math.ceil(total / 50), elements: utilisateurs });
 
 /** Affiche la page des utilisateurs. */
 function afficher() {
@@ -226,14 +226,17 @@ describe("Utilisateurs", () => {
     expect(screen.queryByRole("button", { name: "Nouveau lien" })).toBeNull();
   });
 
-  it("cherche une fois la frappe finie, et dit quand la liste est coupée", async () => {
-    essai.reponses[LISTE] = liste([KOFFI], 103);
-    essai.reponses["GET /api/utilisateurs?recherche=zo%C3%A9+%26"] = liste([]);
+  it("va par pages, et cherche parmi toutes les personnes", async () => {
+    essai.reponses[LISTE] = liste([MOI], 103);
+    essai.reponses["GET /api/utilisateurs?page=3"] = liste([KOFFI], 103);
+    essai.reponses[`${LISTE}&recherche=koffi`] = liste([KOFFI]);
     afficher();
-    expect(await screen.findByText(/^103 personnes, dont les 1 premières/)).toBeDefined();
-    for (const tape of ["z", "zo", "zoé &"]) remplir("Chercher un nom ou une adresse", tape);
-    expect(await screen.findByText("Personne ne correspond à cette recherche.")).toBeDefined();
-    expect(essai.recues.filter(([d]) => d.startsWith("GET /api/utilisateurs?"))).toHaveLength(2);
+    expect(await screen.findByText("103 personnes, page 1 sur 3")).toBeDefined();
+    remplir("Page", "3");
+    fireEvent.blur(screen.getByLabelText("Page"));
+    expect(await screen.findByText("Koffi")).toBeDefined();
+    remplir("Chercher un nom ou une adresse", "koffi");
+    expect(await screen.findByText("1 personne")).toBeDefined();
   });
 
   it("dit la panne, et permet de réessayer", async () => {

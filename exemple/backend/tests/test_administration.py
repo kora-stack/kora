@@ -103,7 +103,7 @@ def liste(visite: TestClient, recherche: str = "") -> dict[str, dict[str, Any]]:
     """
     reponse = visite.get(ADRESSE, params={"recherche": recherche})
     assert reponse.status_code == 200, reponse.text
-    return {u["email"]: u for u in reponse.json()["utilisateurs"]}
+    return {u["email"]: u for u in reponse.json()["elements"]}
 
 
 def gestes(compte: UUID) -> list[tuple[str, str, object]]:
@@ -440,8 +440,18 @@ def test_chercher_un_utilisateur(scene: Scene, chef: TestClient) -> None:
     scene.inscrire("zoe_a@exemple.ci")
     scene.inscrire("zoexa@exemple.ci")
 
-    toutes = chef.get(ADRESSE).json()
-    assert (toutes["total"], len(toutes["utilisateurs"])) == (103, 100)
+    premiere = chef.get(ADRESSE).json()
+    assert (premiere["total"], premiere["pages"], len(premiere["elements"])) == (103, 3, 50)
+    # Personne ne manque, ni ne paraît deux fois.
+    vues = [
+        u["email"]
+        for page in range(1, 7)
+        for u in chef.get(ADRESSE, params={"page": page, "nombre": 20}).json()["elements"]
+    ]
+    assert len(vues) == len(set(vues)) == 103
+    assert chef.get(ADRESSE, params={"page": 7, "nombre": 20}).json()["elements"] == []
+    for faux in ({"page": 0}, {"nombre": 0}, {"nombre": 101}):
+        assert chef.get(ADRESSE, params=faux).status_code == 422
     assert set(liste(chef, " ZOE ")) == {"zoe_a@exemple.ci", "zoexa@exemple.ci"}
     # « _ » et « % » ne sont que des caractères.
     assert set(liste(chef, "zoe_a")) == {"zoe_a@exemple.ci"}
@@ -548,19 +558,23 @@ def test_la_liste_supporte_un_role_cree_au_meme_instant(
 ) -> None:
     lister = administration.lister
 
-    async def lister_apres_un_autre(session: AsyncSession, recherche: str) -> Any:  # noqa: ANN401
+    async def lister_apres_un_autre(
+        session: AsyncSession, recherche: str, nombre: int, page: int
+    ) -> tuple[int, list[Compte]]:
         """Crée un rôle et le donne, une fois les règles lues, puis liste.
 
         Args:
             session: Session de la base.
             recherche: Ce qui est cherché.
+            nombre: Nombre de comptes d'une page.
+            page: Numéro de la page.
 
         Returns:
             Ce que « lister » rend.
         """
         neuf = await asyncio.to_thread(creer, scene, "Tout neuf", GERER_LES_COMPTES)
         await asyncio.to_thread(scene.inscrire, KOFFI, role=neuf)
-        return await lister(session, recherche)
+        return await lister(session, recherche, nombre, page)
 
     monkeypatch.setattr(administration, "lister", lister_apres_un_autre)
     assert liste(chef)[KOFFI]["nom_du_role"] == "Tout neuf"

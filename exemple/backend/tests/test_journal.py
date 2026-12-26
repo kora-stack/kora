@@ -409,7 +409,7 @@ def test_chaque_geste_sur_un_compte_se_lit(scene: Scene, horloge: Horloge) -> No
         lien = visite.post("/api/utilisateurs", json={"email": EMAIL, "role": MEMBRE}).json()
         awa = next(
             u["id"]
-            for u in visite.get("/api/utilisateurs").json()["utilisateurs"]
+            for u in visite.get("/api/utilisateurs").json()["elements"]
             if u["email"] == EMAIL
         )
         assert lien["chemin"].startswith("/activer/")

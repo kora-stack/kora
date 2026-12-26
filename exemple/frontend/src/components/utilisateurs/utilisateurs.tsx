@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { usePreuve } from "@/components/compte/preuve";
 import { usePersonne } from "@/components/connecte";
-import { Alerte } from "@/components/ui/alerte";
+import { Liste } from "@/components/liste";
 import { Button } from "@/components/ui/button";
 import { Confirmation, Fenetre } from "@/components/ui/fenetre";
 import { Champ, Choix, Formulaire } from "@/components/ui/formulaire";
@@ -14,34 +14,14 @@ import type {
   LienAEnvoyer as Lien,
   RoleADonner,
   Utilisateur as Personne,
-  Utilisateurs as Liste,
 } from "@/contrats/utilisateurs";
-import { envoyer, ErreurApi, lire } from "@/lib/api";
-
-/** Temps laissé pour finir de taper avant de chercher, en millisecondes. */
-const ATTENTE = 250;
+import { envoyer, lire } from "@/lib/api";
 
 /** Fenêtre ouverte au-dessus de la liste. */
 type Ouverte =
   | { genre: "invitation" }
   | { genre: "lien"; lien: Lien }
   | { genre: "desactivation" | "depannage"; personne: Personne };
-
-/**
- * Annonce combien de personnes la recherche a trouvées.
- *
- * @param liste - Réponse de l'API.
- * @returns La phrase.
- */
-function compter({ total, utilisateurs }: Liste): string {
-  if (total === 0) return "Personne ne correspond à cette recherche.";
-  if (total === 1) return "1 personne";
-  if (total === utilisateurs.length) return `${String(total)} personnes`;
-  return (
-    `${String(total)} personnes, dont les ${String(utilisateurs.length)} premières ` +
-    "ci-dessous. Cherchez un nom pour trouver les autres."
-  );
-}
 
 /**
  * Liste des utilisateurs, avec de quoi les chercher, en inviter et gérer leur accès.
@@ -51,12 +31,9 @@ function compter({ total, utilisateurs }: Liste): string {
  * @returns La liste et ses fenêtres.
  */
 export function Utilisateurs() {
-  const { actualiser, secours } = usePersonne();
+  const { actualiser } = usePersonne();
   const avecPreuve = usePreuve();
-  const [recherche, setRecherche] = useState("");
-  const [liste, setListe] = useState<Liste>();
   const [roles, setRoles] = useState<RoleADonner[]>([]);
-  const [panne, setPanne] = useState<string>();
   const [fait, setFait] = useState<string>();
   const [ouverte, setOuverte] = useState<Ouverte>();
   // Changer ce nombre relit la liste.
@@ -65,35 +42,10 @@ export function Utilisateurs() {
     setOuverte(undefined);
   };
 
-  useEffect(() => {
-    const abandon = new AbortController();
-    /** Demande la liste et les rôles, que quelqu'un d'autre a pu changer entre-temps. */
-    async function chercher() {
-      try {
-        const [trouves, donnables] = await Promise.all([
-          lire<Liste>(
-            `/api/utilisateurs?${new URLSearchParams({ recherche }).toString()}`,
-            abandon.signal,
-          ),
-          lire<RoleADonner[]>("/api/utilisateurs/roles", abandon.signal),
-        ]);
-        if (abandon.signal.aborted) return;
-        setPanne(undefined);
-        setListe(trouves);
-        setRoles(donnables);
-      } catch (refus) {
-        if (!(refus instanceof ErreurApi)) throw refus;
-        // Une autre recherche a pris la place de celle-ci.
-        if (!abandon.signal.aborted) setPanne(refus.message);
-      }
-    }
-    const attente = setTimeout(() => void chercher(), recherche ? ATTENTE : 0);
-    return () => {
-      clearTimeout(attente);
-      abandon.abort();
-    };
-    // « secours » : la liste revient seule avec la base.
-  }, [recherche, lectures, secours]);
+  // Avec chaque page : quelqu'un d'autre a pu créer un rôle entre-temps.
+  const lireLesRoles = useCallback(async (abandon: AbortSignal) => {
+    setRoles(await lire<RoleADonner[]>("/api/utilisateurs/roles", abandon));
+  }, []);
 
   /**
    * Fait un geste sur une personne, puis relit la liste.
@@ -121,86 +73,61 @@ export function Utilisateurs() {
 
   const choix = roles.map(({ cle, nom }) => [cle, nom] as const);
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-1 basis-56">
-          <Champ
-            nom="recherche"
-            libelle="Chercher un nom ou une adresse"
-            type="search"
-            autoComplete="off"
-            maxLength={200}
-            value={recherche}
-            onChange={(evenement) => {
-              setRecherche(evenement.target.value);
-            }}
-          />
-        </div>
-        <Button
-          onClick={() => {
-            setOuverte({ genre: "invitation" });
-          }}
-        >
-          Inviter une personne
-        </Button>
-      </div>
-      <p role="status" className="text-sm text-muted-foreground">
-        {fait && `${fait} `}
-        {liste && compter(liste)}
-        {!liste && !panne && "Chargement…"}
-      </p>
-      {panne && (
-        <div className="flex flex-col items-start gap-3">
-          <Alerte genre="erreur">{panne}</Alerte>
+    <>
+      <Liste<Personne>
+        adresse="/api/utilisateurs"
+        titre="Utilisateurs"
+        vide="Aucun utilisateur."
+        unite={["personne", "personnes"]}
+        recherche="Chercher un nom ou une adresse"
+        fait={fait}
+        lectures={lectures}
+        avec={lireLesRoles}
+        actions={
           <Button
-            variant="outline"
-            size="sm"
             onClick={() => {
-              setLectures(lectures + 1);
+              setOuverte({ genre: "invitation" });
             }}
           >
-            Réessayer
+            Inviter une personne
           </Button>
-        </div>
-      )}
-      {liste && liste.utilisateurs.length > 0 && (
-        <ul aria-label="Utilisateurs" className="flex flex-col divide-y rounded-xl border bg-card">
-          {liste.utilisateurs.map((personne) => (
-            <Utilisateur
-              key={personne.id}
-              personne={personne}
-              roles={choix}
-              changerLeRole={async (role) => {
-                await agir(
-                  () => envoyer("PUT", `/api/utilisateurs/${personne.id}/role`, { role }),
-                  personne,
-                );
-                setFait("Rôle changé.");
-              }}
-              refaireLeLien={async () => {
-                const lien = await agir(() =>
-                  envoyer<Lien>("POST", `/api/utilisateurs/${personne.id}/lien`),
-                );
-                setOuverte({ genre: "lien", lien });
-              }}
-              depanner={() => {
-                setOuverte({ genre: "depannage", personne });
-                return Promise.resolve();
-              }}
-              activer={async () => {
-                if (personne.etat !== "desactive") {
-                  setOuverte({ genre: "desactivation", personne });
-                  return;
-                }
-                await agir(() =>
-                  envoyer("PUT", `/api/utilisateurs/${personne.id}/actif`, { actif: true }),
-                );
-                setFait("Compte réactivé.");
-              }}
-            />
-          ))}
-        </ul>
-      )}
+        }
+      >
+        {(personne) => (
+          <Utilisateur
+            key={personne.id}
+            personne={personne}
+            roles={choix}
+            changerLeRole={async (role) => {
+              await agir(
+                () => envoyer("PUT", `/api/utilisateurs/${personne.id}/role`, { role }),
+                personne,
+              );
+              setFait("Rôle changé.");
+            }}
+            refaireLeLien={async () => {
+              const lien = await agir(() =>
+                envoyer<Lien>("POST", `/api/utilisateurs/${personne.id}/lien`),
+              );
+              setOuverte({ genre: "lien", lien });
+            }}
+            depanner={() => {
+              setOuverte({ genre: "depannage", personne });
+              return Promise.resolve();
+            }}
+            activer={async () => {
+              if (personne.etat !== "desactive") {
+                setOuverte({ genre: "desactivation", personne });
+                return;
+              }
+              await agir(() =>
+                envoyer("PUT", `/api/utilisateurs/${personne.id}/actif`, { actif: true }),
+              );
+              setFait("Compte réactivé.");
+            }}
+          />
+        )}
+      </Liste>
 
       {ouverte?.genre === "invitation" && (
         <Fenetre titre="Inviter une personne" fermer={fermer}>
@@ -261,6 +188,6 @@ export function Utilisateurs() {
           lui envoyer pour tout refaire.
         </Confirmation>
       )}
-    </div>
+    </>
   );
 }

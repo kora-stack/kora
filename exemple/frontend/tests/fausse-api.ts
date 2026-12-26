@@ -105,8 +105,9 @@ export function visiter(adresse: string) {
   });
   vi.stubGlobal("history", {
     state: null,
-    replaceState: () => {
-      location.hash = "";
+    replaceState: (_etat: unknown, _titre: string, suivante: string) => {
+      const { pathname, search, hash } = new URL(suivante, url);
+      Object.assign(location, { pathname, search, hash });
     },
   });
 }

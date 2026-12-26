@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 
 from app.base.client import SessionDuClient
+from app.base.listes import PAR_PAGE, Nombre, Page, compter_les_pages
 from app.comptes import administration, limites
 from app.comptes.acces import LesDroits, LesPolitiques, Moi, droit
 from app.comptes.administration import Auteur, LienCree
@@ -53,6 +54,8 @@ async def lister_utilisateurs(
     droits: LesDroits,
     politiques: LesPolitiques,
     recherche: Annotated[str, Query(max_length=200)] = "",
+    page: Page = 1,
+    nombre: Nombre = PAR_PAGE,
 ) -> Utilisateurs:
     """Liste les utilisateurs du client.
 
@@ -62,11 +65,13 @@ async def lister_utilisateurs(
         droits: Droits des rôles du client.
         politiques: Droits des clients.
         recherche: Morceau du nom ou de l'adresse.
+        page: Numéro de la page.
+        nombre: Nombre de personnes d'une page.
 
     Returns:
-        Les premiers, et leur nombre total.
+        La page, et le nombre total de personnes trouvées.
     """
-    total, comptes = await administration.lister(session, recherche)
+    total, comptes = await administration.lister(session, recherche, nombre, page)
     if not {compte.cle_du_role for compte in comptes} <= set(droits.cles()):
         # Un collègue vient de créer un rôle et de le donner.
         droits = await politiques.lire(session, moi.tenant_id)
@@ -74,7 +79,8 @@ async def lister_utilisateurs(
     auteur = Auteur(session, moi.compte, droits)
     return Utilisateurs(
         total=total,
-        utilisateurs=[
+        pages=compter_les_pages(total, nombre),
+        elements=[
             Utilisateur(
                 id=compte.id,
                 email=compte.email,

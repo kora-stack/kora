@@ -274,9 +274,15 @@ def vider(adresses: Adresses) -> None:
             """)
         ).all():
             connexion.execute(sa.text(f'drop {genre} if exists public."{nom}" cascade'))
-        connexion.execute(
-            sa.text("drop function if exists public.kora_tenant, public.kora_version")
-        )
+        # Toutes, même celle qu'un test a posée pour tromper l'application : elle tromperait aussi
+        # les tests suivants.
+        for fonction in connexion.scalars(
+            sa.text("""
+                select oid::regprocedure::text from pg_proc
+                where pronamespace = 'public'::regnamespace and proowner = current_user::regrole
+            """)
+        ).all():
+            connexion.execute(sa.text(f"drop routine if exists {fonction} cascade"))
 
     en_transaction(adresses, faire)
 

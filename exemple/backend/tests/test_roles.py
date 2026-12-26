@@ -143,7 +143,7 @@ def test_creer_modifier_et_supprimer_un_role(scene: Scene, chef: TestClient) -> 
         occupe = chef.delete(f"/api/roles/{cle}")
         assert occupe.status_code == 409
         assert "Une personne a encore ce rôle" in occupe.json()["detail"]
-        moi = chef.get("/api/utilisateurs", params={"recherche": EMAIL}).json()["utilisateurs"][0]
+        moi = chef.get("/api/utilisateurs", params={"recherche": EMAIL}).json()["elements"][0]
         chef.put(f"/api/utilisateurs/{moi['id']}/role", json={"role": LECTEUR})
     assert chef.delete(f"/api/roles/{cle}").status_code == 204
     assert "Comptable" not in liste(chef)

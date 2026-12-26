@@ -5,8 +5,36 @@ toutes, cela double le temps. Or une page qui n'est pas pleine est la dernière 
 s'en déduit.
 """
 
+from typing import Annotated
+
 import sqlalchemy as sa
+from fastapi import Query
 from sqlalchemy.ext.asyncio import AsyncSession
+
+PAR_PAGE = 50
+"""Lignes d'une page, sans autre demande. La page « Liste » compte dessus (lib/place.ts)."""
+
+NOMBRE_MAXIMAL = 100
+"""Lignes d'une page, au plus : aucune demande ne peut faire lire toute la table."""
+
+Page = Annotated[int, Query(ge=1, le=1_000_000)]
+"""Numéro d'une page, pour une route."""
+
+Nombre = Annotated[int, Query(ge=1, le=NOMBRE_MAXIMAL)]
+"""Nombre de lignes d'une page, pour une route."""
+
+
+def compter_les_pages(total: int, nombre: int) -> int:
+    """Compte les pages d'une liste.
+
+    Args:
+        total: Nombre de lignes de toute la liste.
+        nombre: Nombre de lignes d'une page.
+
+    Returns:
+        Le nombre de pages. 0 si la liste est vide.
+    """
+    return -(-total // nombre)
 
 
 async def lire_page[Ligne](

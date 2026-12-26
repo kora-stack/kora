@@ -108,6 +108,10 @@ class Utilisateurs(Forme):
     )
     total: int
     """
-    Nombre de personnes trouvées, même au-delà de la liste.
+    Nombre de personnes trouvées, toutes pages comprises.
     """
-    utilisateurs: list[Utilisateur]
+    pages: int
+    """
+    Nombre de pages. 0 si personne n'est trouvé.
+    """
+    elements: list[Utilisateur]

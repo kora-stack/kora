@@ -33,12 +33,27 @@ from tests.donnees import (
 from tests.scene import Scene
 
 
+def choisir_la_base() -> None:
+    """Donne sa base à cet ouvrier, si les tests se lancent à plusieurs.
+
+    « kora test » prépare une base par ouvrier, et numérote leurs adresses. Un ouvrier
+    sans la sienne n'en a aucune : partager celle d'un autre mélangerait leurs tests.
+    """
+    ouvrier = os.environ.get("PYTEST_XDIST_WORKER")
+    if ouvrier is None:
+        return
+    rang = ouvrier.removeprefix("gw")
+    for nom in ("KORA_BASE", "KORA_BASE_PROPRIETAIRE"):
+        os.environ[nom] = os.environ.get(f"{nom}_{rang}", "")
+
+
 def pytest_configure(config: pytest.Config) -> None:
-    """Règle les seuils de couverture.
+    """Donne sa base à chaque ouvrier, et règle les seuils de couverture.
 
     Args:
         config: Ce qui a été demandé à pytest.
     """
+    choisir_la_base()
     surveiller(config)
 
 
@@ -126,6 +141,11 @@ def base_vide() -> Iterator[Adresses]:
     application = os.environ.get("KORA_BASE")
     proprietaire = os.environ.get("KORA_BASE_PROPRIETAIRE")
     if not application or not proprietaire:
+        if "PYTEST_XDIST_WORKER" in os.environ:
+            pytest.fail(
+                "Cet ouvrier n'a pas sa base : lancez « kora test --ouvriers 4 », sans « -n ».",
+                pytrace=False,
+            )
         pytest.fail("Ce test demande PostgreSQL : lancez « kora test ».", pytrace=False)
     adresses = Adresses(application, proprietaire)
     vider(adresses)

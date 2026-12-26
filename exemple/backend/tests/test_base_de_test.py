@@ -1,8 +1,11 @@
-"""Préparation de la base des tests, sans « kora »."""
+"""Préparation de la base des tests, sans « kora », et choix de la base d'un ouvrier."""
+
+import os
 
 import pytest
 
 from outils import base_de_test
+from tests.conftest import choisir_la_base
 from tests.donnees import Adresses
 
 
@@ -50,3 +53,23 @@ def test_un_compte_refuse_se_dit(
     monkeypatch.setenv("ADMINISTRATION", faux)
     assert base_de_test.principal() == 1
     assert "refuse ce compte" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("ouvrier", "attendue"), [(None, "seule"), ("gw0", "zero"), ("gw1", "un"), ("gw2", "")]
+)
+def test_chaque_ouvrier_a_sa_base(
+    monkeypatch: pytest.MonkeyPatch, ouvrier: str | None, attendue: str
+) -> None:
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    if ouvrier is not None:
+        monkeypatch.setenv("PYTEST_XDIST_WORKER", ouvrier)
+    for nom in ("KORA_BASE", "KORA_BASE_PROPRIETAIRE"):
+        monkeypatch.setenv(nom, "seule")
+        monkeypatch.setenv(f"{nom}_0", "zero")
+        monkeypatch.setenv(f"{nom}_1", "un")
+        monkeypatch.delenv(f"{nom}_2", raising=False)
+    choisir_la_base()
+    # Sans la sienne, aucune : jamais celle d'un autre.
+    assert os.environ["KORA_BASE"] == attendue
+    assert os.environ["KORA_BASE_PROPRIETAIRE"] == attendue

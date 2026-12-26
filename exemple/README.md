@@ -22,7 +22,7 @@ La base est un PostgreSQL à part, lancé avec Docker, ou avec le PostgreSQL ins
 
 ## Livrer
 
-`kora build` fabrique les paquets installables, `.deb` et `.exe`, dans `paquets/`. L'installation est décrite dans [docs/exploitation.md](docs/exploitation.md).
+`kora build` contrôle le projet, lance ses tests, puis fabrique les paquets installables, `.deb` et `.exe`, dans `paquets/`. L'installation est décrite dans [docs/exploitation.md](docs/exploitation.md).
 
 ## Ce que contient le projet
 

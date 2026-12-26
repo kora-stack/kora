@@ -127,10 +127,12 @@ pnpm --dir frontend install        # dépendances des pages
 kora dev                           # lancer l'application et sa base de données
 kora test                          # tests de l'API, sur une base PostgreSQL jetable
 kora verifier --json               # tous les contrôles et tous les tests ; à lancer avant de dire « fini »
-kora build                         # fabriquer les paquets .deb et .exe
+kora build                         # contrôler le projet, puis fabriquer les paquets .deb et .exe
 ```
 
 `kora verifier --json` prend quelques minutes, bien plus sur un petit poste : donne-lui un délai d'au moins vingt minutes, ou lance-la en arrière-plan. Coupée avant la fin, elle ne prouve rien. `reussi` dit si tout est bon.
+
+`kora build` fait les mêmes contrôles, demande le même délai, et refuse de livrer s'ils échouent. N'emploie `--sans-verifier` que si on te le demande.
 
 `kora verifier --rapide --json` s'arrête avant la compilation des pages et les tests. Pour un seul contrôle :
 

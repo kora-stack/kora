@@ -27,6 +27,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .coverage
+.coverage.*
 *.egg-info/
 
 # Node.js et Next.js

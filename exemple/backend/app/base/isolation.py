@@ -37,7 +37,8 @@ _COMPTE = sa.text("""
            exists (select from pg_class c join pg_namespace n on n.oid = c.relnamespace
                    where n.nspname in ('public', 'kora')
                    and pg_has_role(current_user, c.relowner, 'member')) as proprietaire,
-           has_schema_privilege('public', 'create') as createur
+           has_schema_privilege('public', 'create') as createur,
+           has_database_privilege(current_database(), 'temporary') as temporaire
 """)
 
 
@@ -102,6 +103,9 @@ def manques_du_compte(connexion: Connection) -> list[str]:
         )
     elif compte.createur:
         manques.append(f"le compte « {compte.nom} » peut créer des tables")
+    elif compte.temporaire:
+        # Une table temporaire peut porter le nom d'une autre, et tromper une fonction de la base.
+        manques.append(f"le compte « {compte.nom} » peut créer des tables temporaires")
     return manques
 
 

@@ -20,6 +20,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import horloge
+from app.base.connexion import agir_pour
 from app.comptes import double, liens, limites, motdepasse, sessions
 from app.comptes.acces import CONNEXION, double_exigee
 from app.comptes.modeles import Compte, SessionOuverte, normaliser_email
@@ -384,6 +385,9 @@ async def par_lien(
     cree_le = await liens.employer(session, jeton) if compte else None
     if compte is None or cree_le is None:
         raise LienPerduError
+    # Personne n'est connecté, mais qui tient le lien est cette personne : le journal d'audit la
+    # nomme, au lieu de l'application.
+    await agir_pour(session, compte.id)
     compte.nom, compte.mot_de_passe = nom, empreinte
     await sessions.fermer_toutes(session, compte.id)
     await limites.debloquer(session, compte.email, visiteur.adresse)

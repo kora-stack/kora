@@ -316,6 +316,13 @@ def creer_factures(adresses: Adresses) -> None:
     en_transaction(adresses, faire)
 
 
+TEMPORAIRES = """do $$ begin
+    execute format('{} temporary on database %I {} public', current_database());
+end $$"""
+"""Donne à tout compte le droit de créer des tables temporaires, ou le retire : « grant » et
+« to », ou « revoke » et « from »."""
+
+
 def creer_client(adresses: Adresses, nom: str, *, actif: bool = True) -> UUID:
     """Ajoute un client à l'application.
 

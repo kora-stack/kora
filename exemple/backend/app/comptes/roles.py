@@ -70,8 +70,13 @@ async def modifier(
     role = await _trouver(auteur, cle)
     _exiger_les_droits(auteur, catalogue, droits)
     role.nom = await _nom_libre(auteur.session, nom, sauf=role.id)
-    await auteur.session.execute(sa.delete(DroitDuRole).where(DroitDuRole.role_id == role.id))
-    await _donner(auteur.session, role.id, droits)
+    du_role = DroitDuRole.role_id == role.id
+    # Ceux qui restent ne sont pas réécrits : le journal d'audit dirait qu'ils ont changé.
+    await auteur.session.execute(
+        sa.delete(DroitDuRole).where(du_role, DroitDuRole.droit.not_in(droits))
+    )
+    gardes = await auteur.session.scalars(sa.select(DroitDuRole.droit).where(du_role))
+    await _donner(auteur.session, role.id, set(droits).difference(gardes))
     auteur.noter(f"rôle « {role.nom} » ({role.id}) modifié : {_en_clair(droits)}")
 
 
@@ -187,12 +192,12 @@ async def _nom_libre(session: AsyncSession, nom: str, sauf: UUID | None = None) 
 
 
 async def _donner(session: AsyncSession, role: UUID, droits: Collection[str]) -> None:
-    """Écrit les droits d'un rôle qui n'en a pas.
+    """Donne des droits à un rôle.
 
     Args:
         session: Session de la base.
         role: Le rôle.
-        droits: Ses droits.
+        droits: Des droits qu'il n'a pas.
     """
     session.add_all(DroitDuRole(role_id=role, droit=droit) for droit in sorted(set(droits)))
     await session.flush()

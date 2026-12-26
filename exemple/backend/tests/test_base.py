@@ -29,6 +29,7 @@ from app.principal import creer_api
 from app.reglages import Reglages
 from tests.donnees import (
     SECRET,
+    TEMPORAIRES,
     Adresses,
     Facture,
     Relais,
@@ -385,6 +386,19 @@ async def test_l_application_ne_lit_pas_la_liste_des_clients(base_a_jour: Adress
         client = await client_par_defaut(base)
         with pytest.raises(ProgrammingError, match="kora"):
             await executer_chez(base, client, "select * from kora.tenants")
+
+
+@pytest.mark.anyio
+async def test_refuse_un_compte_qui_cree_des_tables_temporaires(factures: Adresses) -> None:
+    # De quoi tromper une fonction de la base, avec une table qui porte le nom d'une autre.
+    executer(factures, TEMPORAIRES.format("grant", "to"))
+    base = Base(factures.application)
+    try:
+        with pytest.raises(IsolationIncompleteError, match="créer des tables temporaires"):
+            await base.ouvrir()
+    finally:
+        await base.fermer()
+        executer(factures, TEMPORAIRES.format("revoke", "from"))
 
 
 @pytest.mark.anyio

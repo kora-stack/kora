@@ -40,6 +40,16 @@ MIGRATION = "kora.migration"
 """Réglage PostgreSQL qui dit que la transaction est une migration. app/migrations/env.py le
 pose."""
 
+EN_MIGRATION = """pg_has_role(session_user,
+            (select relowner from pg_class where oid = tg_relid), 'member')"""
+"""Dans un déclencheur, vrai si le compte connecté possède la table. Le réglage seul ne suffit pas :
+l'application pourrait le poser. « session_user » et non « current_user » : PostgreSQL fait une
+suppression en cascade au nom du propriétaire, même quand l'application la demande."""
+
+CHEMIN = "set search_path = pg_catalog, pg_temp"
+"""Où une fonction de la base cherche les noms. « pg_temp » en dernier : même absent, PostgreSQL le
+lirait d'abord, et une table temporaire se ferait passer pour une des siennes."""
+
 # La base ne croit pas la requête : ce qu'elle dit de l'auteur ou de la date est remplacé.
 #
 # Une migration qui corrige des données n'est pas le geste d'une personne : la fiche garde
@@ -49,11 +59,13 @@ pose."""
 # transaction, qui peut avoir commencé avant l'ajout de ce qu'elle modifie.
 _SUIVRE = f"""
 create or replace function public.kora_suivre() returns trigger
-language plpgsql set search_path = ''
+language plpgsql {CHEMIN}
 as $$
 begin
     if current_setting('{MIGRATION}', true) = 'oui' then
-        return new;
+        if {EN_MIGRATION} then
+            return new;
+        end if;
     end if;
     if tg_op = 'INSERT' then
         new.ajoute_le := clock_timestamp();
@@ -82,11 +94,13 @@ VISIBLE = f"supprime_le is null or current_setting('{CORBEILLE}', true) = 'ouver
 # Remettre la change : on voit ainsi qui l'a fait.
 _SUIVRE_LA_CORBEILLE = f"""
 create or replace function public.kora_suivre_la_corbeille() returns trigger
-language plpgsql set search_path = ''
+language plpgsql {CHEMIN}
 as $$
 begin
     if current_setting('{MIGRATION}', true) = 'oui' then
-        return new;
+        if {EN_MIGRATION} then
+            return new;
+        end if;
     end if;
     if tg_op = 'INSERT' then
         new.ajoute_le := clock_timestamp();

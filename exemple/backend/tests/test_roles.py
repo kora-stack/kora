@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from httpx2 import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.base.audit import Trace
 from app.base.connexion import Base
 from app.comptes import roles
 from app.comptes.acces import droit
@@ -160,6 +161,32 @@ def test_creer_modifier_et_supprimer_un_role(scene: Scene, chef: TestClient) -> 
             return len((await session.scalars(sa.select(DroitDuRole))).all())
 
     assert scene.faire(restes) == 0
+
+
+def test_modifier_un_role_ne_note_que_ce_qui_change(scene: Scene, chef: TestClient) -> None:
+    role = {"nom": "Comptable", "droits": [LIRE, REGLER]}
+    cle = chef.post("/api/roles", json=role).json()["cle"]
+    assert chef.put(f"/api/roles/{cle}", json=role | {"droits": [LIRE]}).status_code == 204
+
+    async def gestes(base: Base) -> list[tuple[str, str | None]]:
+        """Lit dans le journal ce qui est arrivé aux droits des rôles.
+
+        Args:
+            base: La base ouverte.
+
+        Returns:
+            Chaque geste et le droit concerné.
+        """
+        demande = sa.select(Trace.geste, Trace.nom).where(Trace.source == "droits_des_roles")
+        async with base.session(scene.acme) as session:
+            return [(geste, nom) for geste, nom in await session.execute(demande)]
+
+    # Sans quoi « Régler » retiré s'y lirait comme « tout retiré, puis Voir redonné ».
+    assert sorted(scene.faire(gestes)) == [
+        ("ajoute", LIRE),
+        ("ajoute", REGLER),
+        ("supprime", REGLER),
+    ]
 
 
 @pytest.mark.parametrize(

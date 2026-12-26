@@ -1,0 +1,559 @@
+"""Journal d'audit : qui a changé quoi, quand, avant et après.
+
+PostgreSQL l'écrit lui-même, dans la transaction du changement : aucune requête ne peut
+l'oublier. Le compte de l'application y ajoute des lignes, sans pouvoir en changer ni en
+effacer. Chaque ligne est scellée : elle a un numéro qui suit le précédent, et une empreinte
+qui en dépend. Une retouche faite directement dans la base se voit donc.
+
+À ne pas confondre avec app/journal.py, le journal technique du serveur.
+
+Example:
+    La migration d'un module de factures::
+
+        def upgrade() -> None:
+            creer_table_du_client("factures", ...)
+            tenir_le_journal("factures", nom="numero")
+"""
+
+import json
+import uuid
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Any
+
+import sqlalchemy as sa
+from alembic import op
+from sqlalchemy import Connection
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.base.modeles import DuClient, Modele
+from app.base.tables import (
+    CHEMIN,
+    COMPTE_COURANT,
+    EN_MIGRATION,
+    MIGRATION,
+    REGLAGE,
+    citer,
+    creer_table_du_client,
+)
+
+SANS_JOURNAL = "Sans journal : "
+"""Début du commentaire d'une table qui n'a pas de journal. La raison suit."""
+
+LONGUEUR = 1000
+"""Caractères gardés d'une valeur. Le journal dit ce qui s'est passé ; il ne remplace pas la
+sauvegarde."""
+
+VERROU = 7_305_812
+"""Verrou qui fait sceller les lignes d'un client l'une après l'autre. Le nombre est quelconque."""
+
+
+class Trace(DuClient, Modele):
+    """Une ligne du journal. PostgreSQL l'écrit ; le code la lit.
+
+    Attributes:
+        le: Date du changement.
+        auteur: Compte de la personne. None si l'application a agi seule.
+        source: Table dont une ligne a changé.
+        element: Élément dont cette ligne fait partie.
+        nom: Nom de l'élément ce jour-là.
+        geste: « ajoute », « modifie », « supprime », « remis », « efface », ou « fait ».
+        fait: Pour « fait » seulement, ce qu'un module dit s'être passé.
+        avant: Valeurs d'avant, par colonne. Une valeur vide n'y est pas.
+        apres: Valeurs d'après. Pour un ajout, toutes celles qui sont remplies.
+        caches: Colonnes qui ont changé et dont la valeur n'est pas gardée.
+    """
+
+    __tablename__ = "audit"
+
+    le: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.FetchedValue()
+    )
+    auteur: Mapped[uuid.UUID | None] = mapped_column(server_default=sa.FetchedValue())
+    source: Mapped[str]
+    element: Mapped[uuid.UUID | None]
+    nom: Mapped[str | None]
+    geste: Mapped[str]
+    fait: Mapped[str | None]
+    avant: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    apres: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    caches: Mapped[list[str] | None] = mapped_column(sa.ARRAY(sa.Text))
+
+
+# Le compte qui a créé les tables, celui des migrations. L'application n'en est pas membre :
+# elle refuse sinon de démarrer (app/base/isolation.py). « current_user » et non « session_user »,
+# à l'inverse d'une migration : « kora_sceller » écrit les sceaux au nom du propriétaire.
+_PROPRIETAIRE = """pg_has_role(
+        current_user, (select relowner from pg_class where oid = tg_relid), 'member')"""
+
+# Sans « set search_path » : PostgreSQL peut alors l'écrire à sa place dans la requête, au lieu de
+# l'appeler pour chaque valeur. Elle n'est appelée que d'une fonction qui l'a déjà fixé.
+_ABREGER = f"""
+create or replace function public.kora_abreger(valeur jsonb) returns jsonb
+language sql immutable
+as $$
+    select case when jsonb_typeof(valeur) in ('string', 'array', 'object')
+            and length(valeur #>> '{{}}') > {LONGUEUR}
+        then to_jsonb(left(valeur #>> '{{}}', {LONGUEUR}) || '…') else valeur end
+$$
+"""
+
+# Une migration qui corrige des données n'est pas le geste d'une personne.
+#
+# Une colonne binaire est cachée d'office : c'est un secret ou un fichier, jamais une valeur à
+# lire. Celles que « tenir_le_journal » a trouvées sont retirées avant d'écrire la ligne en texte :
+# un fichier de 20 Mo le serait sinon à chaque changement, et un plus gros serait refusé.
+#
+# Une colonne binaire ajoutée depuis est reconnue à son type : une personne pourrait donner à un
+# texte l'allure d'un contenu binaire. Le type n'est demandé que si la valeur en a l'allure, « \x »
+# avec ce réglage de « bytea_output » : le demander à chaque fois doublerait presque le temps d'un
+# import.
+#
+# « extra_float_digits » : deux nombres proches ne doivent pas s'écrire pareil.
+_JOURNALISER = f"""
+create or replace function public.kora_journaliser() returns trigger
+language plpgsql {CHEMIN} set bytea_output = 'hex' set extra_float_digits = 1
+as $$
+declare
+    a_part text[] := array['tenant_id', 'ajoute_le', 'ajoute_par', 'modifie_le', 'modifie_par',
+        'supprime_le', 'supprime_par'];
+    reglages constant jsonb := tg_argv[0]::jsonb;
+    -- Chacune avec la valeur « null ».
+    binaires constant jsonb := reglages -> 'binaires';
+    vieux jsonb := '{{}}';
+    neuf jsonb := '{{}}';
+    ligne jsonb;
+    fait text;
+    les_avant jsonb;
+    les_apres jsonb;
+    les_caches text[];
+    binaire text;
+    change boolean;
+    changes text[] := '{{}}';
+begin
+    if current_setting('{MIGRATION}', true) = 'oui' then
+        if {EN_MIGRATION} then
+            return null;
+        end if;
+    end if;
+    if tg_op <> 'INSERT' then
+        vieux := to_jsonb(case when binaires = '{{}}' then old
+            else jsonb_populate_record(old, binaires) end);
+    end if;
+    if tg_op <> 'DELETE' then
+        neuf := to_jsonb(case when binaires = '{{}}' then new
+            else jsonb_populate_record(new, binaires) end);
+    end if;
+    -- Déjà dans « element », sauf s'il change.
+    if tg_op = 'INSERT' then
+        a_part := a_part || 'id'::text;
+    end if;
+    ligne := case when tg_op = 'DELETE' then vieux else neuf end;
+    fait := case
+        when tg_op = 'INSERT' then 'ajoute'
+        when tg_op = 'DELETE' and vieux ->> 'supprime_le' is not null then 'efface'
+        when tg_op = 'DELETE' then 'supprime'
+        when vieux ->> 'supprime_le' is null and neuf ->> 'supprime_le' is not null then 'supprime'
+        when vieux ->> 'supprime_le' is not null and neuf ->> 'supprime_le' is null then 'remis'
+        else 'modifie'
+    end;
+    if tg_op <> 'DELETE' then
+        select jsonb_object_agg(cle, public.kora_abreger(avant)) filter (where not cachee
+                and avant <> 'null'),
+            jsonb_object_agg(cle, public.kora_abreger(apres)) filter (where not cachee
+                and apres <> 'null'),
+            array_agg(cle order by cle) filter (where cachee)
+        into les_avant, les_apres, les_caches
+        from (
+            select n.key as cle, coalesce(vieux -> n.key, 'null') as avant, n.value as apres,
+                reglages -> 'caches' ? n.key
+                    or starts_with(coalesce(neuf ->> n.key, vieux ->> n.key, ''), '\\x')
+                    and exists (
+                        select from pg_attribute a where a.attrelid = tg_relid
+                        and a.attname = n.key and a.atttypid = 'bytea'::regtype
+                    ) as cachee
+            from jsonb_each(neuf) n
+            where n.key <> all (a_part) and not reglages -> 'ignores' ? n.key
+        ) champs
+        where avant <> apres;
+        if binaires <> '{{}}' then
+            for binaire in select jsonb_object_keys(binaires) loop
+                if tg_op = 'INSERT' then
+                    execute format('select ($1).%I is not null', binaire) into change using new;
+                else
+                    execute format('select ($1).%1$I is distinct from ($2).%1$I', binaire)
+                    into change using old, new;
+                end if;
+                if change and not reglages -> 'ignores' ? binaire then
+                    changes := changes || binaire;
+                end if;
+            end loop;
+            if cardinality(changes) > 0 then
+                les_caches := array(select c from unnest(les_caches || changes) c order by c);
+            end if;
+        end if;
+        if fait = 'modifie' and num_nonnulls(les_avant, les_apres, les_caches) = 0 then
+            return null;
+        end if;
+    end if;
+    insert into public.audit (tenant_id, id, source, element, nom, geste, avant, apres, caches)
+    values (
+        (ligne ->> 'tenant_id')::uuid, gen_random_uuid(), tg_table_name,
+        (ligne ->> (reglages ->> 'element'))::uuid,
+        left(ligne ->> (reglages ->> 'nom'), {LONGUEUR}), fait, les_avant, les_apres, les_caches
+    );
+    return null;
+end
+$$
+"""  # noqa: S608
+
+# La base ne croit pas la requête. Vider la corbeille n'est pas le geste de la personne qui a
+# supprimé autre chose ce jour-là : c'est celui de l'application, après 30 jours.
+#
+# Un module peut dire un fait, par une simple requête. Un changement ne s'écrit que depuis
+# « kora_journaliser », donc à deux déclencheurs de profondeur : sinon, l'application pourrait en
+# inventer un.
+_DATER = f"""
+create or replace function public.kora_dater() returns trigger
+language plpgsql {CHEMIN}
+as $$
+begin
+    if new.geste <> 'fait' and pg_trigger_depth() < 2 then
+        raise exception 'Un changement s''écrit tout seul dans le journal d''audit.'
+            using errcode = 'insufficient_privilege';
+    end if;
+    new.le := clock_timestamp();
+    new.auteur := case when new.geste <> 'efface' then {COMPTE_COURANT} end;
+    return new;
+end
+$$
+"""
+
+# Refusé ici et non en retirant un droit : Kora rend ces droits à l'application chaque fois
+# qu'il prépare la base (internal/base/preparer.go).
+_PROTEGER = f"""
+create or replace function public.kora_proteger() returns trigger
+language plpgsql {CHEMIN}
+as $$
+begin
+    if not {_PROPRIETAIRE} then
+        raise exception 'Le journal d''audit ne se modifie pas et ne s''efface pas.'
+            using errcode = 'insufficient_privilege';
+    end if;
+    return case when tg_op = 'DELETE' then old else new end;
+end
+$$
+"""
+
+# Les champs sont nommés un à un : une colonne ajoutée plus tard ne change pas les empreintes
+# déjà faites. La date est écrite en UTC, car le fuseau dépend de qui lit.
+_EMPREINTE = """
+create or replace function public.kora_empreinte(ligne public.audit, numero bigint,
+    precedente bytea) returns bytea
+language sql stable
+as $$
+    select sha256(precedente || convert_to(jsonb_build_array(
+        numero, ligne.tenant_id, ligne.id,
+        to_char(ligne.le at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), ligne.auteur,
+        ligne.source, ligne.element, ligne.nom, ligne.geste, ligne.fait, ligne.avant,
+        ligne.apres, ligne.caches
+    )::text, 'UTF8'))
+$$
+"""
+
+# « security definer » : elle seule écrit les sceaux, au nom du propriétaire. Il suit lui aussi la
+# règle des clients : une correction faite à la main par un superutilisateur, qui l'ignore, n'a
+# souvent choisi aucun client.
+#
+# PostgreSQL l'appelle pour chaque ligne. La première scelle toutes celles de la transaction, et les
+# autres n'ont plus rien à faire : le client est ainsi réservé bien moins longtemps après un import.
+# Les lignes sans sceau que l'on voit ici sont celles de cette transaction : une autre valide les
+# siennes avec leurs sceaux. Celles d'avant ne sont pas scellées après coup, car une ligne glissée à
+# la main dans la base passerait pour juste.
+#
+# En « repeatable read », deux transactions du même client se gênent, et la seconde échoue sur un
+# numéro déjà pris. Kora travaille en « read committed ».
+_SCELLER = f"""
+create or replace function public.kora_sceller() returns trigger
+language plpgsql security definer {CHEMIN}
+as $$
+declare
+    client constant text := current_setting('{REGLAGE}', true);
+    ligne public.audit;
+    dernier bigint;
+    precedente bytea;
+begin
+    if client is distinct from new.tenant_id::text then
+        perform set_config('{REGLAGE}', new.tenant_id::text, true);
+    end if;
+    if not exists (select from public.audit_sceaux s
+            where s.tenant_id = new.tenant_id and s.id = new.id) then
+        perform pg_advisory_xact_lock({VERROU}, hashtext(new.tenant_id::text));
+        select s.numero, s.empreinte into dernier, precedente from public.audit_sceaux s
+        where s.tenant_id = new.tenant_id order by s.numero desc limit 1;
+        dernier := coalesce(dernier, 0);
+        precedente := coalesce(precedente, '');
+        for ligne in
+            select a.* from public.audit a
+            -- L'heure du début, ou celle de la ligne si l'horloge a reculé depuis.
+            where a.tenant_id = new.tenant_id and a.le >= least(now(), new.le)
+                and not exists (select from public.audit_sceaux s
+                    where s.tenant_id = a.tenant_id and s.id = a.id)
+            order by a.le, a.id
+        loop
+            dernier := dernier + 1;
+            precedente := public.kora_empreinte(ligne, dernier, precedente);
+            insert into public.audit_sceaux (tenant_id, id, numero, empreinte)
+            values (ligne.tenant_id, ligne.id, dernier, precedente);
+        end loop;
+    end if;
+    if client is distinct from new.tenant_id::text then
+        perform set_config('{REGLAGE}', coalesce(client, ''), true);
+    end if;
+    return null;
+end
+$$
+"""  # noqa: S608
+
+_FONCTIONS = (
+    "kora_journaliser()",
+    "kora_dater()",
+    "kora_sceller()",
+    "kora_proteger()",
+    "kora_empreinte(public.audit, bigint, bytea)",
+    "kora_abreger(jsonb)",
+)
+
+_SANS_TRACE = sa.text("""
+    select c.relname::text as nom from pg_class c
+    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
+        and not exists (select from pg_trigger t where t.tgrelid = c.oid
+            and t.tgname = 'kora_journaliser' and t.tgenabled <> 'D')
+        and not starts_with(coalesce(obj_description(c.oid, 'pg_class'), ''), :debut)
+    order by 1
+""")
+
+# Seules, dans un tableau, ou sous un autre nom de type (« create domain »).
+_BINAIRE = "'bytea'::regtype in (t.oid, t.typelem, t.typbasetype)"
+
+_BINAIRES = sa.text(f"""
+    select a.attname::text from pg_attribute a join pg_type t on t.oid = a.atttypid
+    where a.attrelid = to_regclass(:table) and a.attnum > 0 and {_BINAIRE}
+    order by 1
+""")  # noqa: S608
+
+_REGLAGES = sa.text(f"""
+    select c.relname::text,
+        array(select a.attname::text from pg_attribute a
+            where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped),
+        array(select a.attname::text from pg_attribute a join pg_type t on t.oid = a.atttypid
+            where a.attrelid = c.oid and a.attnum > 0 and {_BINAIRE}),
+        t.tgargs
+    from pg_trigger t join pg_class c on c.oid = t.tgrelid
+    where t.tgname = 'kora_journaliser' and c.relnamespace = 'public'::regnamespace
+    order by 1
+""")  # noqa: S608
+
+
+def creer_le_journal() -> None:
+    """Crée le journal d'audit. La migration 0005 le fait dans tout nouveau projet.
+
+    Un projet créé avant le journal l'appelle dans une nouvelle migration, avant le premier
+    « tenir_le_journal ».
+    """
+    creer_table_du_client(
+        "audit",
+        sa.Column("le", sa.DateTime(timezone=True), nullable=False),
+        # Sans clé étrangère : le journal ne doit pas empêcher d'effacer une personne.
+        sa.Column("auteur", sa.Uuid),
+        sa.Column("source", sa.Text, nullable=False),
+        sa.Column("element", sa.Uuid),
+        sa.Column("nom", sa.Text),
+        sa.Column("geste", sa.Text, nullable=False),
+        # Ce qu'un module dit lui-même, sans qu'une ligne ait changé : « envoyée par courriel ».
+        sa.Column("fait", sa.Text),
+        sa.Column("avant", JSONB),
+        sa.Column("apres", JSONB),
+        sa.Column("caches", sa.ARRAY(sa.Text)),
+        sa.CheckConstraint(
+            "geste in ('ajoute', 'modifie', 'supprime', 'remis', 'efface', 'fait')",
+            name="geste_connu",
+        ),
+        sa.CheckConstraint("(geste = 'fait') = (fait is not null)", name="fait_dit"),
+    )
+    op.create_index("audit_par_date", "audit", ["tenant_id", "le", "id"])
+    op.create_index("audit_par_element", "audit", ["tenant_id", "element", "le"])
+    # À part : une ligne du journal n'est ainsi jamais modifiée, même pour la sceller.
+    creer_table_du_client(
+        "audit_sceaux",
+        sa.Column("numero", sa.BigInteger, nullable=False),
+        sa.Column("empreinte", sa.LargeBinary, nullable=False),
+        sa.UniqueConstraint("tenant_id", "numero"),
+    )
+    for fonction in (_ABREGER, _JOURNALISER, _DATER, _PROTEGER, _EMPREINTE, _SCELLER):
+        op.execute(fonction)
+    op.execute(
+        "create trigger kora_dater before insert on audit "
+        "for each row execute function public.kora_dater()"
+    )
+    # À la validation seulement : le verrou ne dure que la fin de la transaction. Pris au
+    # premier changement, deux personnes qui en font plusieurs se bloqueraient l'une l'autre.
+    op.execute(
+        "create constraint trigger kora_sceller after insert on audit "
+        "deferrable initially deferred for each row execute function public.kora_sceller()"
+    )
+    for table, gestes in (
+        ("audit", "update or delete"),
+        ("audit_sceaux", "insert or update or delete"),
+    ):
+        op.execute(
+            f"create trigger kora_proteger before {gestes} on {table} "
+            "for each row execute function public.kora_proteger()"
+        )
+    sans_journal("audit", "c'est le journal")
+    sans_journal("audit_sceaux", "ce sont les sceaux du journal")
+
+
+def retirer_le_journal() -> None:
+    """Défait « creer_le_journal ». Tout le journal est perdu."""
+    op.drop_table("audit_sceaux")
+    op.execute("drop trigger kora_dater on audit")
+    # Avec elle, partent les déclencheurs des tables qui tenaient encore leur journal.
+    for fonction in _FONCTIONS:
+        op.execute(f"drop function public.{fonction} cascade")
+    op.drop_table("audit")
+
+
+def tenir_le_journal(
+    table: str,
+    *,
+    nom: str,
+    element: str = "id",
+    caches: Sequence[str] = (),
+    ignores: Sequence[str] = (),
+) -> None:
+    """Fait écrire au journal chaque changement d'une table.
+
+    À appeler dans une migration, après « creer_table_du_client », ou plus tard pour une table
+    qui a déjà des lignes : le journal commence alors ce jour-là. Un champ ajouté ensuite est
+    suivi sans rien faire.
+
+    Args:
+        table: Nom de la table.
+        nom: Colonne qui nomme l'élément pour une personne, comme « numero ». Le journal garde
+            sa valeur : on lit encore « F-102 » quand la facture n'existe plus. « id » si toutes
+            les autres sont à cacher.
+        element: Colonne qui dit de quel élément la ligne fait partie. À donner pour une table de
+            détail : « facture_id » range les lignes d'une facture dans l'histoire de celle-ci.
+        caches: Colonnes dont le journal dit qu'elles ont changé, sans donner la valeur. Une
+            colonne binaire l'est d'office.
+        ignores: Colonnes techniques, qui changent sans que personne n'ait rien fait.
+
+    Raises:
+        ValueError: La table n'a pas l'une de ces colonnes : mal écrite, une colonne à cacher ne
+            le serait pas. Ou la colonne qui nomme l'élément est cachée. Ou « element » n'est pas
+            un identifiant.
+
+    Example:
+        ::
+
+            tenir_le_journal("patients", nom="dossier", caches=("diagnostic",))
+    """
+    connexion = op.get_bind()
+    types = {
+        colonne["name"]: colonne["type"] for colonne in sa.inspect(connexion).get_columns(table)
+    }
+    for colonne in (nom, element, *caches, *ignores):
+        if colonne not in types:
+            raise ValueError(f"la table « {table} » n'a pas de colonne « {colonne} »")
+    binaires = [*connexion.scalars(_BINAIRES, {"table": citer(table)})]
+    if nom in caches or nom in binaires:
+        raise ValueError(
+            f"la colonne « {nom} » est cachée, et nommerait pourtant l'élément dans le journal."
+            " Donnez-en une autre, ou « id »"
+        )
+    if not isinstance(types[element], sa.Uuid):
+        raise ValueError(
+            f"la colonne « {element} » ne désigne pas un élément : elle n'est pas UUID"
+        )
+    # Celle de « Jetable », un compteur. Ailleurs, « version » est une colonne comme une autre.
+    comptees = {"version", "modifie_le"} <= types.keys() and "version" not in ignores
+    reglages = {
+        "nom": nom,
+        "element": element,
+        "caches": [*caches],
+        "ignores": [*ignores, *(["version"] if comptees else [])],
+        "binaires": dict.fromkeys(binaires),
+    }
+    texte = json.dumps(reglages, ensure_ascii=False).replace("'", "''")
+    op.execute(
+        sa.text(
+            f"create trigger kora_journaliser after insert or update or delete on {citer(table)} "
+            "for each row execute function public.kora_journaliser("
+            # Un « : » suivi d'un mot serait pris pour un paramètre.
+            + f"'{texte}')".replace(":", r"\:")
+        )
+    )
+
+
+def ne_plus_tenir_le_journal(table: str) -> None:
+    """Défait « tenir_le_journal ». Les lignes déjà écrites restent.
+
+    À appeler dans « downgrade ». Inutile si la même migration retire la table.
+
+    Args:
+        table: Nom de la table.
+    """
+    op.execute(f"drop trigger kora_journaliser on {citer(table)}")
+
+
+def sans_journal(table: str, raison: str) -> None:
+    """Dit qu'une table n'a pas de journal, et pourquoi.
+
+    Un test du projet refuse une table qui n'a ni journal, ni raison.
+
+    Args:
+        table: Nom de la table.
+        raison: Pourquoi ses changements n'intéressent personne.
+
+    Example:
+        ::
+
+            sans_journal("tirages", "calculés chaque nuit à partir des factures")
+    """
+    op.create_table_comment(table, SANS_JOURNAL + raison)
+
+
+def tables_sans_trace(connexion: Connection) -> list[str]:
+    """Cherche les tables dont les changements ne laissent aucune trace.
+
+    Args:
+        connexion: Connexion ouverte, avec n'importe quel compte de la base.
+
+    Returns:
+        Leurs noms, sans celles qui disent pourquoi (« sans_journal »).
+    """
+    return list(connexion.scalars(_SANS_TRACE, {"debut": SANS_JOURNAL}))
+
+
+def colonnes_a_revoir(connexion: Connection) -> list[str]:
+    """Cherche les colonnes que « tenir_le_journal » ne connaît pas sous leur nom d'aujourd'hui.
+
+    Une colonne cachée puis renommée ne l'est plus : sa valeur entrerait dans le journal. Une
+    colonne binaire ajoutée depuis est écrite en texte à chaque changement avant d'être cachée, ce
+    qui est lent.
+
+    Args:
+        connexion: Connexion ouverte, avec n'importe quel compte de la base.
+
+    Returns:
+        Leurs noms, chacun après celui de sa table : « patients.diagnostic ».
+    """
+    a_revoir: list[str] = []
+    for table, colonnes, binaires, brut in connexion.execute(_REGLAGES):
+        reglages = json.loads(bytes(brut).rstrip(b"\0"))
+        nommees = {reglages["nom"], reglages["element"], *reglages["caches"], *reglages["ignores"]}
+        inconnues = nommees - {*colonnes} | {*binaires} ^ {*reglages["binaires"]}
+        a_revoir += [f"{table}.{colonne}" for colonne in sorted(inconnues)]
+    return a_revoir

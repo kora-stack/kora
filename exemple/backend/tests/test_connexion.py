@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from httpx2 import ASGITransport, AsyncClient
 from pyotp.totp import TOTP
 
+from app.base.audit import Trace
 from app.base.connexion import Base
 from app.comptes import double, gestion, liens, motdepasse, sessions
 from app.comptes.acces import connecte
@@ -367,6 +368,21 @@ def test_un_lien_donne_un_mot_de_passe_une_seule_fois(
         assert visite.get("/api/essai").status_code == 200
         assert visite.post("/api/liens/emploi", json=emploi).status_code == 404
 
+    async def auteurs(base: Base) -> list[UUID | None]:
+        """Lit qui a changé le compte, d'après le journal d'audit.
+
+        Args:
+            base: La base ouverte.
+
+        Returns:
+            L'auteur de chaque changement.
+        """
+        demande = sa.select(Trace.auteur).where(Trace.source == "comptes", Trace.geste == "modifie")
+        async with base.session(scene.acme) as session:
+            return list(await session.scalars(demande))
+
+    # Personne n'était encore connecté : c'est le lien qui dit de qui vient ce geste.
+    assert scene.faire(auteurs) == [compte.id]
     assert re.search(r"choisi avec un lien du \d\d/\d\d/\d{4} à \d\d:\d\d UTC", caplog.text)
     for secret in (jeton, "toit", EMAIL):
         assert secret not in caplog.text

@@ -145,8 +145,9 @@ allowed-confusables = ["’", "×", "–"]
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-# assert est l'outil des tests, et le nom d'un test dit ce qu'il vérifie.
-"tests/**" = ["S101", "D103", "DOC201"]
+# assert est l'outil des tests, et le nom d'un test dit ce qu'il vérifie. S105 et S106 : un champ
+# « Avis secret » y est rempli avec une valeur d'essai, que ruff prendrait pour un mot de passe.
+"tests/**" = ["S101", "S105", "S106", "D103", "DOC201"]
 # Le nom du projet y est écrit tel quel : il peut être long, et dans tout alphabet.
 "app/projet.py" = ["E501", "RUF001"]
 # Écrit par « kora gen », dans l'ordre alphabétique : ruff rangerait « annexe_2 » avant

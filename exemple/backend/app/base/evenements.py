@@ -32,8 +32,10 @@ from enum import StrEnum
 from typing import Any, cast
 
 from pydantic import BaseModel, ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.base.portees import refus_du_champ
 from app.saisie import SaisieRefuseeError
 
 ABONNEMENTS = "kora.abonnements"
@@ -191,7 +193,9 @@ class Annonces[Element: BaseModel]:
 
         Raises:
             AnnonceSansFinError: Des abonnés se répondent.
-            SuiteRefuseeError: Un abonné a voulu enregistrer ce que son métier refuse.
+            SuiteRefuseeError: Un abonné a voulu enregistrer ce que son métier refuse, ou remplir un
+                champ que la personne n'a pas le droit de remplir.
+            SQLAlchemyError: PostgreSQL refuse autre chose.
             Exception: Le refus d'un abonné. À laisser remonter : rien ne sera enregistré.
         """
         abonnes = self._abonnes(session, evenement.geste)
@@ -215,8 +219,14 @@ class Annonces[Element: BaseModel]:
                 for ecoutant in ecoutants:
                     try:
                         await ecoutant.abonne(session, arrive)
+                        # Écrit maintenant : un refus de la base porte ainsi le nom du bon module.
+                        await session.flush()
                     except (SaisieRefuseeError, ValidationError) as refus:
                         raise SuiteRefuseeError(ecoutant.module, refus) from refus
+                    except SQLAlchemyError as erreur:
+                        if (refus := refus_du_champ(erreur)) is None:
+                            raise
+                        raise SuiteRefuseeError(ecoutant.module, refus) from erreur
         finally:
             del session.info[EN_COURS]
         return True

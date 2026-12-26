@@ -30,6 +30,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.base.client import hote_demande
 from app.contrats.commun import Probleme
 from app.erreurs import nommer, repondre
+from app.forme import ouvrir_les_champs
 from app.front import est_de_l_api
 from app.projet import SOURCES_EXTERIEURES
 from app.reglages import Reglages
@@ -238,6 +239,9 @@ class Protection:
             receive: Fonction qui lit la suite de la demande.
             send: Fonction qui envoie la réponse.
         """
+        if scope["type"] != "lifespan":
+            # Tant que la personne n'est pas connue, rien de réservé n'est montré.
+            ouvrir_les_champs(frozenset())
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return

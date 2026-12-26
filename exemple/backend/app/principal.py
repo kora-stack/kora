@@ -108,6 +108,7 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
         declarer(api, module.titre, module.droits)
         api.include_router(module.routeur)
     base.portees = [droit.nom for droit in catalogue.values() if droit.portee]
+    base.reserves = {droit.nom: droit.champ for droit in catalogue.values() if droit.champ}
     return api
 
 

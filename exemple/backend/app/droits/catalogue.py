@@ -25,6 +25,8 @@ RESERVE = "kora."
 
 _NOM = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*\.[a-z0-9]+(-[a-z0-9]+)*")
 
+_CHAMP = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
+
 
 class DroitMalDeclareError(Exception):
     """Un module déclare mal un droit. Le message dit lequel et pourquoi."""
@@ -46,6 +48,9 @@ class Droit:
         sensible: Vrai si l'avoir exige la double authentification.
         portee: Vrai si un rôle peut le limiter aux éléments de la personne ou de son équipe. La
             migration du module appelle alors « app.base.tables.limiter ».
+        champ: Pour le droit d'un champ réservé, sa table et sa colonne : « factures.marge ». Sans
+            ce droit, la personne ne voit pas la valeur et ne la change pas. La migration du module
+            appelle « app.base.tables.reserver », et le contrat porte « x-droit » sur le champ.
     """
 
     nom: str
@@ -54,6 +59,7 @@ class Droit:
     membre: bool = False
     sensible: bool = False
     portee: bool = False
+    champ: str = ""
 
 
 class Catalogue(Mapping[str, Droit]):
@@ -138,6 +144,10 @@ class Catalogue(Mapping[str, Droit]):
             return "il lui faut une phrase, montrée dans l'écran des rôles."
         if droit.nom in self._droits or droit.nom in nouveaux:
             return "il est déjà déclaré."
+        if droit.champ and not _CHAMP.fullmatch(droit.champ):
+            return "« champ » doit être de la forme « table.colonne »."
+        if droit.champ and droit.portee:
+            return "le droit d'un champ vaut pour tous les éléments que la personne voit."
         if droit.sensible and (droit.lecture or droit.membre):
             return "un droit sensible ne se donne ni au lecteur ni au membre d'office."
         return ""

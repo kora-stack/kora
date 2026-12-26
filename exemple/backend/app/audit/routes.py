@@ -11,7 +11,7 @@ from app.audit import lecture
 from app.audit.droits import LIRE
 from app.audit.lecture import Filtre
 from app.base.client import SessionDuClient
-from app.comptes.acces import droit
+from app.comptes.acces import Peut, droit
 from app.comptes.connexion import ChampRefuseError, exiger_du_texte
 from app.contrats.journal import GesteDuJournal, PageDuJournal, PersonnesDuJournal
 from app.droits.catalogue import catalogue_de
@@ -24,6 +24,7 @@ routeur = APIRouter(prefix="/api/journal")
 async def lire_le_journal(
     requete: Request,
     session: SessionDuClient,
+    peut: Peut,
     personne: UUID | None = None,
     source: Annotated[
         list[Annotated[str, Query(max_length=63)]] | None, Query(max_length=50)
@@ -39,6 +40,7 @@ async def lire_le_journal(
     Args:
         requete: La demande reçue.
         session: Session de la base.
+        peut: Dit si la personne a un droit.
         personne: Compte de qui a agi.
         source: Tables à montrer.
         geste: Geste à montrer.
@@ -60,8 +62,10 @@ async def lire_le_journal(
         _en_utc("jusqu_a", jusqu_a),
         element,
     )
-    phrases = {declare.nom: declare.phrase for declare in catalogue_de(requete.app).values()}
-    return await lecture.lire(session, filtre, apres, phrases)
+    declares = catalogue_de(requete.app).values()
+    phrases = {declare.nom: declare.phrase for declare in declares}
+    reserves = {d.champ for d in declares if d.champ and not peut(d.nom)}
+    return await lecture.lire(session, filtre, apres, phrases, reserves=reserves)
 
 
 def _en_utc(champ: str, moment: datetime | None) -> datetime | None:

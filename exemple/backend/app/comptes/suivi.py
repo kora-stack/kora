@@ -3,6 +3,7 @@
 La base garde des comptes ; une personne lit des noms. Les deux se rejoignent ici.
 """
 
+import json
 from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
@@ -13,7 +14,7 @@ from sqlalchemy.orm import aliased
 
 from app.base.corbeille import DUREE
 from app.base.modeles import Jetable, Suivie
-from app.base.portees import EQUIPE, Limites
+from app.base.portees import EQUIPE, TOUTES, Limites
 from app.base.tables import COMPTE, LIMITES
 from app.comptes.modeles import Compte
 from app.contrats.commun import AQui, Limite, Portee, Suivi
@@ -75,12 +76,16 @@ def montrer_les_limites(limites: Limites) -> list[Limite]:
     """Met des limites dans la forme des contrats.
 
     Args:
-        limites: Portée de chaque droit limité.
+        limites: Portée de chaque droit limité. Un droit qui vaut pour tout n'est pas montré.
 
     Returns:
         Une limite par droit, par ordre alphabétique.
     """
-    return [Limite(droit=droit, portee=Portee(portee)) for droit, portee in sorted(limites.items())]
+    return [
+        Limite(droit=droit, portee=Portee(portee))
+        for droit, portee in sorted(limites.items())
+        if portee != TOUTES
+    ]
 
 
 def _a_qui(ligne: Suivie, moi: UUID | None, equipe: frozenset[UUID]) -> AQui | None:
@@ -113,10 +118,11 @@ async def _collegues(session: AsyncSession) -> tuple[UUID | None, frozenset[UUID
         ne sont lues que si un de ses droits s'y limite.
     """
     compte, limites = session.info.get(COMPTE), session.info.get(LIMITES, "{}")
-    if compte is None or limites == "{}":
+    portees = set(json.loads(limites).values())
+    if compte is None or portees <= {TOUTES}:
         return None, frozenset()
     moi = UUID(compte)
-    if f'"{EQUIPE}"' not in limites:
+    if EQUIPE not in portees:
         return moi, frozenset()
     mien, autre = aliased(MembreDeLEquipe), aliased(MembreDeLEquipe)
     lus = await session.scalars(

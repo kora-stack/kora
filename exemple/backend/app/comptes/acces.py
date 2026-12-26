@@ -35,6 +35,7 @@ from app.comptes.modeles import Compte, SessionOuverte
 from app.droits.catalogue import catalogue_de
 from app.droits.politique import CONNECTE, PUBLIQUE, Politique, Politiques, permet_a_tous
 from app.erreurs import ProblemeError
+from app.forme import Forme, champs_reserves, formes, ouvrir_les_champs
 from app.projet import IDENTIFIANT
 from app.reglages import RACINE, Reglages
 from app.secours.mode import ClientEnSecours, SecoursError
@@ -278,6 +279,7 @@ class _Reserve(Acces):
             raise DroitManquantError(droits, self.nom)
         if self.preuve and not sessions.preuve_recente(moi):
             raise ProblemeError(403, "Redonnez votre mot de passe pour continuer.", genre=PREUVE)
+        ouvrir_les_champs(droits.droits(moi.compte.roles))
         if not isinstance(donnees, ClientEnSecours):
             # Même vides : sans elles, la base ne montrerait rien (app/base/portees.py).
             await dire_les_limites(donnees, droits.limites(moi.compte.roles))
@@ -350,16 +352,23 @@ def droit(nom: str, *, preuve: bool = False) -> Any:  # noqa: ANN401
 
 
 def verifier(api: FastAPI) -> None:
-    """Refuse une API dont une route ne dit pas qui peut s'en servir.
+    """Refuse une API qui montrerait à tous une route, ou un champ réservé.
 
     Args:
         api: API complète.
 
     Raises:
         AccesNonDitError: Une route n'a aucun accès, en a deux, ou demande un droit
-            qu'aucun module ne déclare.
+            qu'aucun module ne déclare ; ou un contrat ne cache pas un champ réservé.
     """
-    connus = {CONNECTE, PUBLIQUE, *catalogue_de(api)}
+    catalogue = catalogue_de(api)
+    connus = {CONNECTE, PUBLIQUE, *catalogue}
+    rendues: set[type[Forme]] = set()
+    for route in iter_route_contexts(api.routes):
+        formes(getattr(route, "response_model", None), rendues)
+    for declare in catalogue.values():
+        if declare.champ:
+            _verifier_le_champ(declare.nom, declare.champ, rendues)
     for route in iter_route_contexts(api.routes):
         dependances = cast("list[Any]", getattr(route, "dependencies", []))
         demandes = [d.dependency for d in dependances if isinstance(d.dependency, Acces)]
@@ -379,6 +388,40 @@ def verifier(api: FastAPI) -> None:
                 "dans app/modules/<nom>/droits.py,\n"
                 "  ou corrigez le nom."
             )
+
+
+def _verifier_le_champ(droit: str, champ: str, rendues: set[type[Forme]]) -> None:
+    """Refuse une API dont une réponse montrerait à tous un champ réservé.
+
+    Un champ du même nom dans le contrat d'un autre module n'est pas le même champ.
+
+    Args:
+        droit: Droit qui le réserve.
+        champ: Table et colonne, comme « factures.marge ».
+        rendues: Formes que les réponses de l'API contiennent.
+
+    Raises:
+        AccesNonDitError: Aucune réponse ne le cache, ou l'une d'elles le montre.
+    """
+    table, _, colonne = champ.partition(".")
+    gardiennes = {f for f in rendues if any(d == droit for _, d in champs_reserves(f))}
+    contrats = {f.__module__ for f in gardiennes} | {f"app.contrats.{table}"}
+    ouvertes = sorted(
+        forme.__name__
+        for forme in rendues
+        if forme.__module__ in contrats
+        and any(colonne in (nom, c.alias) for nom, c in forme.model_fields.items())
+        and colonne not in (nom for nom, _ in champs_reserves(forme))
+    )
+    if gardiennes and not ouvertes:
+        return
+    ou = f"au champ « {colonne} » de « {', '.join(ouvertes)} »" if ouvertes else "à ce champ"
+    raise AccesNonDitError(
+        f"Le droit « {droit} » réserve le champ « {colonne} », mais l'API le montrerait à tous.\n"
+        f"  Ajoutez « x-droit: {droit} » {ou} dans contrats/{table}.yaml, puis lancez "
+        "« kora gen »,\n"
+        "  ou retirez « champ » de ce droit."
+    )
 
 
 def _nommer(route: RouteContext) -> str:

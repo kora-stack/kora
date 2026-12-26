@@ -5,7 +5,7 @@ client les données d'un autre. Le contrôle est donc fait à chaque démarrage 
 la fin de chaque migration, et il refuse au moindre doute.
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
 import sqlalchemy as sa
 from sqlalchemy import Connection
@@ -52,6 +52,13 @@ _PORTEES = sa.text(r"""
     union
     select unnest(string_to_array(encode(tgargs, 'escape'), '\000'))
     from pg_trigger where tgname = 'kora_limiter'
+""")
+
+# Ce que « app.base.tables.reserver » a posé : la table, puis le droit et la colonne.
+_RESERVES = sa.text(r"""
+    select relname, string_to_array(encode(tgargs, 'escape'), '\000')
+    from pg_trigger join pg_class on pg_class.oid = tgrelid
+    where tgfoid = to_regproc('public.kora_reserver')
 """)
 
 
@@ -156,6 +163,52 @@ def exiger_les_portees(manquantes: list[str]) -> None:
             + "\nAppelez « limiter » pour leur table, dans une migration (app/base/tables.py), ou "
             "retirez « portee=True » de ces droits."
         )
+
+
+def reserves_manquantes(connexion: Connection, reserves: Mapping[str, str]) -> list[str]:
+    """Cherche les champs réservés que la base laisserait remplir par tous.
+
+    Args:
+        connexion: Connexion ouverte, avec n'importe quel compte de la base.
+        reserves: Champ de chaque droit qui en réserve un, comme « factures.marge ».
+
+    Returns:
+        Les noms de ces droits, par ordre alphabétique.
+    """
+    if not reserves:
+        return []
+    poses = {(droit, f"{table}.{colonne}") for table, (droit, colonne, *_) in _lire(connexion)}
+    return sorted(droit for droit, champ in reserves.items() if (droit, champ) not in poses)
+
+
+def exiger_les_reserves(manquants: list[str]) -> None:
+    """Refuse de continuer si un champ réservé ne l'est pas dans la base.
+
+    Args:
+        manquants: Ce que « reserves_manquantes » a trouvé.
+
+    Raises:
+        IsolationIncompleteError: La liste n'est pas vide.
+    """
+    if manquants:
+        raise IsolationIncompleteError(
+            "Ces droits réservent un champ, mais la base laisserait n'importe qui le remplir :\n"
+            + "\n".join(f"  - {droit}" for droit in manquants)
+            + "\nAppelez « reserver » pour ce champ, dans une migration (app/base/tables.py), ou "
+            "retirez « champ » de ces droits."
+        )
+
+
+def _lire(connexion: Connection) -> list[tuple[str, list[str]]]:
+    """Lit les champs que « reserver » a réservés.
+
+    Args:
+        connexion: Connexion ouverte.
+
+    Returns:
+        Pour chacun, sa table, puis son droit et sa colonne.
+    """
+    return [(table, valeurs) for table, valeurs in connexion.execute(_RESERVES)]
 
 
 def exiger(manques: list[str]) -> None:

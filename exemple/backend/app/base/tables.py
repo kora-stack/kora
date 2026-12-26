@@ -213,6 +213,46 @@ $$
 """
 
 
+RESERVE = "KO422"
+"""Code de l'erreur que lève PostgreSQL quand une personne remplit un champ réservé sans son droit.
+Le détail nomme la colonne."""
+
+SANS_LIMITE = '{"*": "toutes"}'
+"""Valeur de « kora.limites » quand l'application agit d'elle-même au nom d'une personne : tout est
+permis. Voir « app.base.portees.sans_limite »."""
+
+# Le premier argument est le droit, le second la colonne. Un droit réservé absent de
+# « kora.limites » est refusé : un oubli ferme. Une valeur vide n'efface rien : la page de cette
+# personne ne lui montre pas ce champ, et l'enverrait vide sans le savoir. Une valeur égale à celle
+# en place est refusée comme les autres : l'accepter dirait à qui l'essaie qu'il a deviné juste.
+_RESERVER = f"""
+create or replace function public.kora_reserver() returns trigger
+language plpgsql {CHEMIN}
+as $$
+declare
+    droits jsonb;
+    avant jsonb := 'null';
+    apres jsonb := to_jsonb(new) -> tg_argv[1];
+begin
+    if {COMPTE_COURANT} is null then
+        return new;
+    end if;
+    droits := nullif(current_setting('{LIMITES}', true), '')::jsonb;
+    if droits ->> tg_argv[0] = 'toutes' or droits ->> '*' = 'toutes' then
+        return new;
+    end if;
+    if apres <> 'null' then
+        raise exception 'champ réservé' using errcode = '{RESERVE}', detail = tg_argv[1];
+    end if;
+    if tg_op = 'UPDATE' then
+        avant := to_jsonb(old) -> tg_argv[1];
+    end if;
+    return jsonb_populate_record(new, jsonb_build_object(tg_argv[1], avant));
+end
+$$
+"""
+
+
 def creer_table_du_client(nom: str, *elements: sa.schema.SchemaItem) -> None:
     """Crée une table dont chaque client ne voit que ses lignes.
 
@@ -406,6 +446,57 @@ def ne_plus_limiter(table: str) -> None:
     """
     op.execute(f"drop trigger kora_limiter on {citer(table)}")
     op.execute(f"drop policy portee on {citer(table)}")
+
+
+def reserver(table: str, colonne: str, *, droit: str) -> None:
+    """Réserve un champ à qui a un droit, comme la marge d'une facture.
+
+    À appeler dans une migration, une fois la colonne créée. Elle doit pouvoir rester vide : qui
+    n'a pas le droit ajoute une ligne sans la remplir. Sans ce droit, une valeur donnée est refusée,
+    même si c'est celle en place, et l'API répond 422 sur ce champ. Une valeur vide laisse celle
+    d'avant.
+
+    Cette fonction protège l'écriture. Pour la lecture, le contrat porte « x-droit » sur ce champ
+    (app/forme.py). Le module déclare enfin le droit, avec « champ ». L'application refuse de
+    démarrer s'il manque l'un des trois.
+
+    Args:
+        table: Nom de la table.
+        colonne: Nom de la colonne.
+        droit: Droit de voir et de changer ce champ.
+
+    Example:
+        Un champ réservé ajouté à un module qui existe::
+
+            def upgrade() -> None:
+                op.add_column("factures", sa.Column("marge", sa.Numeric(14, 2)))
+                reserver("factures", "marge", droit="factures.marge")
+
+
+            def downgrade() -> None:
+                ne_plus_reserver("factures", "marge")
+                op.drop_column("factures", "marge")
+    """
+    op.execute(_RESERVER)
+    # « of » : un ordre qui ne nomme pas la colonne n'y touche pas, comme une mise à la corbeille.
+    op.execute(
+        f"create trigger {citer(f'kora_reserver_{colonne}')} "
+        f"before insert or update of {citer(colonne)} on {citer(table)} for each row "
+        f"execute function public.kora_reserver({_texte(droit)}, {_texte(colonne)})"
+    )
+
+
+def ne_plus_reserver(table: str, colonne: str) -> None:
+    """Défait « reserver » : qui peut modifier une ligne peut remplir ce champ.
+
+    À appeler dans « downgrade », même si la même migration retire la colonne : le déclencheur
+    resterait, et la migration ne pourrait plus remonter. Inutile si elle retire la table.
+
+    Args:
+        table: Nom de la table.
+        colonne: Nom de la colonne.
+    """
+    op.execute(f"drop trigger {citer(f'kora_reserver_{colonne}')} on {citer(table)}")
 
 
 def relier(table: str, champ: str, cible: str) -> None:

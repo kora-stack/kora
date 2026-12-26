@@ -186,6 +186,7 @@ class Politique:
         self._moteur = moteur
         self._noms = ROLES | {role.cle: role.nom for role in crees}
         self._limites = {role.cle: role.limites for role in crees}
+        self._reserves = {nom for nom, droit in catalogue.items() if droit.champ}
         self._droits: dict[str, set[str]] = {}
         for _, role, droit in moteur.get_policy():
             if droit != CONNECTE:
@@ -235,15 +236,20 @@ class Politique:
         return portees
 
     def limites(self, roles: Roles) -> dict[str, Portee]:
-        """Donne ce que ces rôles n'ouvrent qu'en partie, pour « dire_les_limites ».
+        """Donne à la base ce qu'elle doit savoir de ces rôles, pour « dire_les_limites ».
 
         Args:
             roles: Clés des rôles d'une personne.
 
         Returns:
-            La portée des droits qui ne valent pas pour tous les éléments, par nom.
+            La portée des droits qui ne valent pas pour tous les éléments, par nom, et « toutes »
+            pour chaque champ réservé qu'ils ouvrent.
         """
-        return {droit: portee for droit, portee in self.portees(roles).items() if portee != TOUTES}
+        return {
+            droit: portee
+            for droit, portee in self.portees(roles).items()
+            if portee != TOUTES or droit in self._reserves
+        }
 
     def sensible(self, roles: Roles) -> bool:
         """Dit si ces rôles exigent la double authentification.

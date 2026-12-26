@@ -95,6 +95,8 @@ async def lire(
     apres: UUID | None,
     phrases: Mapping[str, str],
     nombre: int = PAR_PAGE,
+    *,
+    reserves: Collection[str] = (),
 ) -> PageDuJournal:
     """Lit une page du journal, les lignes les plus récentes d'abord.
 
@@ -107,6 +109,8 @@ async def lire(
         apres: Dernière ligne déjà lue, ou None pour la première page.
         phrases: Ce que chaque droit permet, par nom de droit.
         nombre: Combien de lignes, au plus.
+        reserves: Champs que la personne n'a pas le droit de voir, comme « factures.marge ». Le
+            journal dit qu'ils ont changé, sans dire leurs valeurs.
 
     Returns:
         La page. Vide si « apres » n'est pas une ligne de ce client.
@@ -120,7 +124,7 @@ async def lire(
     traces = list(await session.scalars(voulues))
     lues = traces[:nombre]
     return PageDuJournal(
-        elements=await _decrire(session, lues, phrases),
+        elements=[_cacher(ligne, reserves) for ligne in await _decrire(session, lues, phrases)],
         suite=lues[-1].id if len(traces) > nombre else None,
     )
 
@@ -251,6 +255,32 @@ async def _decrire(
         )
         for trace in traces
     ]
+
+
+def _cacher(ligne: LigneDuJournal, reserves: Collection[str]) -> LigneDuJournal:
+    """Retire d'une ligne les valeurs que la personne ne peut pas voir.
+
+    Args:
+        ligne: La ligne, avec toutes ses valeurs.
+        reserves: Champs à cacher, comme « factures.marge ».
+
+    Returns:
+        La même ligne, où ces champs sont rangés avec ceux dont la valeur est cachée.
+    """
+    caches = {
+        colonne
+        for colonne in (*ligne.avant, *ligne.apres)
+        if f"{ligne.source}.{colonne}" in reserves
+    }
+    if not caches:
+        return ligne
+    return ligne.model_copy(
+        update={
+            "avant": {c: valeur for c, valeur in ligne.avant.items() if c not in caches},
+            "apres": {c: valeur for c, valeur in ligne.apres.items() if c not in caches},
+            "caches": sorted({*ligne.caches, *caches}),
+        }
+    )
 
 
 def _nom(trace: Trace, qui: Mapping[UUID, str], phrases: Mapping[str, str]) -> str | None:

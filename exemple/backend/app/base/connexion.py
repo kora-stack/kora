@@ -14,6 +14,7 @@ from collections.abc import (
     Callable,
     Collection,
     Generator,
+    Mapping,
     Sequence,
 )
 from contextlib import AbstractAsyncContextManager
@@ -31,8 +32,9 @@ from sqlalchemy.orm import Session, SessionTransaction
 from app.base import isolation, migrer
 from app.base.evenements import ABONNEMENTS, Abonnement
 from app.base.isolation import IsolationIncompleteError
-from app.base.portees import HorsDePorteeError
+from app.base.portees import HorsDePorteeError, refus_du_champ
 from app.base.tables import COMPTE, HORS_DE_PORTEE, LIMITES, REGLAGE
+from app.saisie import SaisieRefuseeError
 
 journal = logging.getLogger("app")
 
@@ -152,8 +154,8 @@ def _arret(erreur: SQLAlchemyError) -> TravailArreteError | None:
     return TravailArreteError(" ".join((erreur.statement or "").split()), occupe=occupe)
 
 
-def _hors_de_portee(erreur: SQLAlchemyError) -> HorsDePorteeError | None:
-    """Reconnaît le refus de « kora_limiter » (app/base/tables.py).
+def _refus_du_droit(erreur: SQLAlchemyError) -> HorsDePorteeError | SaisieRefuseeError | None:
+    """Reconnaît les refus de « kora_limiter » et de « kora_reserver » (app/base/tables.py).
 
     Args:
         erreur: Erreur levée pendant le travail.
@@ -163,9 +165,8 @@ def _hors_de_portee(erreur: SQLAlchemyError) -> HorsDePorteeError | None:
     """
     # SQLAlchemy entoure deux fois l'erreur d'asyncpg.
     origine = erreur.__cause__ and erreur.__cause__.__cause__
-    if getattr(origine, "sqlstate", None) != HORS_DE_PORTEE:
-        return None
-    return HorsDePorteeError(str(getattr(origine, "detail", "")))
+    code, detail = getattr(origine, "sqlstate", None), str(getattr(origine, "detail", ""))
+    return HorsDePorteeError(detail) if code == HORS_DE_PORTEE else refus_du_champ(erreur)
 
 
 class Base:
@@ -176,6 +177,7 @@ class Base:
         au_retour: Travail à faire à chaque retour de la base, avant toute demande, et au
             démarrage. Il reçoit de quoi ouvrir une session.
         portees: Droits qu'un rôle peut limiter à certains éléments, donnés par « creer_api ».
+        reserves: Droit de chaque champ réservé, avec ce champ, donnés de même.
             La base doit savoir appliquer chacun.
         abonnements: Qui écoute les modules, donné par « creer_api ». None tant que personne ne
             l'a dit : un module refuse alors d'enregistrer, plutôt que d'oublier un abonné.
@@ -190,6 +192,7 @@ class Base:
         """
         self.prete = False
         self.portees: Collection[str] = ()
+        self.reserves: Mapping[str, str] = {}
         self.au_retour: Callable[[OuvrirSession], Awaitable[None]] | None = None
         self.abonnements: Sequence[Abonnement] | None = None
         self._adresse = adresse
@@ -296,6 +299,9 @@ class Base:
                     isolation.exiger_les_portees(
                         await connexion.run_sync(isolation.portees_manquantes, self.portees)
                     )
+                    isolation.exiger_les_reserves(
+                        await connexion.run_sync(isolation.reserves_manquantes, self.reserves)
+                    )
         except Exception as erreur:
             if not est_une_perte(erreur):
                 raise
@@ -397,6 +403,7 @@ class Base:
             TravailArreteError: Une requête a duré plus de DUREE, ou attendu plus
                 d'ATTENTE_ELEMENT.
             HorsDePorteeError: La personne change un élément que ses droits ne lui laissent pas.
+            SaisieRefuseeError: Elle remplit un champ réservé sans en avoir le droit.
             SQLAlchemyError: PostgreSQL refuse ce que le bloc demande.
 
         Example:
@@ -429,6 +436,7 @@ class Base:
             BaseIndisponibleError: La base a été perdue en route.
             TravailArreteError: PostgreSQL a arrêté un travail trop long.
             HorsDePorteeError: La personne change un élément que ses droits ne lui laissent pas.
+            SaisieRefuseeError: Elle remplit un champ réservé sans en avoir le droit.
             SQLAlchemyError: PostgreSQL refuse ce que le bloc demande.
         """
         async with self._sessions() as session:
@@ -444,7 +452,7 @@ class Base:
                 # Seulement les erreurs de la base : un fichier absent, dans le code
                 # de la route, n'est pas une panne de PostgreSQL.
                 if not est_une_perte(erreur):
-                    if arret := _arret(erreur) or _hors_de_portee(erreur):
+                    if arret := _arret(erreur) or _refus_du_droit(erreur):
                         raise arret from erreur
                     raise
                 self._perdre(erreur)

@@ -18,9 +18,12 @@ from collections.abc import AsyncGenerator, Mapping
 from typing import Literal
 
 import sqlalchemy as sa
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.base.tables import LIMITES
+from app.base.tables import LIMITES, RESERVE, SANS_LIMITE
+from app.forme import tous_les_champs
+from app.saisie import SaisieRefuseeError
 
 type Portee = Literal["siennes", "equipe", "toutes"]
 """Éléments qu'un droit permet de toucher, du moins au plus."""
@@ -33,7 +36,10 @@ PORTEES: tuple[Portee, ...] = (SIENNES, EQUIPE, TOUTES)
 """Toutes les portées, de la plus étroite à la plus large."""
 
 type Limites = Mapping[str, Portee]
-"""Portée des droits limités d'une personne, par nom de droit. Un droit absent vaut pour tout."""
+"""Portée des droits limités d'une personne, par nom de droit. Un droit absent vaut pour tout.
+
+Le droit d'un champ réservé y est aussi, avec « toutes », quand la personne l'a. Absent, il est
+refusé (app.base.tables.reserver)."""
 
 _REGLER = sa.text("select set_config(:reglage, :valeur, true)")
 
@@ -81,11 +87,12 @@ async def dire_les_limites(session: AsyncSession, limites: Limites) -> None:
 
 @contextlib.asynccontextmanager
 async def sans_limite(session: AsyncSession) -> AsyncGenerator[None]:
-    """Fait voir et changer tous les éléments du client aux requêtes du bloc.
+    """Fait voir et changer tous les éléments du client, et leurs champs réservés, dans un bloc.
 
     Pour ce que l'application fait elle-même, et non la personne : le paiement ajouté par Awa
-    marque réglée une facture ajoutée par Koffi. Ne rendez pas ce que le bloc a lu à la personne.
-    Une erreur défait ce que le bloc a fait, et remet les limites.
+    marque réglée une facture ajoutée par Koffi, ou l'application calcule la marge d'une facture.
+    Ne rendez pas ce que le bloc a lu à la personne. Une erreur défait ce que le bloc a fait, et
+    remet les limites.
 
     Args:
         session: Session de la base.
@@ -102,8 +109,27 @@ async def sans_limite(session: AsyncSession) -> AsyncGenerator[None]:
     # Un point de reprise, comme pour la corbeille : y revenir rend au réglage sa valeur d'avant,
     # même quand la base refuse toute autre requête après une erreur.
     async with session.begin_nested():
-        avant = await session.scalar(sa.select(sa.func.current_setting(LIMITES, True)))
-        await session.execute(_REGLER, {"reglage": LIMITES, "valeur": "{}"})
-        yield
-        await session.flush()
-        await session.execute(_REGLER, {"reglage": LIMITES, "valeur": avant or ""})
+        # Le JSON aussi : une copie que l'application garde perdrait les champs réservés.
+        with tous_les_champs():
+            avant = await session.scalar(sa.select(sa.func.current_setting(LIMITES, True)))
+            await session.execute(_REGLER, {"reglage": LIMITES, "valeur": SANS_LIMITE})
+            yield
+            await session.flush()
+            await session.execute(_REGLER, {"reglage": LIMITES, "valeur": avant or ""})
+
+
+def refus_du_champ(erreur: SQLAlchemyError) -> SaisieRefuseeError | None:
+    """Reconnaît le refus de « kora_reserver » (app/base/tables.py).
+
+    Args:
+        erreur: Erreur levée pendant le travail.
+
+    Returns:
+        Le refus, qui nomme le champ, ou None si l'erreur dit autre chose.
+    """
+    # SQLAlchemy entoure deux fois l'erreur d'asyncpg.
+    origine = erreur.__cause__ and erreur.__cause__.__cause__
+    if getattr(origine, "sqlstate", None) != RESERVE:
+        return None
+    colonne = str(getattr(origine, "detail", ""))
+    return SaisieRefuseeError({colonne: "Vos rôles ne permettent pas de remplir ce champ."})

@@ -167,6 +167,9 @@ def fabriquer() -> dict[str, str]:
                 "--use-field-description",
                 # Une limite de longueur s'écrit alors d'une façon que pyright comprend.
                 "--use-annotated",
+                # Le droit d'un champ réservé suit ce champ jusqu'à app/forme.py.
+                "--field-extra-keys",
+                "x-droit",
                 # Un champ « date » garde son nom, au lieu de devenir « date_aliased ».
                 "--field-type-collision-strategy=rename-type",
                 # Sans date ni mise en forme extérieure, le résultat est toujours le

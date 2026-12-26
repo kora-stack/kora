@@ -1,17 +1,65 @@
 """Base des types que « kora gen » tire des contrats."""
 
+import contextlib
 import re
+from collections.abc import Generator
+from contextvars import ContextVar
 from datetime import date
 from decimal import Decimal
+from functools import cache
 from types import UnionType
-from typing import Annotated, Union, get_args, get_origin
+from typing import Annotated, Any, Union, cast, get_args, get_origin
 
-from pydantic import BaseModel, ValidationInfo, field_validator
+from pydantic import (
+    BaseModel,
+    SerializerFunctionWrapHandler,
+    ValidationInfo,
+    field_validator,
+    model_serializer,
+)
 from pydantic_core import PydanticCustomError
 
 # Seuls les chiffres 0 à 9 : « \d » accepterait ceux des autres écritures.
 SOMME = re.compile(r"-?[0-9]+(\.[0-9]+)?")
 JOUR = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+DROIT_DU_CHAMP = "x-droit"
+"""Ce qui réserve un champ, dans un contrat : le droit qu'il faut pour le voir."""
+
+# None : hors d'une demande, l'application travaille pour elle-même et voit tout.
+_OUVERTS: ContextVar[frozenset[str] | None] = ContextVar("kora_champs_ouverts", default=None)
+
+
+def ouvrir_les_champs(droits: frozenset[str]) -> None:
+    """Dit quels champs réservés la réponse à la demande en cours peut montrer.
+
+    Une route n'a rien à appeler : chaque demande commence sans aucun droit (app/securite.py), puis
+    « droit » et « connecte » donnent ceux de la personne.
+
+    Une tâche de fond lancée pendant la demande en hérite : un fichier qu'elle écrit pour la
+    personne ne montre pas plus que la page.
+
+    Args:
+        droits: Droits de la personne. Vide : aucun champ réservé ne sera montré.
+    """
+    _OUVERTS.set(droits)
+
+
+@contextlib.contextmanager
+def tous_les_champs() -> Generator[None]:
+    """Écrit les champs réservés dans le JSON, le temps d'un bloc.
+
+    Pour ce que l'application garde pour elle-même. « sans_limite » (app/base/portees.py) s'en
+    sert : il n'y a rien à appeler en plus.
+
+    Yields:
+        Rien.
+    """
+    avant = _OUVERTS.set(None)
+    try:
+        yield
+    finally:
+        _OUVERTS.reset(avant)
 
 
 class Forme(BaseModel):
@@ -22,7 +70,29 @@ class Forme(BaseModel):
     enregistrerait ne serait alors pas ce qui a été envoyé.
 
     Le code Python donne ses propres valeurs (`Decimal`, `date`), qui passent telles quelles.
+
+    Un champ que le contrat réserve à un droit (« x-droit ») est vide dans la réponse à qui ne l'a
+    pas. C'est fait ici, en écrivant le JSON : aucune route ne peut l'oublier.
     """
+
+    # Sans type de retour : Pydantic en ferait la forme annoncée de toutes les réponses.
+    @model_serializer(mode="wrap", when_used="json")
+    def _cacher_les_champs_reserves(self, ecrire: SerializerFunctionWrapHandler):  # noqa: ANN202
+        """Écrit l'objet, sans les valeurs que la personne ne peut pas voir.
+
+        Args:
+            ecrire: L'écriture ordinaire.
+
+        Returns:
+            L'objet, prêt pour le JSON.
+        """
+        rendu: dict[str, Any] = ecrire(self)
+        ouverts = _OUVERTS.get()
+        if ouverts is not None:
+            for nom, droit in champs_reserves(type(self)):
+                if nom in rendu and droit not in ouverts:
+                    rendu[nom] = None
+        return rendu
 
     @field_validator("*", mode="before")
     @classmethod
@@ -55,6 +125,43 @@ class Forme(BaseModel):
             # Le genre choisit la phrase, dans app/erreurs.py.
             raise PydanticCustomError(refus, "Écriture refusée par le contrat.")
         return valeur
+
+
+@cache
+def champs_reserves(forme: type[Forme]) -> tuple[tuple[str, str], ...]:
+    """Donne les champs réservés d'une forme.
+
+    Args:
+        forme: La forme, tirée d'un contrat.
+
+    Returns:
+        Le nom de chacun dans le code et dans le JSON, s'ils diffèrent, avec le droit demandé.
+    """
+    reserves: list[tuple[str, str]] = []
+    for nom, champ in forme.model_fields.items():
+        extra = champ.json_schema_extra
+        lus = cast("dict[str, object]", extra) if isinstance(extra, dict) else {}
+        droit = lus.get(DROIT_DU_CHAMP)
+        if isinstance(droit, str):
+            reserves += [(ecrit, droit) for ecrit in {nom, champ.alias or nom}]
+    return tuple(reserves)
+
+
+def formes(annotation: object, vues: set[type[Forme]]) -> None:
+    """Réunit les formes qu'une réponse peut contenir, à toute profondeur.
+
+    Args:
+        annotation: Type de la réponse, comme « list[Facture] | None ».
+        vues: Formes déjà trouvées ; celles-ci s'y ajoutent.
+    """
+    if isinstance(annotation, type) and issubclass(annotation, Forme):
+        if annotation not in vues:
+            vues.add(annotation)
+            for champ in annotation.model_fields.values():
+                formes(champ.annotation, vues)
+        return
+    for partie in get_args(annotation):
+        formes(partie, vues)
 
 
 def _suit(motif: re.Pattern[str], valeur: object) -> bool:

@@ -49,6 +49,8 @@ def catalogue() -> Catalogue:
         ([LIRE], "déjà déclaré"),
         ([Droit("ventes.gerer", "Gérer", lecture=True, sensible=True)], "sensible"),
         ([Droit("ventes.gerer", "Gérer", membre=True, sensible=True)], "sensible"),
+        ([Droit("ventes.marge", "Voir la marge", champ="marge")], "« table.colonne »"),
+        ([Droit("ventes.marge", "Voir la marge", champ="ventes.marge", portee=True)], "tous les"),
     ],
 )
 def test_un_droit_mal_declare_est_refuse(

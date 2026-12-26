@@ -1,6 +1,8 @@
 # Types issus de contrats/commun.yaml : modifiez le contrat, pas ce fichier, puis
 # lancez « kora gen ».
 
+from enum import StrEnum
+
 from app.forme import Forme
 from pydantic import AwareDatetime, ConfigDict
 
@@ -21,6 +23,43 @@ class ErreurDeChamp(Forme):
     """
     Raison du refus.
     """
+
+
+class Portee(StrEnum):
+    """
+    « siennes » : les éléments que la personne a ajoutés. « equipe » : aussi ceux des personnes qui partagent une équipe avec elle.
+    """
+
+    siennes = 'siennes'
+    equipe = 'equipe'
+
+
+class Limite(Forme):
+    """
+    Un droit qui ne vaut pas pour tous les éléments.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    droit: str
+    """
+    Nom du droit, comme « factures.lire ».
+    """
+    portee: Portee
+    """
+    « siennes » : les éléments que la personne a ajoutés. « equipe » : aussi ceux des personnes qui partagent une équipe avec elle.
+    """
+
+
+class AQui(StrEnum):
+    """
+    Qui l'a ajouté, vu de la personne connectée : elle-même, une personne de ses équipes, ou une autre. Vide pour qui n'a aucun droit limité : la réponse est alors la même pour tous, comme avant les portées. « equipe » n'est dit qu'à qui a un droit limité à son équipe. Il n'est pas obligatoire ici pour que les tests d'un module écrits avant lui restent justes.
+    """
+
+    moi = 'moi'
+    equipe = 'equipe'
+    autre = 'autre'
 
 
 class Suivi(Forme):
@@ -58,6 +97,10 @@ class Suivi(Forme):
     efface_le: AwareDatetime | None
     """
     Date à partir de laquelle il ne pourra plus revenir. null hors de la corbeille.
+    """
+    a_qui: AQui | None = None
+    """
+    Qui l'a ajouté, vu de la personne connectée : elle-même, une personne de ses équipes, ou une autre. Vide pour qui n'a aucun droit limité : la réponse est alors la même pour tous, comme avant les portées. « equipe » n'est dit qu'à qui a un droit limité à son équipe. Il n'est pas obligatoire ici pour que les tests d'un module écrits avant lui restent justes.
     """
 
 

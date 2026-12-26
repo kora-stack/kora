@@ -44,6 +44,8 @@ class Droit:
         lecture: Vrai si le rôle « Lecteur » l'a.
         membre: Vrai si le rôle « Membre » l'a.
         sensible: Vrai si l'avoir exige la double authentification.
+        portee: Vrai si un rôle peut le limiter aux éléments de la personne ou de son équipe. La
+            migration du module appelle alors « app.base.tables.limiter ».
     """
 
     nom: str
@@ -51,6 +53,7 @@ class Droit:
     lecture: bool = False
     membre: bool = False
     sensible: bool = False
+    portee: bool = False
 
 
 class Catalogue(Mapping[str, Droit]):

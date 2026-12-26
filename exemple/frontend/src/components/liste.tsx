@@ -513,7 +513,7 @@ export function Ligne({
   note?: string;
   modifier?: (() => Promise<void>) | undefined;
   supprimer?: (() => void) | undefined;
-  remettre?: () => Promise<void>;
+  remettre?: (() => Promise<void>) | undefined;
 }) {
   const { faire, erreur, occupe } = useGeste();
   const changements = suivi && montrerSuivi(suivi, feminin);

@@ -33,6 +33,7 @@ from app import horloge
 from app.base import migrer
 from app.base.connexion import Base
 from app.base.modeles import DuClient, Modele
+from app.base.portees import TOUTES, Limites
 from app.base.tables import creer_table_du_client
 from app.comptes.gestion import donner_les_roles
 from app.comptes.modeles import Compte
@@ -425,7 +426,9 @@ async def creer_compte(
     return compte
 
 
-async def creer_role(base: Base, client: UUID, nom: str, *droits: str) -> str:
+async def creer_role(
+    base: Base, client: UUID, nom: str, *droits: str, limites: Limites | None = None
+) -> str:
     """Ajoute un rôle à un client, sans passer par l'API.
 
     Args:
@@ -433,15 +436,19 @@ async def creer_role(base: Base, client: UUID, nom: str, *droits: str) -> str:
         client: Le client.
         nom: Nom du rôle.
         *droits: Ses droits.
+        limites: Portée de ceux qui ne valent pas pour tous les éléments.
 
     Returns:
         La clé du rôle.
     """
-    role = Role(nom=nom)
+    role, portees = Role(nom=nom), limites or {}
     async with base.session(client) as session:
         session.add(role)
         await session.flush()
-        session.add_all(DroitDuRole(role_id=role.id, droit=droit) for droit in droits)
+        session.add_all(
+            DroitDuRole(role_id=role.id, droit=droit, portee=portees.get(droit, TOUTES))
+            for droit in droits
+        )
         await changer_de_version(session)
     return str(role.id)
 

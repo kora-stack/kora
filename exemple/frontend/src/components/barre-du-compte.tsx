@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { envoyer, ErreurApi } from "@/lib/api";
 import { effacerLesBrouillons } from "@/lib/brouillons";
 import type { EntreeDeMenu } from "@/lib/menu";
-import { aller, COMPTE, CONNEXION, JOURNAL, ROLES, UTILISATEURS } from "@/lib/navigation";
+import { aller, COMPTE, CONNEXION, EQUIPES, JOURNAL, ROLES, UTILISATEURS } from "@/lib/navigation";
 import { MODULES } from "@/modules/registre";
 
 /** Pages de la barre, avec le droit que chacune demande : celles des modules d'abord. */
@@ -18,6 +18,7 @@ const PAGES: EntreeDeMenu[] = [
   ...MODULES,
   { adresse: UTILISATEURS, titre: "Utilisateurs", droit: "comptes.gerer" },
   { adresse: ROLES, titre: "Rôles", droit: "roles.gerer" },
+  { adresse: EQUIPES, titre: "Équipes", droit: "equipes.gerer" },
   { adresse: JOURNAL, titre: "Journal", droit: "journal.lire" },
 ];
 

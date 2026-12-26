@@ -1,5 +1,6 @@
-/** Mots du journal pour les comptes et les rôles. Ceux des modules viennent de leur dossier. */
+/** Mots du journal pour les comptes, les rôles et les équipes. Ceux des modules viennent de leur dossier. */
 import type { TableDuJournal } from "@/lib/journal";
+import { nommerLaPortee } from "@/lib/portees";
 import { JOURNAUX } from "@/modules/registre";
 
 const ROLES = { administrateur: "Administrateur", membre: "Membre", lecteur: "Lecteur" };
@@ -39,5 +40,31 @@ export const TABLES: TableDuJournal[] = [
   },
   { table: "roles", titre: "Rôles", champs: { nom: ["Nom", "texte"], cree_le: null } },
   // Le nom du droit et celui du rôle sont déjà dans la phrase.
-  { table: "droits_des_roles", titre: "Rôles", champs: { role_id: null, droit: null } },
+  {
+    table: "droits_des_roles",
+    titre: "Rôles",
+    champs: {
+      role_id: null,
+      droit: null,
+      portee: [
+        "Pour",
+        {
+          siennes: nommerLaPortee("siennes"),
+          equipe: nommerLaPortee("equipe"),
+          toutes: nommerLaPortee("toutes"),
+        },
+      ],
+    },
+  },
+  { table: "equipes", titre: "Équipes", champs: { nom: ["Nom", "texte"] } },
+  {
+    table: "membres_des_equipes",
+    titre: "Équipes",
+    nom: "equipe_id",
+    phrases: {
+      ajoute: "a mis {fiche} dans l'équipe {nom}",
+      supprime: "a retiré {fiche} de l'équipe {nom}",
+    },
+    champs: { equipe_id: null, compte_id: null },
+  },
 ];

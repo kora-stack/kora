@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
@@ -18,11 +18,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit.droits import LIRE as LIRE_LE_JOURNAL
 from app.base.audit import Trace
 from app.base.connexion import Base
+from app.base.portees import Limites
 from app.comptes import roles
 from app.comptes.acces import droit
-from app.comptes.droits import GERER_LES_COMPTES, GERER_LES_ROLES
+from app.comptes.droits import GERER_LES_COMPTES, GERER_LES_EQUIPES, GERER_LES_ROLES
 from app.droits.catalogue import Droit, declarer
-from app.droits.modeles import ADMINISTRATEUR, LECTEUR, MEMBRE, ROLES, DroitDuRole
+from app.droits.modeles import (
+    ADMINISTRATEUR,
+    LECTEUR,
+    MEMBRE,
+    ROLES,
+    DroitDuRole,
+    VersionDuRole,
+)
+from app.droits.politique import Politique
 from app.erreurs import ProblemeError
 from app.principal import assembler
 from tests.donnees import Horloge, creer_role, navigateur, ouverte, socle
@@ -46,7 +55,10 @@ def avec_des_factures(scene: Scene, *droits: Droit) -> FastAPI:
     declarer(
         api,
         "Factures",
-        [Droit(LIRE, "Voir les factures", lecture=True), Droit(REGLER, "Régler", membre=True)],
+        [
+            Droit(LIRE, "Voir les factures", lecture=True, portee=True),
+            Droit(REGLER, "Régler", membre=True),
+        ],
     )
     declarer(api, "Autres", droits)
     api.add_api_route("/api/factures-de-test", lambda: "lues", dependencies=[droit(LIRE)])
@@ -108,6 +120,7 @@ def test_les_droits_se_lisent_par_module(chef: TestClient) -> None:
         "phrase": "Voir les factures",
         "sensible": False,
         "permis": True,
+        "portee": "toutes",
     }
     assert all(d["sensible"] for m in modules[:2] for d in m["droits"])
 
@@ -122,10 +135,13 @@ def test_creer_modifier_et_supprimer_un_role(scene: Scene, chef: TestClient) -> 
         "nom": "Comptable",
         "fourni": False,
         "droits": [LIRE],
+        "limites": [],
         "comptes": 0,
         "modifiable": True,
+        "version": 1,
     }
     assert liste(chef)["Administrateur"]["comptes"] == 1
+    assert liste(chef)["Administrateur"]["version"] == 0
 
     scene.inscrire(role=cle)
     with ouvrir(scene, avec_des_factures(scene)) as visite:
@@ -162,6 +178,290 @@ def test_creer_modifier_et_supprimer_un_role(scene: Scene, chef: TestClient) -> 
             return len((await session.scalars(sa.select(DroitDuRole))).all())
 
     assert scene.faire(restes) == 0
+
+
+def test_l_apercu_dit_qui_perd_quoi(scene: Scene, chef: TestClient) -> None:
+    caisse = chef.post("/api/roles", json={"nom": "Caisse", "droits": [LIRE, REGLER]}).json()["cle"]
+    adresse = f"/api/roles/{caisse}/apercu"
+
+    def perdus(*droits: str) -> list[dict[str, Any]]:
+        """Demande l'aperçu.
+
+        Args:
+            *droits: Droits que « Caisse » garderait.
+
+        Returns:
+            Les droits perdus.
+        """
+        reponse = chef.post(adresse, json={"nom": "Caisse", "droits": droits})
+        assert reponse.status_code == 200, reponse.text
+        return reponse.json()
+
+    # Personne n'a encore ce rôle : personne ne perd rien.
+    assert perdus() == []
+    scene.inscrire("awa@exemple.ci", role=caisse, nom="Awa")
+    # « Lecteur » lui laisse voir les factures, et « Membre » lui laisse aussi les régler.
+    scene.inscrire("koffi@exemple.ci", role=[LECTEUR, caisse], nom="Koffi")
+    scene.inscrire("issa@exemple.ci", role=[caisse, MEMBRE], nom="Issa")
+    assert perdus(LIRE, REGLER) == []
+    assert perdus(REGLER) == [
+        {
+            "phrase": "Voir les factures",
+            "reste": "rien",
+            "noms": ["Awa", "Issa"],
+            "nombre": 2,
+            "moi": False,
+            "administrateurs_seuls": False,
+        }
+    ]
+    voir, regler = perdus()
+    assert (voir["noms"], regler["noms"]) == (["Awa", "Issa"], ["Awa", "Koffi"])
+    # Rien n'a changé.
+    assert liste(chef)["Caisse"]["droits"] == [LIRE, REGLER]
+
+
+def test_l_apercu_compte_au_dela_de_cinq_et_previent_du_dernier(
+    scene: Scene, chef: TestClient
+) -> None:
+    caisse = chef.post("/api/roles", json={"nom": "Caisse", "droits": [REGLER]}).json()["cle"]
+    for nom in ("Zoé", "awa", "Bintou", "Chantal", "David", "Éva"):
+        scene.inscrire(f"{ord(nom[0])}@exemple.ci", role=caisse, nom=nom)
+    scene.inscrire("sans-nom@exemple.ci", role=[caisse, LECTEUR], nom="")
+    parti = scene.inscrire("parti@exemple.ci", role=caisse, nom="Aaron")
+    assert chef.put(f"/api/utilisateurs/{parti.id}/actif", json={"actif": False}).status_code == 204
+
+    demande: dict[str, object] = {"nom": "Caisse", "droits": []}
+    [regler] = chef.post(f"/api/roles/{caisse}/apercu", json=demande).json()
+
+    assert regler["noms"] == ["awa", "Bintou", "Chantal", "David", "Éva"]
+    assert regler["nombre"] == 7
+    # Le rôle « Membre » le permet aussi, mais personne ne l'a.
+    assert regler["administrateurs_seuls"] is True
+
+
+def test_l_apercu_previent_qui_se_retire_un_droit(scene: Scene) -> None:
+    gerant = scene.faire(lambda base: creer_role(base, scene.acme, "Gérant", GERER_LES_ROLES))
+    scene.inscrire(role=gerant, nom="Awa")
+    with ouvrir(scene, avec_des_factures(scene)) as visite:
+        connecter(visite)
+        demande: dict[str, object] = {"nom": "Gérant", "droits": []}
+        [perdu] = visite.post(f"/api/roles/{gerant}/apercu", json=demande).json()
+        assert (perdu["moi"], perdu["noms"]) == (True, ["Awa"])
+
+
+def test_les_versions_d_un_role_et_le_retour(chef: TestClient) -> None:
+    cle = chef.post("/api/roles", json={"nom": "Caisse", "droits": [REGLER, LIRE]}).json()["cle"]
+    adresse = f"/api/roles/{cle}"
+    assert chef.put(adresse, json={"nom": "Caisse", "droits": [LIRE]}).status_code == 204
+    # Rien de changé : pas de version de plus.
+    assert chef.put(adresse, json={"nom": "Caisse", "droits": [LIRE]}).status_code == 204
+    chef.put(adresse, json={"nom": "Caisse du soir", "droits": [LIRE]})
+
+    versions = chef.get(f"{adresse}/versions").json()
+
+    assert [(v["numero"], v["nom"], v["droits"]) for v in versions] == [
+        (3, "Caisse du soir", [LIRE]),
+        (2, "Caisse", [LIRE]),
+        (1, "Caisse", [LIRE, REGLER]),
+    ]
+    moi = chef.get("/api/session").json()["compte"]["nom"]
+    assert {v["auteur"] for v in versions} == {moi}
+    assert all(v["le"] for v in versions)
+    # Y revenir en fait une de plus.
+    premiere = {"nom": versions[2]["nom"], "droits": versions[2]["droits"], "version": 3}
+    assert chef.put(adresse, json=premiere).status_code == 204
+    caisse = liste(chef)["Caisse"]
+    assert (caisse["version"], caisse["droits"]) == (4, [LIRE, REGLER])
+    # Un rôle supprimé emporte ses versions.
+    assert chef.delete(adresse).status_code == 204
+    assert chef.get(f"{adresse}/versions").status_code == 404
+
+
+def test_un_role_change_par_un_collegue_ne_s_ecrase_pas(chef: TestClient) -> None:
+    cle = chef.post("/api/roles", json={"nom": "Caisse", "droits": []}).json()["cle"]
+    adresse = f"/api/roles/{cle}"
+    chef.put(adresse, json={"nom": "Caisse", "droits": [LIRE], "version": 1})
+    refus = chef.put(adresse, json={"nom": "Caisse", "droits": [REGLER], "version": 1})
+    assert (refus.status_code, "vient de changer" in refus.json()["detail"]) == (409, True)
+    assert liste(chef)["Caisse"]["droits"] == [LIRE]
+    # La même demande, refaite après une coupure du réseau, est déjà faite.
+    encore = chef.put(adresse, json={"nom": "Caisse", "droits": [LIRE], "version": 1})
+    assert encore.status_code == 204
+
+
+def test_la_liste_ne_melange_pas_deux_versions(
+    scene: Scene, chef: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Un collègue enregistre pendant que la liste se lit : elle dit tout l'ancien état."""
+    cle = chef.post("/api/roles", json={"nom": "Caisse", "droits": [LIRE, REGLER]}).json()["cle"]
+    compter = roles.compter
+
+    async def compter_apres_un_collegue(session: AsyncSession) -> dict[str, int]:
+        """Compte, juste après le changement du collègue.
+
+        Args:
+            session: Session de la base.
+
+        Returns:
+            Le nombre de personnes de chaque rôle.
+        """
+        await session.execute(sa.delete(DroitDuRole).where(DroitDuRole.droit == REGLER))
+        session.add(VersionDuRole(role_id=UUID(cle), numero=2, nom="Caisse", droits=[LIRE]))
+        await session.flush()
+        return await compter(session)
+
+    monkeypatch.setattr(roles, "compter", compter_apres_un_collegue)
+    lue = liste(chef)["Caisse"]
+    assert (lue["droits"], lue["version"]) == ([LIRE, REGLER], 1)
+    # L'enregistrer telle quelle est donc refusé, au lieu de rendre « Régler ».
+    saisi = {"nom": "Caisse du soir", "droits": lue["droits"], "version": lue["version"]}
+    assert chef.put(f"/api/roles/{cle}", json=saisi).status_code == 409
+
+
+def test_l_apercu_ne_demande_rien_a_casbin_pour_chaque_groupe(
+    scene: Scene, chef: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sinon, avec beaucoup de rôles, l'application entière attend pendant des secondes."""
+    caisse = chef.post("/api/roles", json={"nom": "Caisse", "droits": [LIRE]}).json()["cle"]
+    for numero, autres in enumerate(([], [MEMBRE], [LECTEUR], [MEMBRE, LECTEUR])):
+        scene.inscrire(f"{numero}@exemple.ci", role=[caisse, *autres])
+    questions: list[str] = []
+    permet = Politique.permet
+
+    def compter(politique: Politique, siens: list[str], voulu: str) -> bool:
+        """Compte les questions posées.
+
+        Args:
+            politique: La politique.
+            siens: Clés des rôles.
+            voulu: Le droit.
+
+        Returns:
+            La réponse de Casbin.
+        """
+        questions.append(voulu)
+        return permet(politique, siens, voulu)
+
+    monkeypatch.setattr(Politique, "permet", compter)
+    demande: dict[str, object] = {"nom": "Caisse", "droits": []}
+    [perdu] = chef.post(f"/api/roles/{caisse}/apercu", json=demande).json()
+    assert perdu["nombre"] == 2
+    # Celle de la route, et rien d'autre.
+    assert questions == [GERER_LES_ROLES]
+
+
+def test_l_apercu_refuse_deja_un_nom_pris(chef: TestClient) -> None:
+    cle = chef.post("/api/roles", json={"nom": "Caisse", "droits": [LIRE]}).json()["cle"]
+    refus = chef.post(f"/api/roles/{cle}/apercu", json={"nom": "Membre", "droits": []})
+    assert refus.status_code == 409
+    assert [erreur["champ"] for erreur in refus.json()["erreurs"]] == ["body.nom"]
+
+
+def test_les_versions_et_l_apercu_ont_les_memes_refus(scene: Scene, chef: TestClient) -> None:
+    saisi = {"nom": "Fort", "droits": [GERER_LES_COMPTES]}
+    fort = chef.post("/api/roles", json=saisi).json()["cle"]
+    gerant = scene.faire(lambda base: creer_role(base, scene.acme, "Gérant", GERER_LES_ROLES))
+    scene.inscrire(role=gerant)
+    vide: dict[str, object] = {"nom": "x", "droits": []}
+    with ouvrir(scene, avec_des_factures(scene)) as visite:
+        connecter(visite)
+        for cle, code in ((fort, 403), (ADMINISTRATEUR, 409), ("invente", 404)):
+            assert visite.get(f"/api/roles/{cle}/versions").status_code == code
+            assert visite.post(f"/api/roles/{cle}/apercu", json=vide).status_code == code
+        trop = {"nom": "x", "droits": [LIRE]}
+        assert visite.post(f"/api/roles/{gerant}/apercu", json=trop).status_code == 403
+
+
+def test_un_role_limite_un_droit(chef: TestClient) -> None:
+    """La limite se pose, reste si l'on n'en parle pas, se garde dans les versions, et s'enlève."""
+    siennes = [{"droit": LIRE, "portee": "siennes"}]
+    saisi = {"nom": "Caisse", "droits": [LIRE, REGLER], "limites": siennes}
+    cle = chef.post("/api/roles", json=saisi).json()["cle"]
+    adresse = f"/api/roles/{cle}"
+    assert liste(chef)["Caisse"]["limites"] == siennes
+    # Un programme d'avant les portées n'en dit rien : il ne doit pas tout ouvrir sans le savoir.
+    chef.put(adresse, json={"nom": "Caisse", "droits": [LIRE]})
+    assert liste(chef)["Caisse"]["limites"] == siennes
+    chef.put(adresse, json={"nom": "Caisse", "droits": [LIRE], "limites": []})
+    assert liste(chef)["Caisse"]["limites"] == []
+    versions = chef.get(f"{adresse}/versions").json()
+    assert [version["limites"] for version in versions] == [[], siennes, siennes]
+
+
+def test_un_droit_sans_portee_ne_se_limite_pas(chef: TestClient) -> None:
+    limites = [{"droit": REGLER, "portee": "siennes"}]
+    refus = chef.post("/api/roles", json={"nom": "A", "droits": [REGLER], "limites": limites})
+    assert (refus.status_code, refus.json()["erreurs"][0]["champ"]) == (422, "body.limites")
+    portees = {d["nom"]: d["portee"] for m in chef.get("/api/droits").json() for d in m["droits"]}
+    assert (portees[LIRE], portees[REGLER]) == ("toutes", "fixe")
+
+
+def test_on_ne_donne_pas_plus_large_que_soi(scene: Scene, chef: TestClient) -> None:
+    equipe = [{"droit": LIRE, "portee": "equipe"}]
+    saisi = {"nom": "Gérant", "droits": [GERER_LES_ROLES, LIRE], "limites": equipe}
+    gerant = chef.post("/api/roles", json=saisi).json()["cle"]
+    chef.post("/api/roles", json={"nom": "Large", "droits": [LIRE]})
+    scene.inscrire(role=gerant)
+    with ouvrir(scene, avec_des_factures(scene)) as visite:
+        connecter(visite)
+        assert visite.get("/api/session").json()["compte"]["limites"] == equipe
+        assert not liste(visite)["Large"]["modifiable"]
+        for nom, limites, code in (
+            ("A", [], 403),
+            ("B", equipe, 201),
+            ("C", [{"droit": LIRE, "portee": "siennes"}], 201),
+        ):
+            nouveau = {"nom": nom, "droits": [LIRE], "limites": limites}
+            assert visite.post("/api/roles", json=nouveau).status_code == code
+
+
+def test_deux_roles_donnent_la_portee_la_plus_large(scene: Scene, chef: TestClient) -> None:
+    crees = [
+        chef.post(
+            "/api/roles",
+            json={"nom": portee, "droits": [LIRE], "limites": [{"droit": LIRE, "portee": portee}]},
+        ).json()["cle"]
+        for portee in ("siennes", "equipe")
+    ]
+    scene.inscrire("un@exemple.ci", role=crees)
+    scene.inscrire("deux@exemple.ci", role=[*crees, LECTEUR])
+    attendues: dict[str, list[dict[str, str]]] = {
+        "un@exemple.ci": [{"droit": LIRE, "portee": "equipe"}],
+        "deux@exemple.ci": [],
+    }
+    for email, limites in attendues.items():
+        with ouvrir(scene, avec_des_factures(scene)) as visite:
+            connecter(visite, email)
+            assert visite.get("/api/session").json()["compte"]["limites"] == limites
+
+
+def test_l_apercu_dit_une_portee_reduite(scene: Scene, chef: TestClient) -> None:
+    caisse = chef.post("/api/roles", json={"nom": "Caisse", "droits": [LIRE]}).json()["cle"]
+    equipe = chef.post(
+        "/api/roles",
+        json={"nom": "Équipe", "droits": [LIRE], "limites": [{"droit": LIRE, "portee": "equipe"}]},
+    ).json()["cle"]
+    scene.inscrire("awa@exemple.ci", role=caisse, nom="Awa")
+    scene.inscrire("koffi@exemple.ci", role=[caisse, equipe], nom="Koffi")
+    scene.inscrire("issa@exemple.ci", role=[caisse, LECTEUR], nom="Issa")
+
+    def apercu(**plus: object) -> list[tuple[str, list[str]]]:
+        """Demande qui y perd.
+
+        Args:
+            **plus: Ce qui change dans le rôle.
+
+        Returns:
+            Ce qui reste, et les noms.
+        """
+        saisi = {"nom": "Caisse", "droits": [LIRE], "limites": []} | plus
+        lues = chef.post(f"/api/roles/{caisse}/apercu", json=saisi).json()
+        return [(perte["reste"], perte["noms"]) for perte in lues]
+
+    assert apercu() == []
+    siennes = [{"droit": LIRE, "portee": "siennes"}]
+    assert apercu(limites=siennes) == [("siennes", ["Awa"]), ("equipe", ["Koffi"])]
+    assert apercu(droits=[]) == [("rien", ["Awa"]), ("equipe", ["Koffi"])]
 
 
 def test_modifier_un_role_ne_note_que_ce_qui_change(scene: Scene, chef: TestClient) -> None:
@@ -252,6 +552,9 @@ def test_un_autre_client_garde_ses_roles(scene: Scene, chef: TestClient) -> None
     assert "Comptable" not in liste(chef)
     assert chef.delete(f"/api/roles/{ailleurs}").status_code == 404
     assert chef.put(f"/api/roles/{ailleurs}", json={"nom": "X", "droits": []}).status_code == 404
+    vide: dict[str, object] = {"nom": "X", "droits": []}
+    assert chef.post(f"/api/roles/{ailleurs}/apercu", json=vide).status_code == 404
+    assert chef.get(f"/api/roles/{ailleurs}/versions").status_code == 404
     # Le même nom ne gêne pas d'un client à l'autre.
     assert chef.post("/api/roles", json={"nom": "Comptable", "droits": []}).status_code == 201
 
@@ -269,6 +572,7 @@ def test_on_ne_donne_pas_un_droit_que_l_on_n_a_pas(scene: Scene, chef: TestClien
         assert permis == {
             GERER_LES_COMPTES: False,
             GERER_LES_ROLES: True,
+            GERER_LES_EQUIPES: False,
             LIRE_LE_JOURNAL: False,
             LIRE: True,
             REGLER: False,
@@ -322,7 +626,12 @@ def test_sans_le_droit_ou_sans_preuve_rien_ne_se_fait(
     scene: Scene, chef: TestClient, horloge: Horloge
 ) -> None:
     cle = chef.post("/api/roles", json={"nom": "Comptable", "droits": []}).json()["cle"]
-    lectures = [("GET", "/api/roles"), ("GET", "/api/droits")]
+    lectures = [
+        ("GET", "/api/roles"),
+        ("GET", "/api/droits"),
+        ("GET", f"/api/roles/{cle}/versions"),
+        ("POST", f"/api/roles/{cle}/apercu"),
+    ]
     ecritures = [
         ("POST", "/api/roles"),
         ("PUT", f"/api/roles/{cle}"),
@@ -400,7 +709,7 @@ def test_un_changement_manque_ne_reste_pas_en_memoire(
 
     donner = roles._donner  # pyright: ignore[reportPrivateUsage]
 
-    async def echouer(session: AsyncSession, role: UUID, droits: Collection[str]) -> None:
+    async def echouer(session: AsyncSession, role: UUID, droits: Limites) -> None:
         """Échoue une fois les droits et le nouveau numéro écrits, avant leur validation.
 
         Args:

@@ -16,20 +16,23 @@ import { BandeauDeSecours, RELECTURE } from "@/components/bandeau-de-secours";
 import { useSessionPartagee } from "@/components/session-partagee";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
+import type { Suivi } from "@/contrats/commun";
 import type { MonCompte, SessionCourante } from "@/contrats/comptes";
 import { BASE_ARRETEE, DROITS_CHANGES, ErreurApi, lire } from "@/lib/api";
 import { effacerLesBrouillons } from "@/lib/brouillons";
 import { aller, allerALaConnexion, COMPTE } from "@/lib/navigation";
+import { comprend, porteeDe } from "@/lib/portees";
 
 /** Ce qu'une page sait de la personne connectée. */
 interface Personne {
   /** Son compte. */
   compte: MonCompte;
   /**
-   * Dit si un de ses rôles donne un droit, comme « factures.lire ». Pour cacher un bouton qui ne
-   * servirait à rien : c'est l'API qui protège.
+   * Dit si un de ses rôles donne un droit, comme « factures.lire ». Avec le suivi d'un élément,
+   * dit s'il le donne pour cet élément : un rôle peut le limiter aux siens ou à ceux de son
+   * équipe. Pour cacher un bouton qui ne servirait à rien : c'est l'API qui protège.
    */
-  peut: (droit: string) => boolean;
+  peut: (droit: string, suivi?: Pick<Suivi, "a_qui">) => boolean;
   /** Vrai s'il lui reste à activer la double authentification. */
   protectionManquante: boolean;
   /**
@@ -182,7 +185,9 @@ export function Connecte({ children }: { children: ReactNode }) {
     <Contexte
       value={{
         compte,
-        peut: (droit) => compte.droits.includes(droit),
+        peut: (droit, suivi) =>
+          compte.droits.includes(droit) &&
+          (!suivi || comprend(porteeDe(compte.limites, droit), suivi)),
         protectionManquante,
         secours,
         actualiser,

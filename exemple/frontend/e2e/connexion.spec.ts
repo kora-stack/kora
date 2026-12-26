@@ -37,6 +37,55 @@ async function tientDansLaPage(page: Page) {
   expect(depasse).toBe(0);
 }
 
+/**
+ * Donne un droit à un rôle, le lui retire après avoir lu qui le perd, puis revient en arrière.
+ *
+ * @param page - Une page de l'administrateur.
+ * @param role - Nom du rôle, qui n'a encore aucun droit.
+ * @param personne - Nom de la seule personne qui l'a.
+ */
+async function changerSansSurprise(page: Page, role: string, personne: string) {
+  const fenetre = page.getByRole("dialog");
+  const droit = fenetre.getByRole("checkbox", { name: /Voir les utilisateurs/ });
+  const ouvrir = async (bouton: string) => {
+    const liste = page.getByRole("list", { name: "Rôles" });
+    const bloc = liste.getByRole("listitem").filter({ hasText: role });
+    // La liste est relue après chaque geste.
+    await expect(bloc).toBeVisible();
+    if (!(await bloc.getByRole("button", { name: bouton }).isVisible())) {
+      await bloc.getByText(role).click();
+    }
+    await bloc.getByRole("button", { name: bouton }).click();
+  };
+  await page.getByRole("link", { name: "Rôles" }).click();
+  // Personne n'y perd : la page enregistre sans rien demander.
+  await ouvrir("Modifier");
+  await droit.check();
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(fenetre).toHaveCount(0);
+
+  await ouvrir("Modifier");
+  await droit.uncheck();
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(fenetre).toContainText(`${personne} ne pourra plus.`);
+  await tientDansLaPage(page);
+  // Renoncer rend la saisie, telle quelle.
+  await page.getByRole("button", { name: "Annuler" }).click();
+  await expect(droit).not.toBeChecked();
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Changer le rôle" }).click();
+  await expect(fenetre).toHaveCount(0);
+
+  await ouvrir("Versions");
+  await expect(fenetre).toContainText("Version 3, celle d'aujourd'hui");
+  await tientDansLaPage(page);
+  await page.getByRole("button", { name: "Revenir à la version 2" }).click();
+  await expect(fenetre).toHaveCount(0);
+  await ouvrir("Modifier");
+  await expect(droit).toBeChecked();
+  await page.keyboard.press("Escape");
+}
+
 // Le second parcours a besoin du compte que le premier crée.
 test.describe.configure({ mode: "serial" });
 
@@ -184,7 +233,10 @@ test("un rôle, une invitation, puis un compte désactivé", async ({ browser, p
   await koffi.goto("/utilisateurs/");
   await expect(koffi.getByText("ne donne pas accès à cette page")).toBeVisible();
 
+  await changerSansSurprise(page, role, "Koffi Yao");
+
   // Son compte est désactivé : sa page suivante le mène à la connexion.
+  await page.getByRole("link", { name: "Utilisateurs" }).click();
   await page.getByLabel("Chercher un nom ou une adresse").fill("yao");
   await page.getByText("Koffi Yao").click();
   await page.getByRole("button", { name: "Désactiver" }).click();

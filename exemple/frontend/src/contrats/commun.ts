@@ -49,6 +49,20 @@ export type ErreurDeChamp = {
 };
 
 /**
+ * Un droit qui ne vaut pas pour tous les éléments.
+ */
+export type Limite = {
+    /**
+     * Nom du droit, comme « factures.lire ».
+     */
+    droit: string;
+    /**
+     * « siennes » : les éléments que la personne a ajoutés. « equipe » : aussi ceux des personnes qui partagent une équipe avec elle.
+     */
+    portee: 'siennes' | 'equipe';
+};
+
+/**
  * Qui a ajouté un élément, qui l'a changé en dernier, qui l'a supprimé, et quand. La base l'écrit elle-même : aucune demande ne peut le donner.
  */
 export type Suivi = {
@@ -80,4 +94,8 @@ export type Suivi = {
      * Date à partir de laquelle il ne pourra plus revenir. null hors de la corbeille.
      */
     efface_le: string | null;
+    /**
+     * Qui l'a ajouté, vu de la personne connectée : elle-même, une personne de ses équipes, ou une autre. Vide pour qui n'a aucun droit limité : la réponse est alors la même pour tous, comme avant les portées. « equipe » n'est dit qu'à qui a un droit limité à son équipe. Il n'est pas obligatoire ici pour que les tests d'un module écrits avant lui restent justes.
+     */
+    a_qui?: 'moi' | 'equipe' | 'autre' | null;
 };

@@ -9,11 +9,15 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.base.corbeille import DUREE
 from app.base.modeles import Jetable, Suivie
+from app.base.portees import EQUIPE, Limites
+from app.base.tables import COMPTE, LIMITES
 from app.comptes.modeles import Compte
-from app.contrats.commun import Suivi
+from app.contrats.commun import AQui, Limite, Portee, Suivi
+from app.droits.modeles import MembreDeLEquipe
 
 
 async def lire_le_suivi(session: AsyncSession, lignes: Sequence[Suivie]) -> list[Suivi]:
@@ -48,6 +52,7 @@ async def lire_le_suivi(session: AsyncSession, lignes: Sequence[Suivie]) -> list
         voulus = sa.select(Compte.id, Compte.nom).where(Compte.id.in_(comptes))
         for compte, nom in await session.execute(voulus):
             noms[compte] = nom
+    moi, equipe = await _collegues(session)
     suivis: list[Suivi] = []
     for ligne in lignes:
         supprime_le, supprime_par = _suppression(ligne)
@@ -60,9 +65,67 @@ async def lire_le_suivi(session: AsyncSession, lignes: Sequence[Suivie]) -> list
                 supprime_le=supprime_le,
                 supprime_par=noms.get(supprime_par),
                 efface_le=supprime_le and supprime_le + DUREE,
+                a_qui=_a_qui(ligne, moi, equipe),
             )
         )
     return suivis
+
+
+def montrer_les_limites(limites: Limites) -> list[Limite]:
+    """Met des limites dans la forme des contrats.
+
+    Args:
+        limites: Portée de chaque droit limité.
+
+    Returns:
+        Une limite par droit, par ordre alphabétique.
+    """
+    return [Limite(droit=droit, portee=Portee(portee)) for droit, portee in sorted(limites.items())]
+
+
+def _a_qui(ligne: Suivie, moi: UUID | None, equipe: frozenset[UUID]) -> AQui | None:
+    """Dit à qui est une ligne, vu de la personne de la session.
+
+    Args:
+        ligne: La ligne.
+        moi: Son compte, ou None si cela ne lui sert à rien.
+        equipe: Comptes de ses équipes.
+
+    Returns:
+        À elle, à une personne de son équipe, ou à une autre. None quand « moi » est vide.
+    """
+    if moi is None:
+        return None
+    if ligne.ajoute_par == moi:
+        return AQui.moi
+    return AQui.equipe if ligne.ajoute_par in equipe else AQui.autre
+
+
+async def _collegues(session: AsyncSession) -> tuple[UUID | None, frozenset[UUID]]:
+    """Dit pour qui la session travaille, et avec qui cette personne fait équipe.
+
+    Args:
+        session: Session de la base.
+
+    Returns:
+        Son compte, et ceux de ses équipes. None pour l'application seule, et pour une personne
+        dont aucun droit n'est limité : tout lui est permis, à qui que soit la ligne. Les équipes
+        ne sont lues que si un de ses droits s'y limite.
+    """
+    compte, limites = session.info.get(COMPTE), session.info.get(LIMITES, "{}")
+    if compte is None or limites == "{}":
+        return None, frozenset()
+    moi = UUID(compte)
+    if f'"{EQUIPE}"' not in limites:
+        return moi, frozenset()
+    mien, autre = aliased(MembreDeLEquipe), aliased(MembreDeLEquipe)
+    lus = await session.scalars(
+        sa.select(autre.compte_id)
+        .join(mien, mien.equipe_id == autre.equipe_id)
+        .where(mien.compte_id == moi)
+        .distinct()
+    )
+    return moi, frozenset(lus)
 
 
 def _suppression(ligne: Suivie) -> tuple[datetime | None, UUID | None]:

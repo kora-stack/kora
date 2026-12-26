@@ -469,8 +469,8 @@ export function Choix({
  * @param props - Propriétés du groupe.
  * @param props.nom - Nom sous lequel lire les cases cochées, avec `donnees.getAll(nom)`.
  * @param props.libelle - Titre du groupe.
- * @param props.options - Les cases : la valeur envoyée, le texte, une précision, et
- * « fermee » pour une case que la personne ne peut pas changer.
+ * @param props.options - Les cases : la valeur envoyée, le texte, une précision, « fermee » pour
+ * une case que la personne ne peut pas changer, et « suite », montrée tant que la case est cochée.
  * @param props.cochees - Valeurs cochées au départ.
  * @param props.aide - Précision sous le titre.
  * @returns Le groupe.
@@ -488,7 +488,13 @@ export function Cases({
 }: {
   nom: string;
   libelle: string;
-  options: { valeur: string; texte: string; precision?: string | undefined; fermee?: boolean }[];
+  options: {
+    valeur: string;
+    texte: string;
+    precision?: string | undefined;
+    fermee?: boolean;
+    suite?: ReactNode;
+  }[];
   cochees?: string[];
   aide?: string;
 }) {
@@ -503,26 +509,26 @@ export function Cases({
           {aide}
         </p>
       )}
-      {options.map(({ valeur, texte, precision, fermee = false }, rang) => (
-        <label
-          key={valeur}
-          className="flex items-start gap-2 text-sm has-disabled:text-muted-foreground"
-        >
-          <input
-            type="checkbox"
-            name={nom}
-            value={valeur}
-            defaultChecked={cochees.includes(valeur)}
-            disabled={fermee}
-            // Une seule : le curseur y va après un refus.
-            aria-invalid={(refus && rang === 0) || undefined}
-            className="mt-0.5 size-4 shrink-0 accent-primary"
-          />
-          <span className="min-w-0 wrap-anywhere">
-            {texte}
-            {precision && <span className="block text-muted-foreground">{precision}</span>}
-          </span>
-        </label>
+      {options.map(({ valeur, texte, precision, fermee = false, suite }, rang) => (
+        <div key={valeur} className="group/case flex flex-col gap-2">
+          <label className="flex items-start gap-2 text-sm has-disabled:text-muted-foreground">
+            <input
+              type="checkbox"
+              name={nom}
+              value={valeur}
+              defaultChecked={cochees.includes(valeur)}
+              disabled={fermee}
+              // Une seule : le curseur y va après un refus.
+              aria-invalid={(refus && rang === 0) || undefined}
+              className="mt-0.5 size-4 shrink-0 accent-primary"
+            />
+            <span className="min-w-0 wrap-anywhere">
+              {texte}
+              {precision && <span className="block text-muted-foreground">{precision}</span>}
+            </span>
+          </label>
+          {suite && <div className="hidden pl-6 group-has-[input:checked]/case:block">{suite}</div>}
+        </div>
       ))}
       {refus && (
         <p id={`${id}-refus`} className="text-sm text-destructive">

@@ -5,6 +5,8 @@ client les données d'un autre. Le contrôle est donc fait à chaque démarrage 
 la fin de chaque migration, et il refuse au moindre doute.
 """
 
+from collections.abc import Collection
+
 import sqlalchemy as sa
 from sqlalchemy import Connection
 
@@ -39,6 +41,17 @@ _COMPTE = sa.text("""
                    and pg_has_role(current_user, c.relowner, 'member')) as proprietaire,
            has_schema_privilege('public', 'create') as createur,
            has_database_privilege(current_database(), 'temporary') as temporaire
+""")
+
+
+# Les droits que « app.base.tables.limiter » a posés sur une table : celui de lire dans sa règle,
+# les deux autres dans son déclencheur, séparés par un octet nul.
+_PORTEES = sa.text(r"""
+    select (regexp_match(pg_get_expr(polqual, polrelid), 'kora_auteurs\(''([^'']+)'''))[1]
+    from pg_policy where polname = 'portee'
+    union
+    select unnest(string_to_array(encode(tgargs, 'escape'), '\000'))
+    from pg_trigger where tgname = 'kora_limiter'
 """)
 
 
@@ -107,6 +120,42 @@ def manques_du_compte(connexion: Connection) -> list[str]:
         # Une table temporaire peut porter le nom d'une autre, et tromper une fonction de la base.
         manques.append(f"le compte « {compte.nom} » peut créer des tables temporaires")
     return manques
+
+
+def portees_manquantes(connexion: Connection, droits: Collection[str]) -> list[str]:
+    """Cherche les droits à portée qu'aucune table n'applique.
+
+    La page des rôles proposerait « les siennes », et la personne verrait tout.
+
+    Args:
+        connexion: Connexion ouverte, avec n'importe quel compte de la base.
+        droits: Droits déclarés avec « portee=True ».
+
+    Returns:
+        Leurs noms, par ordre alphabétique.
+    """
+    if not droits:
+        return []
+    return sorted(set(droits) - set(connexion.scalars(_PORTEES)))
+
+
+def exiger_les_portees(manquantes: list[str]) -> None:
+    """Refuse de continuer si un droit à portée ne limite rien.
+
+    Args:
+        manquantes: Ce que « portees_manquantes » a trouvé.
+
+    Raises:
+        IsolationIncompleteError: La liste n'est pas vide.
+    """
+    if manquantes:
+        raise IsolationIncompleteError(
+            "Un rôle peut limiter ces droits aux éléments d'une personne, mais la base montrerait "
+            "tout quand même :\n"
+            + "\n".join(f"  - {droit}" for droit in manquantes)
+            + "\nAppelez « limiter » pour leur table, dans une migration (app/base/tables.py), ou "
+            "retirez « portee=True » de ces droits."
+        )
 
 
 def exiger(manques: list[str]) -> None:

@@ -10,6 +10,7 @@ export const COMPTE: Compte = {
   nom: "Awa",
   roles: ["Membre"],
   droits: [],
+  limites: [],
   double_active: false,
   double_obligatoire: false,
   codes_restants: 0,
@@ -26,6 +27,7 @@ export const SANS_SUIVI: Suivi = {
   supprime_le: null,
   supprime_par: null,
   efface_le: null,
+  a_qui: "autre",
 };
 
 /** De quoi fabriquer une réponse, tout de suite ou plus tard. */

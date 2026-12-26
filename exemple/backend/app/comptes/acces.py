@@ -29,6 +29,7 @@ from fastapi.routing import RouteContext, iter_route_contexts
 
 from app.base.client import LECTURES, DonneesDuClient
 from app.base.connexion import agir_pour
+from app.base.portees import dire_les_limites
 from app.comptes import sessions
 from app.comptes.modeles import Compte, SessionOuverte
 from app.droits.catalogue import catalogue_de
@@ -277,6 +278,9 @@ class _Reserve(Acces):
             raise DroitManquantError(droits, self.nom)
         if self.preuve and not sessions.preuve_recente(moi):
             raise ProblemeError(403, "Redonnez votre mot de passe pour continuer.", genre=PREUVE)
+        if not isinstance(donnees, ClientEnSecours):
+            # Même vides : sans elles, la base ne montrerait rien (app/base/portees.py).
+            await dire_les_limites(donnees, droits.limites(moi.compte.roles))
 
 
 class DroitManquantError(ProblemeError):

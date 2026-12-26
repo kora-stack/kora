@@ -25,6 +25,7 @@ from app.comptes import double, liens, limites, motdepasse, sessions
 from app.comptes.acces import CONNEXION, double_exigee
 from app.comptes.modeles import Compte, SessionOuverte, normaliser_email
 from app.comptes.sessions import Visiteur
+from app.comptes.suivi import montrer_les_limites
 from app.comptes.trace import tracer
 from app.contrats.commun import ErreurDeChamp
 from app.contrats.comptes import CeQuiManque, MonCompte, SessionCourante
@@ -194,6 +195,7 @@ def _presenter(
             nom=compte.nom,
             roles=[droits.nom(role) for role in compte.roles],
             droits=sorted(droits.droits(compte.roles)),
+            limites=montrer_les_limites(droits.limites(compte.roles)),
             double_active=active,
             double_obligatoire=exigee,
             codes_restants=codes,

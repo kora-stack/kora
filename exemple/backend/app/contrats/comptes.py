@@ -8,6 +8,8 @@ from uuid import UUID
 from app.forme import Forme
 from pydantic import AwareDatetime, ConfigDict, Field
 
+from . import commun
+
 
 class CeQuiManque(StrEnum):
     """
@@ -37,6 +39,10 @@ class MonCompte(Forme):
     droits: list[str]
     """
     Droits que ses rôles donnent. La page s'en sert pour ne montrer que ce qui est permis ; l'API contrôle toujours.
+    """
+    limites: list[commun.Limite]
+    """
+    Ceux de ces droits qui ne valent pas pour tous les éléments.
     """
     double_active: bool
     """

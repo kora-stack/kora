@@ -8,7 +8,14 @@ une base qui ne sépare pas les clients n'est jamais utilisée.
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Collection,
+    Generator,
+    Sequence,
+)
 from contextlib import AbstractAsyncContextManager
 from uuid import UUID
 
@@ -24,7 +31,8 @@ from sqlalchemy.orm import Session, SessionTransaction
 from app.base import isolation, migrer
 from app.base.evenements import ABONNEMENTS, Abonnement
 from app.base.isolation import IsolationIncompleteError
-from app.base.tables import COMPTE, REGLAGE
+from app.base.portees import HorsDePorteeError
+from app.base.tables import COMPTE, HORS_DE_PORTEE, LIMITES, REGLAGE
 
 journal = logging.getLogger("app")
 
@@ -144,6 +152,22 @@ def _arret(erreur: SQLAlchemyError) -> TravailArreteError | None:
     return TravailArreteError(" ".join((erreur.statement or "").split()), occupe=occupe)
 
 
+def _hors_de_portee(erreur: SQLAlchemyError) -> HorsDePorteeError | None:
+    """Reconnaît le refus de « kora_limiter » (app/base/tables.py).
+
+    Args:
+        erreur: Erreur levée pendant le travail.
+
+    Returns:
+        Le refus, prêt à montrer, ou None si l'erreur dit autre chose.
+    """
+    # SQLAlchemy entoure deux fois l'erreur d'asyncpg.
+    origine = erreur.__cause__ and erreur.__cause__.__cause__
+    if getattr(origine, "sqlstate", None) != HORS_DE_PORTEE:
+        return None
+    return HorsDePorteeError(str(getattr(origine, "detail", "")))
+
+
 class Base:
     """La base de l'application, ouverte une fois pour toutes ses demandes.
 
@@ -151,6 +175,8 @@ class Base:
         prete: Vrai si la base répond, est à jour et sépare bien les clients.
         au_retour: Travail à faire à chaque retour de la base, avant toute demande, et au
             démarrage. Il reçoit de quoi ouvrir une session.
+        portees: Droits qu'un rôle peut limiter à certains éléments, donnés par « creer_api ».
+            La base doit savoir appliquer chacun.
         abonnements: Qui écoute les modules, donné par « creer_api ». None tant que personne ne
             l'a dit : un module refuse alors d'enregistrer, plutôt que d'oublier un abonné.
     """
@@ -163,6 +189,7 @@ class Base:
                 pas réglée.
         """
         self.prete = False
+        self.portees: Collection[str] = ()
         self.au_retour: Callable[[OuvrirSession], Awaitable[None]] | None = None
         self.abonnements: Sequence[Abonnement] | None = None
         self._adresse = adresse
@@ -264,6 +291,11 @@ class Base:
                 manques += await connexion.run_sync(isolation.manques_des_tables)
                 isolation.exiger(manques)
                 raison = _ecart_de_version(await connexion.run_sync(_version))
+                if not raison:
+                    # Après la version : les migrations en attente posent peut-être ces règles.
+                    isolation.exiger_les_portees(
+                        await connexion.run_sync(isolation.portees_manquantes, self.portees)
+                    )
         except Exception as erreur:
             if not est_une_perte(erreur):
                 raise
@@ -364,6 +396,7 @@ class Base:
             BaseIndisponibleError: La base manque, ou a été perdue en route.
             TravailArreteError: Une requête a duré plus de DUREE, ou attendu plus
                 d'ATTENTE_ELEMENT.
+            HorsDePorteeError: La personne change un élément que ses droits ne lui laissent pas.
             SQLAlchemyError: PostgreSQL refuse ce que le bloc demande.
 
         Example:
@@ -395,6 +428,7 @@ class Base:
         Raises:
             BaseIndisponibleError: La base a été perdue en route.
             TravailArreteError: PostgreSQL a arrêté un travail trop long.
+            HorsDePorteeError: La personne change un élément que ses droits ne lui laissent pas.
             SQLAlchemyError: PostgreSQL refuse ce que le bloc demande.
         """
         async with self._sessions() as session:
@@ -410,7 +444,7 @@ class Base:
                 # Seulement les erreurs de la base : un fichier absent, dans le code
                 # de la route, n'est pas une panne de PostgreSQL.
                 if not est_une_perte(erreur):
-                    if arret := _arret(erreur):
+                    if arret := _arret(erreur) or _hors_de_portee(erreur):
                         raise arret from erreur
                     raise
                 self._perdre(erreur)
@@ -443,7 +477,8 @@ async def agir_pour(session: AsyncSession, compte: UUID) -> None:
 
     La base écrit ce compte comme auteur de chaque ajout et de chaque changement. Une route
     réservée n'a rien à appeler : « Moi » s'en charge. Une tâche de fond commencée par une
-    personne l'appelle elle-même ; sans cela, l'auteur est l'application.
+    personne l'appelle elle-même ; sans cela, l'auteur est l'application. Elle appelle ensuite
+    « app.base.portees.dire_les_limites » : sinon, les tables à portée lui paraissent vides.
 
     Args:
         session: Session de la base, rendue par « Base.session ».
@@ -467,7 +502,7 @@ def attacher(session: AsyncSession, client: UUID) -> None:
     Le choix ne vaut que pour la transaction : la connexion sert ensuite un autre
     client sans rien en garder. Il est refait à chaque fois, sinon un « commit » au
     milieu d'un travail laisserait la suite sans client. La personne donnée à
-    « agir_pour » est redite avec lui.
+    « agir_pour » est redite avec lui, et ses limites aussi.
 
     Args:
         session: Session neuve.
@@ -485,6 +520,8 @@ def attacher(session: AsyncSession, client: UUID) -> None:
         connexion.execute(_REGLER, {"reglage": REGLAGE, "valeur": str(client)})
         if compte := session.info.get(COMPTE):
             connexion.execute(_REGLER, {"reglage": COMPTE, "valeur": compte})
+        if limites := session.info.get(LIMITES):
+            connexion.execute(_REGLER, {"reglage": LIMITES, "valeur": limites})
 
     event.listen(session.sync_session, "after_begin", choisir)
 

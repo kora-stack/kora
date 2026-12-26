@@ -77,9 +77,11 @@ def _reecrire(forme: dict[str, object]) -> dict[str, object]:
     """
     if isinstance(renvoi := forme.get("$ref"), str):
         # FastAPI range dans un seul document les formes que commun.yaml partage.
-        # Si deux contrats donnent le même nom à une forme, il y met aussi celui du fichier.
+        # Si deux contrats donnent le même nom à une forme, il y met aussi celui du fichier. Il
+        # coupe en deux celle qui est à la fois reçue et rendue.
         debut, _, nom = renvoi.partition("#")[2].rpartition("/")
-        return forme | {"$ref": f"#{debut}/{re.sub(r'^app__contrats__.+__', '', nom)}"}
+        nom = re.sub(r"^app__contrats__.+__|-(Input|Output)$", "", nom)
+        return forme | {"$ref": f"#{debut}/{nom}"}
     genre, choix = forme.get("type"), cast("list[object]", forme.get("anyOf", []))
     if isinstance(genre, list):
         genres = cast("list[object]", genre)
@@ -181,6 +183,9 @@ def test_une_forme_commune_se_compare_par_son_nom() -> None:
     suivi = {"$ref": "#/components/schemas/Suivi"}
     assert depouiller({"$ref": "./commun.yaml#/components/schemas/Suivi"}) == suivi
     assert depouiller({"$ref": "./commun.yaml#/components/schemas/Probleme"}) != suivi
+    # Reçue et rendue, FastAPI l'écrit deux fois.
+    for sens in ("Input", "Output"):
+        assert depouiller({"$ref": f"#/components/schemas/Suivi-{sens}"}) == suivi
 
 
 def test_une_note_du_contrat_n_impose_rien_au_code() -> None:

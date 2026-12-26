@@ -88,6 +88,9 @@ async def test_les_noms_d_une_page_viennent_d_une_requete(documents: Adresses) -
             {"document": "a", "source": None},
         ]
         assert travail.requetes == 1
+        # Hors de la portée de la personne, la base ne le donne pas : la page le dit.
+        [caches] = await lire_les_noms(session, LIENS, [Page(document=uuid7())])
+        assert caches == {"document": "(non visible)", "source": None}
         with compter() as travail:
             assert await lire_les_noms(session, LIENS, []) == []
         assert travail.requetes == 0

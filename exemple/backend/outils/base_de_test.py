@@ -6,7 +6,10 @@ L'adresse d'un compte qui peut créer des bases se lit dans ADMINISTRATION, jama
 commande : elle contient un mot de passe. Les adresses à donner aux tests s'écrivent une par
 ligne, prêtes pour $GITHUB_ENV.
 
-ADMINISTRATION=… uv run python -m outils.base_de_test
+Un nombre après la commande prépare autant de bases, une par ouvrier : « pytest -n 4 » en
+demande 4. Chaque base a ses propres comptes, et ses adresses finissent par son rang.
+
+ADMINISTRATION=… uv run python -m outils.base_de_test [nombre]
 """
 
 import asyncio
@@ -19,10 +22,10 @@ from urllib.parse import urlsplit, urlunsplit
 import asyncpg  # pyright: ignore[reportMissingTypeStubs]
 
 BASE = "kora_essai"
-"""Nom de la base, et du compte de l'application."""
+"""Nom de la base, et du compte de l'application. Le rang d'un ouvrier s'y ajoute."""
 
-PROPRIETAIRE = "kora_essai_p"
-"""Nom du compte qui possède les tables."""
+OUVRIERS_AU_PLUS = 32
+"""Nombre de bases à ne pas dépasser : PostgreSQL n'admet que 100 connexions au départ."""
 
 ESSAIS = 60
 """Nombre d'essais pour joindre un serveur qui démarre."""
@@ -53,11 +56,12 @@ class Connexion(Protocol):
         """Ferme la connexion."""
 
 
-def adresse(administration: str, compte: str, secret: str) -> str:
-    """Donne l'adresse de la base de test pour un compte.
+def adresse(administration: str, base: str, compte: str, secret: str) -> str:
+    """Donne l'adresse d'une base de test pour un compte.
 
     Args:
         administration: Adresse du compte qui crée la base, sur le même serveur.
+        base: Nom de la base.
         compte: Compte qui se connectera.
         secret: Son mot de passe, sans caractère à échapper.
 
@@ -66,7 +70,7 @@ def adresse(administration: str, compte: str, secret: str) -> str:
     """
     lue = urlsplit(administration)
     serveur = lue.netloc.rpartition("@")[2]
-    return urlunsplit(("postgresql", f"{compte}:{secret}@{serveur}", f"/{BASE}", lue.query, ""))
+    return urlunsplit(("postgresql", f"{compte}:{secret}@{serveur}", f"/{base}", lue.query, ""))
 
 
 async def joindre(administration: str) -> Connexion:
@@ -95,70 +99,96 @@ async def joindre(administration: str) -> Connexion:
     raise PreparationError("PostgreSQL ne répond pas à l'adresse donnée par ADMINISTRATION.")
 
 
-async def preparer(administration: str) -> dict[str, str]:
-    """Crée la base et ses deux comptes, comme « kora-wrapper base preparer » sur un serveur.
+async def preparer(administration: str, base: str = BASE) -> tuple[str, str]:
+    """Crée une base et ses deux comptes, comme « kora-wrapper base preparer » sur un serveur.
 
     Args:
         administration: Adresse d'un compte qui peut créer des bases et des comptes.
+        base: Nom de la base, et du compte de l'application.
 
     Returns:
-        Les variables que lisent les tests, par nom.
+        L'adresse pour le compte de l'application, puis pour celui qui possède les tables.
 
     Raises:
         PreparationError: Le serveur ne répond pas, ou la base existe déjà : elle sert
             peut-être à autre chose, et les tests effacent tout.
     """
     secret_application, secret_proprietaire = secrets.token_hex(16), secrets.token_hex(16)
-    adresses = {
-        "KORA_BASE": adresse(administration, BASE, secret_application),
-        "KORA_BASE_PROPRIETAIRE": adresse(administration, PROPRIETAIRE, secret_proprietaire),
-    }
+    proprietaire = f"{base}_p"
+    pour_application = adresse(administration, base, base, secret_application)
+    pour_proprietaire = adresse(administration, base, proprietaire, secret_proprietaire)
     connexion = await joindre(administration)
     try:
         # Ni l'un ni l'autre n'est administrateur : la séparation des clients ne
         # tiendrait pas, et l'application refuserait de démarrer.
         for ordre in (
-            f"create role {BASE} login password '{secret_application}'",
-            f"create role {PROPRIETAIRE} login password '{secret_proprietaire}'",
-            f"grant {PROPRIETAIRE} to current_user with set true",
-            f"create database {BASE} owner {PROPRIETAIRE} template template0 encoding 'UTF8' "
+            f"create role {base} login password '{secret_application}'",
+            f"create role {proprietaire} login password '{secret_proprietaire}'",
+            f"grant {proprietaire} to current_user with set true",
+            f"create database {base} owner {proprietaire} template template0 encoding 'UTF8' "
             "locale 'C' locale_provider icu icu_locale 'fr'",
-            f"revoke all on database {BASE} from public",
-            f"grant connect on database {BASE} to {BASE}",
+            f"revoke all on database {base} from public",
+            f"grant connect on database {base} to {base}",
         ):
             await connexion.execute(ordre)
     except (asyncpg.DuplicateObjectError, asyncpg.DuplicateDatabaseError) as refus:
         raise PreparationError(
-            f"« {BASE} » existe déjà sur ce PostgreSQL. Rien n'y a été changé."
+            f"« {base} » existe déjà sur ce PostgreSQL. Rien n'y a été changé."
         ) from refus
     finally:
         await connexion.close()
 
     # Les tables à venir seront ouvertes au compte de l'application.
-    connexion = await joindre(adresses["KORA_BASE_PROPRIETAIRE"])
+    connexion = await joindre(pour_proprietaire)
     try:
         for ordre in (
             "grant select, insert, update, delete on tables",
             "grant usage on sequences",
         ):
-            await connexion.execute(f"alter default privileges in schema public {ordre} to {BASE}")
+            await connexion.execute(f"alter default privileges in schema public {ordre} to {base}")
     finally:
         await connexion.close()
-    return adresses
+    return pour_application, pour_proprietaire
 
 
-def principal() -> int:
-    """Exécute la commande.
+async def preparer_tout(administration: str, ouvriers: int) -> dict[str, str]:
+    """Prépare une base, ou une par ouvrier.
+
+    Args:
+        administration: Adresse d'un compte qui peut créer des bases et des comptes.
+        ouvriers: Nombre de tests lancés à la fois.
 
     Returns:
-        Le code de sortie : 0 si la base est prête, 1 sinon, 2 sans adresse.
+        Les variables que lit « tests/conftest.py », par nom. Celles sans rang mènent à la
+        première base : un test lancé seul s'en sert.
+    """
+    noms = [BASE] if ouvriers == 1 else [f"{BASE}_{rang}" for rang in range(ouvriers)]
+    variables: dict[str, str] = {}
+    for rang, base in enumerate(noms):
+        application, proprietaire = await preparer(administration, base)
+        for fin in [""] * (rang == 0) + [f"_{rang}"] * (ouvriers > 1):
+            variables[f"KORA_BASE{fin}"] = application
+            variables[f"KORA_BASE_PROPRIETAIRE{fin}"] = proprietaire
+    return variables
+
+
+def principal(nombre: str = "1", *trop: str) -> int:
+    """Exécute la commande.
+
+    Args:
+        nombre: Nombre d'ouvriers, donc de bases.
+        *trop: Ce qui suit, et que la commande n'attend pas.
+
+    Returns:
+        Le code de sortie : 0 si tout est prêt, 1 sinon, 2 si la commande est mal écrite.
     """
     administration = os.environ.get("ADMINISTRATION")
-    if not administration:
+    ouvriers = int(nombre) if nombre.isdecimal() else 0
+    if not administration or trop or not 1 <= ouvriers <= OUVRIERS_AU_PLUS:
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        for nom, valeur in asyncio.run(preparer(administration)).items():
+        for nom, valeur in asyncio.run(preparer_tout(administration, ouvriers)).items():
             print(f"{nom}={valeur}")
     except PreparationError as refus:
         print(refus, file=sys.stderr)
@@ -167,4 +197,4 @@ def principal() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(principal())
+    sys.exit(principal(*sys.argv[1:]))

@@ -234,7 +234,7 @@ components:
       description: Le compte connecté.
       type: object
       required:
-        [email, nom, roles, droits, double_active, double_obligatoire, codes_restants]
+        [email, nom, roles, droits, limites, double_active, double_obligatoire, codes_restants]
       additionalProperties: false
       properties:
         email: { type: string }
@@ -249,6 +249,10 @@ components:
             permis ; l'API contrôle toujours.
           type: array
           items: { type: string }
+        limites:
+          description: Ceux de ces droits qui ne valent pas pour tous les éléments.
+          type: array
+          items: { $ref: "./commun.yaml#/components/schemas/Limite" }
         double_active:
           description: La double authentification est en place.
           type: boolean

@@ -10,17 +10,19 @@ from uuid import UUID, uuid7
 
 import pytest
 import sqlalchemy as sa
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import ASGITransport, AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.droits import LIRE as LIRE_LE_JOURNAL
 from app.base.connexion import Base
+from app.base.portees import EQUIPE, SIENNES, Limites, Portee
 from app.comptes import administration, double, gestion, limites
 from app.comptes.administration import Auteur
-from app.comptes.droits import GERER_LES_COMPTES, GERER_LES_ROLES
+from app.comptes.droits import GERER_LES_COMPTES, GERER_LES_EQUIPES, GERER_LES_ROLES
 from app.comptes.modeles import Compte, Echecs, RoleDuCompte
-from app.droits.catalogue import Catalogue
+from app.droits.catalogue import Catalogue, Droit, declarer
 from app.droits.modeles import ADMINISTRATEUR, LECTEUR, MEMBRE, VersionDesDroits
 from app.droits.politique import composer
 from app.principal import assembler
@@ -50,7 +52,13 @@ def chef(scene: Scene, horloge: Horloge) -> Iterator[TestClient]:
         yield visite
 
 
-def creer(scene: Scene, nom: str, *droits: str, client: UUID | None = None) -> str:
+def creer(
+    scene: Scene,
+    nom: str,
+    *droits: str,
+    client: UUID | None = None,
+    limites: Limites | None = None,
+) -> str:
     """Crée un rôle chez un client.
 
     Args:
@@ -58,11 +66,14 @@ def creer(scene: Scene, nom: str, *droits: str, client: UUID | None = None) -> s
         nom: Nom du rôle.
         *droits: Ses droits.
         client: Le client, « acme » par défaut.
+        limites: Portée de ceux qui ne valent pas pour tous les éléments.
 
     Returns:
         La clé du rôle.
     """
-    return scene.faire(lambda base: creer_role(base, client or scene.acme, nom, *droits))
+    return scene.faire(
+        lambda base: creer_role(base, client or scene.acme, nom, *droits, limites=limites)
+    )
 
 
 def relire(scene: Scene, compte: Compte) -> Compte:
@@ -379,6 +390,42 @@ def test_on_n_agit_pas_sur_plus_puissant_que_soi(scene: Scene, chef: TestClient)
     assert [r["cle"] for r in liste(chef)["futur@exemple.ci"]["roles"]] == [ADMINISTRATEUR]
 
 
+@pytest.mark.parametrize("portee", [SIENNES, EQUIPE])
+def test_un_lien_ne_fait_pas_voir_ce_que_la_portee_cache(
+    scene: Scene, chef: TestClient, portee: Portee
+) -> None:
+    # Les mêmes droits, avec les mêmes mots, mais pas les mêmes éléments.
+    voir = creer(scene, "Voir", "essai.lire", limites={"essai.lire": portee})
+    tout_voir = creer(scene, "Tout voir", "essai.lire")
+    gestion = creer(scene, "Accueil", GERER_LES_COMPTES)
+    awa = scene.inscrire(role=[gestion, voir])
+    koffi = scene.inscrire(KOFFI, role=voir)
+    invitation = {"email": "mariam@exemple.ci", "roles": [voir]}
+
+    def brancher(api: FastAPI) -> None:
+        """Ajoute un droit dont la portée se règle.
+
+        Args:
+            api: L'API.
+        """
+        declarer(api, "Essai", [Droit("essai.lire", "Voir l'essai", portee=True)])
+
+    with scene.ouvrir(ajouter=brancher, developpement=True) as visite:
+        connecter(visite)
+        for geste in ("lien", "depannage"):
+            refus = visite.post(f"{ADRESSE}/{koffi.id}/{geste}")
+            assert refus.status_code == 403, refus.text
+            assert "à la place de cette personne" in refus.json()["detail"]
+        # Une personne qui n'est jamais entrée n'a rien ajouté.
+        assert visite.post(ADRESSE, json=invitation).status_code == 201
+        assert visite.post(ADRESSE, json=invitation).status_code == 201
+        # Qui voit tout n'apprend rien.
+        change = chef.put(f"{ADRESSE}/{awa.id}/roles", json={"roles": [gestion, tout_voir]})
+        assert change.status_code == 204, change.text
+        assert visite.post(f"{ADRESSE}/{koffi.id}/lien").status_code == 201
+        assert visite.post(f"{ADRESSE}/{koffi.id}/depannage").status_code == 201
+
+
 def test_les_droits_de_plusieurs_roles_s_ajoutent(scene: Scene, chef: TestClient) -> None:
     accueil = creer(scene, "Accueil", GERER_LES_COMPTES)
     audit = creer(scene, "Audit", LIRE_LE_JOURNAL)
@@ -478,7 +525,9 @@ def test_le_dernier_administrateur_reste(scene: Scene, chef: TestClient) -> None
     assert refus.status_code == 409
     assert "dernier administrateur" in refus.json()["detail"]
     # Qui a tous les droits sans être administrateur ne le retire pas non plus.
-    tout = creer(scene, "Tout", GERER_LES_COMPTES, GERER_LES_ROLES, LIRE_LE_JOURNAL)
+    tout = creer(
+        scene, "Tout", GERER_LES_COMPTES, GERER_LES_ROLES, GERER_LES_EQUIPES, LIRE_LE_JOURNAL
+    )
     scene.inscrire(role=tout)
     with scene.ouvrir(developpement=True) as visite:
         connecter(visite)

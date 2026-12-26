@@ -14,8 +14,8 @@ from tests.donnees import Adresses, en_transaction, vider
 def test_l_adresse_garde_le_serveur_et_ses_reglages() -> None:
     administration = "postgresql://postgres:p%40sse@127.0.0.1:5433/postgres?sslmode=disable"
     assert (
-        base_de_test.adresse(administration, "compte", "abc")
-        == "postgresql://compte:abc@127.0.0.1:5433/kora_essai?sslmode=disable"
+        base_de_test.adresse(administration, "essai", "compte", "abc")
+        == "postgresql://compte:abc@127.0.0.1:5433/essai?sslmode=disable"
     )
 
 
@@ -25,6 +25,51 @@ def test_sans_adresse_la_commande_s_explique(
     monkeypatch.delenv("ADMINISTRATION", raising=False)
     assert base_de_test.principal() == 2
     assert "ADMINISTRATION=" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("arguments", [["0"], ["-1"], ["quatre"], ["33"], ["2", "2"]])
+def test_un_nombre_de_bases_impossible_est_refuse(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], arguments: list[str]
+) -> None:
+    monkeypatch.setenv("ADMINISTRATION", "postgresql://postgres:s3same@127.0.0.1:1/postgres")
+    assert base_de_test.principal(*arguments) == 2
+    assert "[nombre]" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("ouvriers", "bases"),
+    [
+        ("1", {"": "kora_essai"}),
+        ("2", {"": "kora_essai_0", "_0": "kora_essai_0", "_1": "kora_essai_1"}),
+    ],
+)
+def test_chaque_ouvrier_recoit_l_adresse_de_sa_base(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ouvriers: str,
+    bases: dict[str, str],
+) -> None:
+    async def preparer(administration: str, base: str) -> tuple[str, str]:
+        """Note la base demandée, sans PostgreSQL.
+
+        Args:
+            administration: Adresse du compte qui la créerait.
+            base: Nom de la base.
+
+        Returns:
+            Deux adresses où se lit ce nom.
+        """
+        return f"{administration}/{base}", f"{administration}/{base}/p"
+
+    monkeypatch.setattr(base_de_test, "preparer", preparer)
+    monkeypatch.setenv("ADMINISTRATION", "serveur")
+    assert base_de_test.principal(ouvriers) == 0
+    attendues = {
+        f"KORA_BASE{cote}{fin}=serveur/{base}{suite}"
+        for fin, base in bases.items()
+        for cote, suite in (("", ""), ("_PROPRIETAIRE", "/p"))
+    }
+    assert set(capsys.readouterr().out.split()) == attendues
 
 
 def test_un_serveur_absent_se_dit_sans_mot_de_passe(

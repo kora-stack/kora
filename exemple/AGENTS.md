@@ -107,7 +107,8 @@ MODULE = Module("Factures", DROITS, routeur)
 - `sensible=True` exige la double authentification de tout rôle qui le contient.
 - Demande un droit, jamais un rôle : `if "administrateur" in compte.roles` ignore les rôles créés par le client.
 - Dans une page, `usePersonne().peut("factures.regler")` cache un bouton, et `<Reserve droit="…">` une page. L'API demande toujours le même droit.
-- Les droits passent par Casbin, avec des règles qui portent le client. Seul `backend/app/droits/politique.py` l'importe. Une condition sur une fiche (« seulement les siennes ») n'est pas encore fournie : écris-la dans la requête.
+- Les droits passent par Casbin, avec des règles qui portent le client. Seul `backend/app/droits/politique.py` l'importe.
+- « Seulement les siennes » se règle dans le rôle, pas dans le code : le droit porte `portee=True`, la migration appelle `limiter("factures", lire=…, modifier=…, supprimer=…)`, et PostgreSQL filtre (`backend/app/base/portees.py`). N'ajoute pas ce filtre dans une requête. Dans une page, `peut("factures.modifier", element.suivi)`. Ce que l'application fait d'elle-même sur l'élément d'un autre va sous `async with sans_limite(session):`, et la personne n'en voit pas le résultat.
 - Sans PostgreSQL, l'application démarre et sert les personnes déjà connectées en lecture seule, d'après la copie de secours (`backend/app/secours/`). Une route avec `SessionDuClient` répond alors 503 ; une route de lecture qui n'a pas besoin de la base continue. N'écris jamais la copie toi-même : elle suit la base.
 
 ## Tests

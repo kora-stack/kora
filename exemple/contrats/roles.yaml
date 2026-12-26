@@ -58,13 +58,14 @@ paths:
     put:
       operationId: modifierRole
       summary: Change le nom et les droits d'un rôle, dès la demande suivante de chacun.
+      description: Donne 409 si un autre rôle porte ce nom, et si « version » n'est plus la dernière.
       parameters: [{ $ref: "#/components/parameters/Role" }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/RoleSaisi" }
-            example: { nom: Comptable adjoint, droits: [] }
+            schema: { $ref: "#/components/schemas/RoleModifie" }
+            example: { nom: Comptable adjoint, droits: [], version: 1 }
       responses:
         "204": { description: C'est fait. }
         default: { $ref: "#/components/responses/Erreur" }
@@ -75,6 +76,45 @@ paths:
       parameters: [{ $ref: "#/components/parameters/Role" }]
       responses:
         "204": { description: C'est fait. }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/roles/{cle}/apercu:
+    post:
+      operationId: prevoirRole
+      summary: Dit qui perdrait un droit si le rôle devenait celui-ci. Ne change rien.
+      description: >-
+        Les autres rôles de chacun comptent : un droit que l'un d'eux donne aussi n'est pas perdu.
+      parameters: [{ $ref: "#/components/parameters/Role" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleSaisi" }
+            example: { nom: Comptable, droits: [] }
+      responses:
+        "200":
+          description: Les droits que quelqu'un perdrait. Aucun si le changement n'enlève rien.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/DroitPerdu" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/roles/{cle}/versions:
+    get:
+      operationId: listerVersions
+      summary: Donne les 50 dernières versions d'un rôle, la plus récente d'abord.
+      description: >-
+        Pour revenir à l'une d'elles, « modifierRole » reçoit son nom et ses droits : cela fait une
+        version de plus.
+      parameters: [{ $ref: "#/components/parameters/Role" }]
+      responses:
+        "200":
+          description: Les versions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/VersionDuRole" }
         default: { $ref: "#/components/responses/Erreur" }
 components:
   parameters:
@@ -101,7 +141,7 @@ components:
           items: { $ref: "#/components/schemas/DroitDuCatalogue" }
     DroitDuCatalogue:
       type: object
-      required: [nom, phrase, sensible, permis]
+      required: [nom, phrase, sensible, permis, portee]
       additionalProperties: false
       properties:
         nom:
@@ -116,9 +156,15 @@ components:
         permis:
           description: On l'a soi-même, donc on peut le donner.
           type: boolean
+        portee:
+          description: >-
+            Portée la plus large que l'on peut donner : la sienne. « fixe » si ce droit ne se limite
+            pas.
+          type: string
+          enum: [fixe, siennes, equipe, toutes]
     RoleDuClient:
       type: object
-      required: [cle, nom, fourni, droits, comptes, modifiable]
+      required: [cle, nom, fourni, droits, limites, comptes, modifiable, version]
       additionalProperties: false
       properties:
         cle: { type: string }
@@ -129,12 +175,19 @@ components:
         droits:
           type: array
           items: { type: string }
+        limites:
+          description: Ceux de ces droits qui ne valent pas pour tous les éléments.
+          type: array
+          items: { $ref: "./commun.yaml#/components/schemas/Limite" }
         comptes:
           description: Personnes qui l'ont, même désactivées.
           type: integer
         modifiable:
           description: Faux s'il est fourni, ou s'il a un droit que l'on n'a pas.
           type: boolean
+        version:
+          description: Numéro de sa dernière version. 0 pour un rôle fourni.
+          type: integer
     RoleSaisi:
       type: object
       required: [nom, droits]
@@ -146,6 +199,87 @@ components:
           type: array
           maxItems: 1000
           items: { type: string }
+        limites:
+          description: >-
+            Portée des droits qui ne valent pas pour tous les éléments. Sans ce champ, les limites
+            déjà posées restent.
+          type: [array, "null"]
+          maxItems: 1000
+          items: { $ref: "./commun.yaml#/components/schemas/Limite" }
+    RoleModifie:
+      type: object
+      required: [nom, droits]
+      additionalProperties: false
+      properties:
+        nom: { type: string, maxLength: 200 }
+        droits:
+          description: Tous les droits du rôle. Ceux qui n'y sont pas lui sont retirés.
+          type: array
+          maxItems: 1000
+          items: { type: string }
+        limites:
+          description: >-
+            Portée des droits qui ne valent pas pour tous les éléments. Sans ce champ, les limites
+            déjà posées restent.
+          type: [array, "null"]
+          maxItems: 1000
+          items: { $ref: "./commun.yaml#/components/schemas/Limite" }
+        version:
+          description: >-
+            Version que la page montrait. Si quelqu'un a changé le rôle depuis, rien n'est fait.
+            Sans ce champ, rien n'est comparé.
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 2147483647
+    DroitPerdu:
+      type: object
+      required: [phrase, reste, noms, nombre, moi, administrateurs_seuls]
+      additionalProperties: false
+      properties:
+        phrase:
+          description: Ce que le droit permet, à montrer.
+          type: string
+        reste:
+          description: >-
+            Éléments pour lesquels ces personnes auraient encore ce droit. « rien » : elles le
+            perdraient.
+          type: string
+          enum: [rien, siennes, equipe]
+        noms:
+          description: Cinq au plus de ceux qui le perdraient, par ordre alphabétique.
+          type: array
+          items: { type: string }
+        nombre:
+          description: Combien le perdraient. Un compte désactivé n'est pas compté.
+          type: integer
+        moi:
+          description: La personne connectée en fait partie.
+          type: boolean
+        administrateurs_seuls:
+          description: Après, seuls les administrateurs l'auraient encore.
+          type: boolean
+    VersionDuRole:
+      type: object
+      required: [numero, nom, droits, limites, le, auteur]
+      additionalProperties: false
+      properties:
+        numero: { type: integer }
+        nom: { type: string }
+        droits:
+          description: Noms de ses droits. L'un d'eux a pu disparaître de l'application depuis.
+          type: array
+          items: { type: string }
+        limites:
+          description: Ceux de ces droits qui ne valaient pas pour tous les éléments.
+          type: array
+          items: { $ref: "./commun.yaml#/components/schemas/Limite" }
+        le:
+          description: Vide pour un rôle créé avant que ses versions soient gardées.
+          type: [string, "null"]
+          format: date-time
+        auteur:
+          description: Nom de qui l'a enregistrée. Vide si l'application a agi seule.
+          type: [string, "null"]
     RoleCree:
       type: object
       required: [cle]

@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { Connecte } from "@/components/connecte";
 import { Corbeille } from "@/components/corbeille";
+import type { Suivi } from "@/contrats/commun";
 
-import { cliquer, essai, json, refus } from "./fausse-api";
+import { cliquer, COMPTE, CONNECTEE, essai, json, refus, SANS_SUIVI } from "./fausse-api";
 
 const CONTENU = "GET /api/essais/corbeille?page=1";
 const GESTE = "POST /api/essais/corbeille/un";
@@ -57,5 +58,35 @@ describe("Corbeille", () => {
     const lien = screen.getByRole("link", { name: "Retour à la liste" });
     expect(lien.getAttribute("href")).toMatch(/^\/essais\/?$/);
     expect(screen.getAllByRole("button").map((bouton) => bouton.textContent)).toEqual(["Remettre"]);
+  });
+
+  it("n'offre pas de remettre ce qui est hors de portée", async () => {
+    const compte = {
+      ...COMPTE,
+      droits: ["essais.supprimer"],
+      limites: [{ droit: "essais.supprimer", portee: "siennes" }],
+    };
+    essai.reponses["GET /api/session"] = json({ ...CONNECTEE, compte });
+    essai.reponses["GET /api/factices/corbeille?page=1"] = json({
+      total: 2,
+      pages: 1,
+      elements: [
+        { id: "un", nom: "À moi", suivi: { ...SANS_SUIVI, a_qui: "moi" } },
+        { id: "deux", nom: "À Koffi", suivi: { ...SANS_SUIVI, a_qui: "equipe" } },
+      ],
+    });
+    render(
+      <Connecte>
+        <Corbeille<Essai & { suivi: Suivi }>
+          api="/api/factices"
+          titre="Factices"
+          retour="/factices/"
+          droit="essais.supprimer"
+          decrire={({ nom, suivi }) => ({ nom, suivi, details: [] })}
+        />
+      </Connecte>,
+    );
+    expect(await screen.findByRole("button", { name: "Remettre À moi" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Remettre À Koffi" })).toBeNull();
   });
 });

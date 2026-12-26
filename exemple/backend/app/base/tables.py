@@ -87,6 +87,10 @@ CORBEILLE = "kora.corbeille"
 """Réglage PostgreSQL qui fait voir les lignes supprimées. Voir
 « app.base.corbeille.ouvrir_la_corbeille »."""
 
+NOMMER = "kora.nommer"
+"""Réglage PostgreSQL posé le temps de lire des noms : une facture dit « Kouassi (supprimé) » même à
+qui ne verrait pas ce client dans la corbeille. Voir « app.base.liens.nommer »."""
+
 VISIBLE = f"supprime_le is null or current_setting('{CORBEILLE}', true) = 'ouverte'"
 """Condition que toute ligne lue ou écrite doit remplir, dans une table qui a une corbeille."""
 
@@ -128,6 +132,81 @@ begin
     end if;
     new.modifie_le := clock_timestamp();
     new.modifie_par := {COMPTE_COURANT};
+    return new;
+end
+$$
+"""
+
+
+LIMITES = "kora.limites"
+"""Réglage PostgreSQL qui porte la portée des droits limités de la personne, en JSON. Voir
+« app.base.portees.dire_les_limites »."""
+
+HORS_DE_PORTEE = "KO403"
+"""Code de l'erreur que lève PostgreSQL quand une personne change un élément hors de sa portée."""
+
+# Une personne sans limites dites ne voit rien : un oubli ferme, il n'ouvre pas. Une portée
+# inconnue non plus.
+_AUTEURS = f"""
+create or replace function public.kora_auteurs(droit text) returns uuid[]
+language plpgsql stable parallel safe {CHEMIN}
+as $$
+declare
+    compte uuid := {COMPTE_COURANT};
+    limites text := nullif(current_setting('{LIMITES}', true), '');
+    portee text;
+begin
+    if compte is null then
+        return null;
+    end if;
+    if limites is null then
+        return array[]::uuid[];
+    end if;
+    portee := limites::jsonb ->> droit;
+    if portee is null or portee = 'toutes' then
+        return null;
+    end if;
+    if portee = 'siennes' then
+        return array[compte];
+    end if;
+    if portee = 'equipe' then
+        return array(
+            select compte union
+            select autre.compte_id from public.membres_des_equipes moi
+            join public.membres_des_equipes autre
+                on autre.tenant_id = moi.tenant_id and autre.equipe_id = moi.equipe_id
+            where moi.compte_id = compte
+        );
+    end if;
+    return array[]::uuid[];
+end
+$$
+"""  # noqa: S608
+"""Fonction qui dit de qui une personne peut toucher les éléments, pour un droit. NULL : de tous."""
+
+# Le premier argument est le droit de modifier, le second celui de supprimer. Mettre dans la
+# corbeille et en sortir demandent le second. « to_jsonb » : la table n'a pas toujours de corbeille.
+_LIMITER = f"""
+create or replace function public.kora_limiter() returns trigger
+language plpgsql {CHEMIN}
+as $$
+declare
+    droit text := tg_argv[0];
+    auteurs uuid[];
+begin
+    if tg_op = 'DELETE' then
+        droit := tg_argv[1];
+    elsif to_jsonb(old) -> 'supprime_le' is distinct from to_jsonb(new) -> 'supprime_le' then
+        droit := tg_argv[1];
+    end if;
+    auteurs := public.kora_auteurs(droit);
+    if auteurs is not null and (old.ajoute_par = any (auteurs)) is not true then
+        raise exception 'élément hors de portée' using errcode = '{HORS_DE_PORTEE}',
+            detail = coalesce(nullif(current_setting('{LIMITES}', true), '')::jsonb ->> droit, '');
+    end if;
+    if tg_op = 'DELETE' then
+        return old;
+    end if;
     return new;
 end
 $$
@@ -260,6 +339,75 @@ def ajouter_une_corbeille(table: str) -> None:
     )
 
 
+def limiter(table: str, *, lire: str, modifier: str, supprimer: str) -> None:
+    """Fait suivre par une table la portée de ses droits : les siennes, celles de l'équipe, toutes.
+
+    À appeler dans une migration, après « suivre_les_changements » : l'auteur de chaque ligne dit
+    à qui elle est. Le module déclare aussi ces droits avec « portee=True ». L'application refuse
+    de démarrer si un droit déclaré ainsi n'est donné à aucun appel de cette fonction.
+
+    Tant qu'aucun rôle ne limite ces droits, rien ne change. Une ligne sans auteur, d'avant le
+    suivi ou ajoutée par l'application, n'est à personne : seul « toutes » la montre.
+
+    Args:
+        table: Nom de la table.
+        lire: Droit de voir. Une ligne hors de sa portée n'existe pas pour la personne.
+        modifier: Droit de modifier. Hors de sa portée, la base refuse, et l'API répond 403.
+        supprimer: Droit de mettre dans la corbeille et d'en sortir. Même refus. Une ligne
+            supprimée hors de sa portée n'existe pas pour la personne, même si elle voit tout le
+            reste. Appelez donc « ajouter_une_corbeille » avant cette fonction.
+
+    Example:
+        Une migration pour un module créé avant les portées::
+
+            def upgrade() -> None:
+                limiter(
+                    "factures",
+                    lire="factures.lire",
+                    modifier="factures.modifier",
+                    supprimer="factures.supprimer",
+                )
+
+
+            def downgrade() -> None:
+                ne_plus_limiter("factures")
+    """
+    nom = citer(table)
+    # Créées ici, comme « kora_suivre » : à jour quel que soit le numéro de la migration.
+    op.execute(_AUTEURS)
+    op.execute(_LIMITER)
+    # Le « select » autour de la fonction : PostgreSQL l'appelle une fois, et non pour chaque ligne.
+    auteurs, effaceurs = (
+        f"(select public.kora_auteurs({_texte(droit)}))" for droit in (lire, supprimer)
+    )
+    condition = f"({auteurs} is null or ajoute_par = any ({auteurs}::uuid[]))"
+    colonnes = {colonne["name"] for colonne in sa.inspect(op.get_bind()).get_columns(table)}
+    if "supprime_le" in colonnes:
+        # La corbeille s'ouvre avec le droit de supprimer, même sans celui de voir : elle suit donc
+        # aussi sa portée.
+        condition += (
+            f" and (supprime_le is null or current_setting('{NOMMER}', true) = 'oui' "
+            f"or {effaceurs} is null or ajoute_par = any ({effaceurs}::uuid[]))"
+        )
+    op.execute(f"create policy portee on {nom} as restrictive for select using ({condition})")
+    op.execute(
+        f"create trigger kora_limiter before update or delete on {nom} for each row "
+        f"execute function public.kora_limiter({_texte(modifier)}, {_texte(supprimer)})"
+    )
+
+
+def ne_plus_limiter(table: str) -> None:
+    """Défait « limiter » : chacun revoit toutes les lignes que ses droits montrent.
+
+    À appeler dans « downgrade ». Inutile si la même migration retire la table.
+
+    Args:
+        table: Nom de la table.
+    """
+    op.execute(f"drop trigger kora_limiter on {citer(table)}")
+    op.execute(f"drop policy portee on {citer(table)}")
+
+
 def relier(table: str, champ: str, cible: str) -> None:
     """Fait désigner par une colonne une ligne d'une autre table, comme le client d'une facture.
 
@@ -331,3 +479,15 @@ def citer(nom: str) -> str:
         Le nom, que ses caractères ne peuvent plus faire sortir des guillemets.
     """
     return '"' + nom.replace('"', '""') + '"'
+
+
+def _texte(valeur: str) -> str:
+    """Met un texte entre apostrophes, pour l'écrire dans un ordre SQL.
+
+    Args:
+        valeur: Le texte.
+
+    Returns:
+        Le texte, que ses caractères ne peuvent plus faire sortir des apostrophes.
+    """
+    return "'" + valeur.replace("'", "''") + "'"

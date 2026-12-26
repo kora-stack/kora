@@ -1,0 +1,209 @@
+# Contrat des équipes, par ceux qui ont le droit « equipes.gerer ».
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+#
+# Une équipe réunit des personnes. Un rôle peut limiter un droit aux éléments de l'équipe :
+# composer une équipe, c'est donc choisir qui voit les éléments de qui. Tout ce qui change
+# quelque chose demande aussi le mot de passe, s'il a été donné il y a plus de 15 minutes.
+openapi: 3.1.0
+info:
+  title: Équipes
+  description: Équipes du client, et qui en fait partie.
+  version: 0.1.0
+paths:
+  /api/equipes:
+    get:
+      operationId: listerEquipes
+      summary: Liste les équipes, par nom.
+      parameters:
+        - { $ref: "#/components/parameters/Recherche" }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Nombre" }
+      responses:
+        "200":
+          description: La page demandée. Vide si elle vient après la dernière.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Equipes" }
+        default: { $ref: "#/components/responses/Erreur" }
+    post:
+      operationId: creerEquipe
+      summary: Crée une équipe, sans personne dedans.
+      description: Donne 409 si une autre équipe porte ce nom.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EquipeSaisie" }
+            example: { nom: Agence de Bouaké }
+      responses:
+        "201":
+          description: L'équipe créée.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Equipe" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/equipes/{equipe_id}:
+    put:
+      operationId: renommerEquipe
+      summary: Change le nom d'une équipe.
+      description: Donne 409 si une autre équipe porte ce nom.
+      parameters: [{ $ref: "#/components/parameters/Equipe" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EquipeSaisie" }
+            example: { nom: Agence de Korhogo }
+      responses:
+        "204": { description: C'est fait. }
+        default: { $ref: "#/components/responses/Erreur" }
+    delete:
+      operationId: supprimerEquipe
+      summary: Supprime une équipe. Ses membres gardent leur compte et leurs éléments.
+      parameters: [{ $ref: "#/components/parameters/Equipe" }]
+      responses:
+        "204": { description: C'est fait. }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/equipes/{equipe_id}/membres:
+    get:
+      operationId: listerMembres
+      summary: Liste les personnes d'une équipe, par nom.
+      parameters:
+        - { $ref: "#/components/parameters/Equipe" }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Nombre" }
+      responses:
+        "200":
+          description: La page demandée. Vide si elle vient après la dernière.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Membres" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/equipes/{equipe_id}/membres/{compte_id}:
+    put:
+      operationId: ajouterMembre
+      summary: Met une personne dans une équipe. Ne fait rien si elle y est déjà.
+      description: Donne 409 pour un compte désactivé.
+      parameters:
+        - { $ref: "#/components/parameters/Equipe" }
+        - { $ref: "#/components/parameters/Compte" }
+      responses:
+        "204": { description: C'est fait. }
+        default: { $ref: "#/components/responses/Erreur" }
+    delete:
+      operationId: retirerMembre
+      summary: Retire une personne d'une équipe. Ne fait rien si elle n'y est pas.
+      parameters:
+        - { $ref: "#/components/parameters/Equipe" }
+        - { $ref: "#/components/parameters/Compte" }
+      responses:
+        "204": { description: C'est fait. }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/equipes/{equipe_id}/candidats:
+    get:
+      operationId: chercherCandidats
+      summary: Cherche des personnes à mettre dans une équipe.
+      parameters:
+        - { $ref: "#/components/parameters/Equipe" }
+        - { $ref: "#/components/parameters/Recherche" }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Nombre" }
+      responses:
+        "200":
+          description: Celles qui n'y sont pas encore, par nom. Jamais un compte désactivé.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Membres" }
+        default: { $ref: "#/components/responses/Erreur" }
+components:
+  parameters:
+    Equipe:
+      name: equipe_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Compte:
+      name: compte_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Recherche:
+      name: recherche
+      in: query
+      description: Morceau du nom, ou de l'adresse pour une personne.
+      schema: { type: string, maxLength: 200, default: "" }
+    Page:
+      name: page
+      in: query
+      description: Numéro de la page, à partir de 1.
+      schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+    Nombre:
+      name: nombre
+      in: query
+      description: Nombre d'éléments d'une page.
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+  responses:
+    Erreur:
+      description: Erreur.
+      content:
+        application/problem+json:
+          schema: { $ref: "./commun.yaml#/components/schemas/Probleme" }
+  schemas:
+    Equipes:
+      type: object
+      required: [total, pages, elements]
+      additionalProperties: false
+      properties:
+        total:
+          description: Nombre d'équipes trouvées, toutes pages comprises.
+          type: integer
+        pages:
+          description: Nombre de pages. 0 si aucune n'est trouvée.
+          type: integer
+        elements:
+          type: array
+          items: { $ref: "#/components/schemas/Equipe" }
+    Equipe:
+      type: object
+      required: [id, nom, membres]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        nom: { type: string }
+        membres:
+          description: Combien de personnes en font partie, comptes désactivés compris.
+          type: integer
+    EquipeSaisie:
+      type: object
+      required: [nom]
+      additionalProperties: false
+      properties:
+        nom: { type: string, maxLength: 200 }
+    Membres:
+      type: object
+      required: [total, pages, elements]
+      additionalProperties: false
+      properties:
+        total:
+          description: Nombre de personnes, toutes pages comprises.
+          type: integer
+        pages:
+          description: Nombre de pages. 0 si l'équipe est vide.
+          type: integer
+        elements:
+          type: array
+          items: { $ref: "#/components/schemas/Membre" }
+    Membre:
+      type: object
+      required: [id, nom, email, actif]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        nom:
+          description: Vide si la personne ne l'a pas encore donné.
+          type: string
+        email: { type: string }
+        actif:
+          description: Faux pour un compte désactivé. L'équipe voit encore ce qu'il a ajouté.
+          type: boolean

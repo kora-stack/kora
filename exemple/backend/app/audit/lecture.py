@@ -26,7 +26,7 @@ from app.contrats.journal import (
     PersonneDuJournal,
     PersonnesDuJournal,
 )
-from app.droits.modeles import DroitDuRole, Role
+from app.droits.modeles import DroitDuRole, Equipe, MembreDeLEquipe, Role
 
 COMPTES = Compte.__tablename__
 
@@ -42,15 +42,24 @@ _NOMS_DU_JOURNAL = sa.text("""
     ) from unnest(cast(:ids as uuid[])) i (id)
 """)
 
-# « <= » : le nom du rôle ce jour-là. Renommé « Directeur » depuis, il ne l'était pas encore.
-_ROLES_DU_JOUR = sa.text("""
+# « <= » : le nom du rôle ou de l'équipe ce jour-là. Renommé « Directeur » depuis, il ne l'était
+# pas encore.
+_NOMS_DU_JOUR = sa.text("""
     select t.id, (
         select a.nom from audit a
-        where a.element = cast(t.nom as uuid) and a.source = 'roles' and a.nom <> ''
+        where a.element = cast(t.nom as uuid) and a.nom <> ''
+            and a.source = case t.source
+                when 'membres_des_equipes' then 'equipes' else 'roles' end
             and a.le <= t.le
         order by a.le desc limit 1
     ) from audit t where t.id = any(cast(:ids as uuid[]))
 """)
+
+_GROUPES = {
+    RoleDuCompte.__tablename__: Role.__tablename__,
+    MembreDeLEquipe.__tablename__: Equipe.__tablename__,
+}
+"""Tables dont une ligne met une personne dans un groupe, et la table qui nomme ce groupe."""
 
 _LIENS_RETIRES = {COMPTES: {"role_id": Role.__tablename__}}
 """Colonnes qui n'existent plus, et la table que désignent leurs valeurs dans d'anciennes lignes.
@@ -201,21 +210,21 @@ async def _decrire(
     )
     designes = {trace.id: _designer(trace, suivies.get(trace.source)) for trace in traces}
     fiches = {trace.id: _fiche(trace, suivies.get(trace.source)) for trace in traces}
-    roles = {trace.id: role for trace in traces if (role := _role_nomme(trace)) is not None}
+    groupes = {trace.id: groupe for trace in traces if (groupe := _groupe_nomme(trace)) is not None}
     noms = await _nommer(
         session,
         {
             *(d for groupe in designes.values() for d in groupe),
             *(f for f in fiches.values() if f),
-            *roles.values(),
+            *groupes.values(),
         },
         suivies,
     )
     du_jour: dict[UUID, str] = {}
-    if roles:
-        lus = await session.execute(_ROLES_DU_JOUR, {"ids": [*roles]})
-        # Un rôle créé avant que la table tienne son journal n'a que son nom d'aujourd'hui.
-        du_jour = {id: nom or noms.get(roles[id], "") for id, nom in lus}
+    if groupes:
+        lus = await session.execute(_NOMS_DU_JOUR, {"ids": [*groupes]})
+        # Un rôle créé avant que sa table tienne son journal n'a que son nom d'aujourd'hui.
+        du_jour = {id: nom or noms.get(groupes[id], "") for id, nom in lus}
     return [
         LigneDuJournal(
             id=trace.id,
@@ -226,7 +235,7 @@ async def _decrire(
             and trace.auteur == trace.element,
             source=trace.source,
             element=trace.element,
-            nom=du_jour.get(trace.id) or None if trace.id in roles else _nom(trace, qui, phrases),
+            nom=du_jour.get(trace.id) or None if trace.id in groupes else _nom(trace, qui, phrases),
             fiche=noms.get(fiche) if (fiche := fiches[trace.id]) else None,
             source_de_la_fiche=fiche[0] if fiche else None,
             geste=GesteDuJournal(trace.geste),
@@ -235,7 +244,7 @@ async def _decrire(
             apres=_en_textes(trace.apres),
             caches=trace.caches or [],
             noms={
-                str(d[1]): du_jour[trace.id] if d == roles.get(trace.id) else noms[d]
+                str(d[1]): du_jour[trace.id] if d == groupes.get(trace.id) else noms[d]
                 for d in designes[trace.id]
                 if d in noms
             },
@@ -264,21 +273,20 @@ def _nom(trace: Trace, qui: Mapping[UUID, str], phrases: Mapping[str, str]) -> s
     return trace.nom or None
 
 
-def _role_nomme(trace: Trace) -> Designe | None:
-    """Trouve le rôle créé par le client qu'une ligne donne à une personne, ou lui retire.
+def _groupe_nomme(trace: Trace) -> Designe | None:
+    """Trouve le rôle ou l'équipe qu'une ligne donne à une personne, ou lui retire.
 
-    Le journal garde la clé du rôle : « membre » se lit, un identifiant non.
+    Le journal en garde la clé : « membre » se lit, un identifiant non.
 
     Args:
         trace: La ligne.
 
     Returns:
-        Le rôle, ou None pour un rôle fourni et pour toute autre ligne.
+        Le rôle créé par le client, ou l'équipe. None pour un rôle fourni et pour toute autre ligne.
     """
-    if trace.source != RoleDuCompte.__tablename__:
-        return None
-    id = _identifiant(trace.nom)
-    return None if id is None else (Role.__tablename__, id)
+    table = _GROUPES.get(trace.source)
+    id = None if table is None else _identifiant(trace.nom)
+    return None if table is None or id is None else (table, id)
 
 
 async def _nommer_des_comptes(session: AsyncSession, ids: Collection[UUID]) -> dict[UUID, str]:

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.listes import lire_page
 from app.base.modeles import Jetable
+from app.base.portees import sans_limite
 from app.base.tables import CORBEILLE, citer
 
 DUREE = timedelta(days=30)
@@ -105,7 +106,9 @@ async def jeter[Ligne: Jetable](
             .returning(table.id)
         )
         if jetee is not None:
-            await _faire_le_menage(session, table)
+            # Le ménage est celui de l'application : il vaut pour les lignes de tous.
+            async with sans_limite(session):
+                await _faire_le_menage(session, table)
     return jetee is not None
 
 

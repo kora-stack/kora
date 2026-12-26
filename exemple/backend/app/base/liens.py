@@ -28,12 +28,17 @@ from sqlalchemy.orm import InstrumentedAttribute
 
 from app.base.corbeille import ouvrir_la_corbeille
 from app.base.modeles import Jetable
+from app.base.tables import NOMMER
 from app.saisie import SaisieRefuseeError
 
 type Nommer = Callable[[AsyncSession, Collection[UUID]], Awaitable[Mapping[UUID, str]]]
 """« nommer » d'un module : les noms de ses éléments, par identifiant."""
 
 ABSENT = "Cet élément n'existe pas, ou plus. Choisissez-en un autre."
+NON_VISIBLE = "(non visible)"
+"""Montré à la place du nom d'un élément hors de la portée de la personne (app/base/portees.py)."""
+_NOMMER = sa.text("select set_config(:reglage, :valeur, true)").bindparams(reglage=NOMMER)
+
 INTERDIT = "Vous n'avez pas le droit de voir ces éléments : vous ne pouvez pas en choisir un."
 
 
@@ -84,8 +89,11 @@ async def nommer(
     # La corbeille s'ouvre seulement s'il en manque : le cas ordinaire tient en une requête.
     if perdus := voulus - noms.keys():
         async with ouvrir_la_corbeille(session):
+            # Un nom, et rien d'autre : la portée du droit de supprimer n'y change rien.
+            await session.execute(_NOMMER, {"valeur": "oui"})
             lus = await session.execute(lecture.where(table.id.in_(perdus)))
             noms |= {ligne.id: f"{ligne.nom} ({marque})" for ligne in lus}
+            await session.execute(_NOMMER, {"valeur": ""})
     return noms
 
 
@@ -139,7 +147,9 @@ async def lire_les_noms(
         lignes: Les lignes, qui ont toutes ces champs.
 
     Returns:
-        Pour chaque ligne, dans le même ordre, le nom par champ, ou None si le champ est vide.
+        Pour chaque ligne, dans le même ordre, le nom par champ, ou None si le champ est vide. Un
+        élément hors de la portée de la personne est dit, sans son nom. Le droit de voir l'autre
+        module, lui, n'est pas demandé : qui voit une facture voit le nom de son client.
     """
     ids: dict[Nommer, set[UUID]] = {}
     for champ, lien in liens.items():
@@ -147,6 +157,11 @@ async def lire_les_noms(
         ids.setdefault(lien.nommer, set()).update(id for id in valeurs if id is not None)
     noms = {nommer: await nommer(session, voulus) for nommer, voulus in ids.items()}
     return [
-        {champ: noms[lien.nommer].get(getattr(ligne, champ)) for champ, lien in liens.items()}
+        {
+            champ: None
+            if (id := getattr(ligne, champ)) is None
+            else noms[lien.nommer].get(id, NON_VISIBLE)
+            for champ, lien in liens.items()
+        }
         for ligne in lignes
     ]

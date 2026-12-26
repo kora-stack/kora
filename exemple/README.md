@@ -31,7 +31,7 @@ La base est un PostgreSQL à part, lancé avec Docker, ou avec le PostgreSQL ins
 - `contrats/` : la description OpenAPI de l'API, d'où viennent les types des deux côtés.
 - `docs/` : la documentation.
 
-La connexion des personnes est fournie : comptes, mot de passe, double authentification et codes de secours. Leurs droits aussi : rôles, invitation et gestion des utilisateurs, sur `/utilisateurs/` et `/roles/`. L'intégration continue aussi, pour GitHub : `.github/workflows/ci.yml` contrôle chaque PR.
+La connexion des personnes est fournie : comptes, mot de passe, double authentification et codes de secours. Leurs droits aussi : rôles, équipes, invitation et gestion des utilisateurs, sur `/utilisateurs/`, `/roles/` et `/equipes/`. L'intégration continue aussi, pour GitHub : `.github/workflows/ci.yml` contrôle chaque PR.
 
 ## Votre logo
 

@@ -36,6 +36,10 @@ export type MonCompte = {
      */
     droits: Array<string>;
     /**
+     * Ceux de ces droits qui ne valent pas pour tous les éléments.
+     */
+    limites: Array<Limite>;
+    /**
      * La double authentification est en place.
      */
     double_active: boolean;
@@ -132,6 +136,20 @@ export type ErreurDeChamp = {
      * Raison du refus.
      */
     message: string;
+};
+
+/**
+ * Un droit qui ne vaut pas pour tous les éléments.
+ */
+export type Limite = {
+    /**
+     * Nom du droit, comme « factures.lire ».
+     */
+    droit: string;
+    /**
+     * « siennes » : les éléments que la personne a ajoutés. « equipe » : aussi ceux des personnes qui partagent une équipe avec elle.
+     */
+    portee: 'siennes' | 'equipe';
 };
 
 /**

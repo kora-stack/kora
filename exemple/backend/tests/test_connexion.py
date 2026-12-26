@@ -56,6 +56,7 @@ def test_se_connecter_puis_se_deconnecter(scene: Scene, visite: TestClient) -> N
             "nom": "awa",
             "roles": ["Membre"],
             "droits": [],
+            "limites": [],
             "double_active": False,
             "double_obligatoire": False,
             "codes_restants": 0,

@@ -11,7 +11,7 @@ Aucun autre fichier n'importe Casbin.
 import logging
 from collections import OrderedDict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 from uuid import UUID
 
@@ -19,6 +19,7 @@ import casbin  # pyright: ignore[reportMissingTypeStubs]
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.base.portees import PORTEES, TOUTES, Limites, Portee
 from app.droits.catalogue import RESERVE, Catalogue
 from app.droits.modeles import (
     ADMINISTRATEUR,
@@ -28,6 +29,7 @@ from app.droits.modeles import (
     DroitDuRole,
     Role,
     VersionDesDroits,
+    VersionDuRole,
 )
 
 CONNECTE = f"{RESERVE}connecte"
@@ -137,11 +139,16 @@ class RoleCree:
         cle: Son identifiant, en texte.
         nom: Son nom.
         droits: Noms de ses droits, y compris ceux que le code ne connaît plus.
+        version: Numéro de la version qui a ce nom et ces droits. 0 dans une copie de secours,
+            où rien ne se change.
+        limites: Portée de ceux de ses droits qui ne valent pas pour tous les éléments.
     """
 
     cle: str
     nom: str
     droits: frozenset[str]
+    version: int = 0
+    limites: Limites = field(default_factory=dict[str, Portee])
 
 
 class Politique:
@@ -178,6 +185,7 @@ class Politique:
         self._client = client
         self._moteur = moteur
         self._noms = ROLES | {role.cle: role.nom for role in crees}
+        self._limites = {role.cle: role.limites for role in crees}
         self._droits: dict[str, set[str]] = {}
         for _, role, droit in moteur.get_policy():
             if droit != CONNECTE:
@@ -206,6 +214,36 @@ class Politique:
             Leurs noms, sans ceux que Kora emploie lui-même.
         """
         return frozenset[str]().union(*(self._droits.get(role, ()) for role in roles))
+
+    def portees(self, roles: Roles) -> dict[str, Portee]:
+        """Donne tous les droits de ces rôles, chacun avec les éléments pour lesquels il vaut.
+
+        Args:
+            roles: Clés des rôles.
+
+        Returns:
+            La portée de chaque droit, par nom. Quand plusieurs rôles donnent le même droit, la
+            plus large l'emporte.
+        """
+        portees: dict[str, Portee] = {}
+        for role in roles:
+            limites = self._limites.get(role, {})
+            for droit in self._droits.get(role, ()):
+                portee = limites.get(droit, TOUTES)
+                gardee = portees.get(droit, portee)
+                portees[droit] = max((gardee, portee), key=PORTEES.index)
+        return portees
+
+    def limites(self, roles: Roles) -> dict[str, Portee]:
+        """Donne ce que ces rôles n'ouvrent qu'en partie, pour « dire_les_limites ».
+
+        Args:
+            roles: Clés des rôles d'une personne.
+
+        Returns:
+            La portée des droits qui ne valent pas pour tous les éléments, par nom.
+        """
+        return {droit: portee for droit, portee in self.portees(roles).items() if portee != TOUTES}
 
     def sensible(self, roles: Roles) -> bool:
         """Dit si ces rôles exigent la double authentification.
@@ -343,9 +381,22 @@ class Politiques:
             Sa politique.
         """
         # Une seule requête : lues à part, d'anciennes règles pourraient porter un
-        # nouveau numéro, et seraient gardées à tort.
+        # nouveau numéro, et seraient gardées à tort. De même pour le numéro de chaque rôle : la
+        # page enregistrerait d'anciens droits par-dessus ceux d'un collègue.
+        numero = (
+            sa.select(sa.func.max(VersionDuRole.numero))
+            .where(VersionDuRole.tenant_id == Role.tenant_id, VersionDuRole.role_id == Role.id)
+            .scalar_subquery()
+        )
         lignes = await session.execute(
-            sa.select(version_en_cours(), Role.id, Role.nom, DroitDuRole.droit)
+            sa.select(
+                version_en_cours(),
+                Role.id,
+                Role.nom,
+                DroitDuRole.droit,
+                DroitDuRole.portee,
+                sa.func.coalesce(numero, 0),
+            )
             .select_from(sa.select(sa.literal(1).label("un")).subquery())
             .outerjoin(Role, sa.true())
             .outerjoin(
@@ -355,16 +406,24 @@ class Politiques:
             .order_by(sa.func.lower(Role.nom), Role.id)
         )
         version, noms, droits = 0, dict[str, str](), dict[str, set[str]]()
-        for version_lue, role, nom, droit in lignes:
+        numeros: dict[str, int] = {}
+        limites: dict[str, dict[str, Portee]] = {}
+        for version_lue, role, nom, droit, portee, numero_lu in lignes:
             version = version_lue
             # Sans rôle créé, la jointure donne une seule ligne, vide.
             if cast("UUID | None", role) is None:
                 continue
             noms[str(role)] = nom
+            numeros[str(role)] = numero_lu
             siens = droits.setdefault(str(role), set())
             if cast("str | None", droit) is not None:
                 siens.add(droit)
-        crees = [RoleCree(cle, nom, frozenset(droits[cle])) for cle, nom in noms.items()]
+                if portee != TOUTES:
+                    limites.setdefault(str(role), {})[droit] = cast("Portee", portee)
+        crees = [
+            RoleCree(cle, nom, frozenset(droits[cle]), numeros[cle], limites.get(cle, {}))
+            for cle, nom in noms.items()
+        ]
         return self.composer(client, version, crees)
 
     def composer(self, client: UUID, version: int, crees: Sequence[RoleCree]) -> Politique:

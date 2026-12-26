@@ -491,6 +491,56 @@ def test_le_premier_role_recu_reste_meme_cree_par_le_client(base_a_jour: Adresse
     assert noms_des_roles(base_a_jour, client, UN_SEUL) == ["Caisse"]
 
 
+def test_un_role_d_avant_les_versions_en_a_une_premiere(base_a_jour: Adresses) -> None:
+    acme, globex = creer_client(base_a_jour, "acme"), creer_client(base_a_jour, "globex")
+    en_proprietaire(base_a_jour, lambda moteur: migrer.descendre(moteur, "0006"))
+    for client, nom in ((acme, "Caisse"), (globex, "Accueil")):
+        executer(
+            base_a_jour,
+            f"select set_config('kora.tenant', '{client}', true)",
+            f"insert into roles (id, nom) select gen_random_uuid(), '{nom}'",
+            "insert into roles (id, nom) values (gen_random_uuid(), 'Vide')",
+            "insert into droits_des_roles (id, role_id, droit) select gen_random_uuid(), r.id,"
+            " d.nom from roles r, unnest(array['factures.regler', 'factures.lire']) d (nom)"
+            " where r.nom <> 'Vide'",
+        )
+    versions = "select concat_ws(' ', numero, nom, droits, ajoute_le) from versions_des_roles"
+    # Deux fois : revenir en arrière avec des versions, puis remonter, marche aussi.
+    for _ in range(2):
+        en_proprietaire(base_a_jour, migrer.monter)
+        # Sans date : personne ne l'a faite aujourd'hui.
+        for client, nom in ((acme, "Caisse"), (globex, "Accueil")):
+            assert noms_des_roles(base_a_jour, client, f"{versions} order by nom") == [
+                f"1 {nom} {{factures.lire,factures.regler}}",
+                "1 Vide {}",
+            ]
+        en_proprietaire(base_a_jour, lambda moteur: migrer.descendre(moteur, "0006"))
+
+
+def test_un_droit_limite_se_perd_si_la_mise_a_jour_est_defaite(base_a_jour: Adresses) -> None:
+    # Le garder montrerait tout, même plus tard, en revenant à une ancienne version du rôle.
+    clients = [creer_client(base_a_jour, nom) for nom in ("acme", "globex")]
+    for client in clients:
+        executer(
+            base_a_jour,
+            f"select set_config('kora.tenant', '{client}', true)",
+            "insert into roles (id, nom) select gen_random_uuid(), 'Accueil'",
+            "insert into droits_des_roles (id, role_id, droit, portee) select gen_random_uuid(),"
+            " r.id, d.nom, d.portee from roles r, (values ('factures.lire', 'siennes'),"
+            " ('factures.modifier', 'toutes')) d (nom, portee)",
+            "insert into versions_des_roles (id, role_id, numero, nom, droits, limites) select"
+            " gen_random_uuid(), id, 1, nom, array['factures.lire', 'factures.modifier'],"
+            ' \'{"factures.lire": "siennes"}\' from roles',
+        )
+    en_proprietaire(base_a_jour, lambda moteur: migrer.descendre(moteur, "0007"))
+    en_proprietaire(base_a_jour, migrer.monter)
+    for client in clients:
+        droits = "select concat_ws(' ', droit, portee) from droits_des_roles"
+        assert noms_des_roles(base_a_jour, client, droits) == ["factures.modifier toutes"]
+        versions = "select concat_ws(' ', droits, limites) from versions_des_roles"
+        assert noms_des_roles(base_a_jour, client, versions) == ["{factures.modifier} {}"]
+
+
 def test_un_administrateur_le_reste_si_la_mise_a_jour_est_defaite(base_a_jour: Adresses) -> None:
     client = creer_client(base_a_jour, "acme")
     executer(

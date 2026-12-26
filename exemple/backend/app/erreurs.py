@@ -30,6 +30,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.base.connexion import ATTENTE, BaseIndisponibleError, TravailArreteError
 from app.base.evenements import SuiteRefuseeError
+from app.base.portees import HorsDePorteeError
 from app.contrats.commun import ErreurDeChamp, Probleme
 from app.diagnostic import Endroit, expliquer
 from app.reglages import RACINE, Reglages
@@ -191,6 +192,7 @@ def installer(api: FastAPI, reglages: Reglages) -> None:
     api.add_exception_handler(SuiteRefuseeError, _suite_refusee)
     api.add_exception_handler(BaseIndisponibleError, _base_indisponible)
     api.add_exception_handler(TravailArreteError, _travail_arrete)
+    api.add_exception_handler(HorsDePorteeError, _hors_de_portee)
     # Un middleware plutôt qu'un gestionnaire : Starlette relance toujours
     # l'erreur après un gestionnaire général, et le serveur en écrirait la
     # trace une seconde fois.
@@ -301,6 +303,19 @@ async def _base_indisponible(_: Request, __: Exception) -> Response:
         ),
         {"retry-after": str(int(ATTENTE))},
     )
+
+
+async def _hors_de_portee(_: Request, erreur: Exception) -> Response:
+    """Répond à qui change un élément que ses droits ne lui laissent pas changer.
+
+    Args:
+        _: La demande reçue.
+        erreur: Le refus, dont le message est une phrase prête à montrer.
+
+    Returns:
+        Une réponse 403.
+    """
+    return repondre(Probleme(type="about:blank", title=_titre(403), status=403, detail=str(erreur)))
 
 
 async def _travail_arrete(requete: Request, erreur: Exception) -> Response:

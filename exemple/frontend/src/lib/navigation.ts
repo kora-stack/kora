@@ -13,6 +13,8 @@ export const COMPTE = "/compte/";
 export const UTILISATEURS = "/utilisateurs/";
 /** Page où l'on gère les rôles, avec le droit « roles.gerer ». */
 export const ROLES = "/roles/";
+/** Page où l'on compose les équipes, avec le droit « equipes.gerer ». */
+export const EQUIPES = "/equipes/";
 /** Page où l'on lit qui a fait quoi, avec le droit « journal.lire ». */
 export const JOURNAL = "/journal/";
 

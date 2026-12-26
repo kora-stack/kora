@@ -15,7 +15,7 @@ from app.audit import droits as droits_du_journal
 from app.audit import routes as routes_du_journal
 from app.base.connexion import Base, OuvrirSession
 from app.compression import PagesCompressees
-from app.comptes import acces, routes, routes_roles, routes_utilisateurs
+from app.comptes import acces, routes, routes_equipes, routes_roles, routes_utilisateurs
 from app.comptes.droits import DROITS
 from app.droits.catalogue import Catalogue, declarer
 from app.droits.politique import Politiques
@@ -99,6 +99,7 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     api.include_router(routes.routeur)
     api.include_router(routes_utilisateurs.routeur)
     api.include_router(routes_roles.routeur)
+    api.include_router(routes_equipes.routeur)
     declarer(api, "Journal", droits_du_journal.DROITS)
     api.include_router(routes_du_journal.routeur)
     branches = registre.MODULES if modules is None else modules
@@ -106,6 +107,7 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     for module in branches:
         declarer(api, module.titre, module.droits)
         api.include_router(module.routeur)
+    base.portees = [droit.nom for droit in catalogue.values() if droit.portee]
     return api
 
 

@@ -11,7 +11,6 @@ Trois règles valent pour chaque geste :
 administrateurs qui se retirent le rôle au même instant ne le perdent pas tous les deux.
 """
 
-from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -23,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app import horloge
 from app.base.listes import lire_page
+from app.base.portees import PORTEES, TOUTES, Limites
 from app.comptes import connexion, gestion, liens, limites, sessions
 from app.comptes.acces import DroitManquantError
 from app.comptes.modeles import Compte, Lien, RoleDuCompte, SessionOuverte, normaliser_email
@@ -68,16 +68,20 @@ class Auteur:
         self.compte = compte
         self.droits = droits
 
-    def a_tous(self, droits: Collection[str]) -> bool:
-        """Dit si la personne a tous les droits d'une liste.
+    def a_tous(self, droits: Limites) -> bool:
+        """Dit si la personne a tous les droits d'une liste, pour autant d'éléments au moins.
 
         Args:
-            droits: Noms des droits.
+            droits: La portée de chacun, par nom, « toutes » comprise.
 
         Returns:
-            Vrai si aucun ne lui manque.
+            Vrai si aucun ne lui manque, et si aucun ne vaut pour plus d'éléments que le sien.
         """
-        return self.droits.droits(self.compte.roles) >= set(droits)
+        miens = self.droits.portees(self.compte.roles)
+        return all(
+            droit in miens and PORTEES.index(miens[droit]) >= PORTEES.index(portee)
+            for droit, portee in droits.items()
+        )
 
     def domine(self, roles: Roles) -> bool:
         """Dit si la personne peut donner des rôles, ou agir sur qui les a.
@@ -89,7 +93,7 @@ class Auteur:
             Vrai si aucun ne donne un droit qui lui manque. Faux s'il y a un rôle inconnu : on
             ne sait pas ce qu'il donne.
         """
-        return set(roles) <= set(self.droits.cles()) and self.a_tous(self.droits.droits(roles))
+        return set(roles) <= set(self.droits.cles()) and self.a_tous(self.droits.portees(roles))
 
     def exiger_sur(self, compte: Compte) -> None:
         """Refuse un geste sur un compte plus puissant.
@@ -103,6 +107,27 @@ class Auteur:
         if not self.domine(compte.roles):
             raise ProblemeError(
                 403, "Cette personne a des droits que vous n'avez pas : vous ne pouvez pas agir."
+            )
+
+    def exiger_l_acces(self, compte: Compte) -> None:
+        """Refuse un lien qui ferait entrer à la place d'une personne pour voir ses éléments.
+
+        À droits égaux, entrer chez une autre n'apprenait rien. Avec une portée, si : « seulement
+        les siens » ne désigne pas les mêmes éléments pour l'une et pour l'autre.
+
+        Args:
+            compte: Compte visé, que « exiger_sur » a accepté.
+
+        Raises:
+            ProblemeError: La personne ne voit ou ne change qu'une partie de ce que ce compte
+                ouvre : réponse 403.
+        """
+        miens = self.droits.portees(self.compte.roles)
+        if any(miens.get(droit) != TOUTES for droit in self.droits.portees(compte.roles)):
+            raise ProblemeError(
+                403,
+                "Ce lien ferait entrer à la place de cette personne, et vous verriez des éléments "
+                "que vos rôles vous cachent. Demandez à un administrateur de le créer.",
             )
 
     def exiger_les_roles(self, roles: Roles) -> None:
@@ -361,6 +386,9 @@ async def refaire_le_lien(auteur: Auteur, compte: UUID) -> LienCree:
     """
     vise = await cible(auteur, compte)
     _exiger_actif(vise)
+    # Jamais entrée, elle n'a encore rien ajouté.
+    if vise.mot_de_passe is not None and vise.id != auteur.compte.id:
+        auteur.exiger_l_acces(vise)
     await limites.debloquer(auteur.session, vise.email)
     jeton = await liens.creer(auteur.session, vise.id)
     auteur.noter(f"nouveau lien pour le compte {vise.id}")
@@ -386,6 +414,7 @@ async def depanner(auteur: Auteur, compte: UUID) -> LienCree:
     _exiger_actif(vise)
     if vise.id == auteur.compte.id:
         raise ProblemeError(409, "Pour changer de téléphone, passez par la page « Mon compte ».")
+    auteur.exiger_l_acces(vise)
     vise, jeton = await gestion.depanner(auteur.session, vise.email)
     auteur.noter(f"compte {vise.id} dépanné : double authentification retirée, nouveau lien")
     return _lien(vise, jeton)

@@ -81,11 +81,12 @@ jobs:
       - name: Préparer la base
         env:
           ADMINISTRATION: postgresql://postgres:essai-${{ github.run_id }}@127.0.0.1:${{ job.services.base.ports['5432'] }}/postgres
-        run: uv run python -m outils.base_de_test >>"$GITHUB_ENV"
+        run: uv run python -m outils.base_de_test 4 >>"$GITHUB_ENV"
 
+      # Quatre à la fois, chacun avec sa base : changez les deux nombres ensemble.
       # Comprend les frontières entre modules, et 70 % de couverture par module.
       - name: Lancer les tests
-        run: uv run pytest
+        run: uv run pytest -n 4 --dist worksteal --max-worker-restart 0
 
   pages:
     name: Pages

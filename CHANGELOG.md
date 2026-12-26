@@ -8,6 +8,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- `kora module champ factures --champ "Remise:argent" --valeur 0` ajoute un champ à un module qui existe : colonne, API, page, tests et documentation. Le code changé par l'équipe est gardé. Si elle a changé la même ligne, ou déplacé le bloc où le champ va, rien n'est écrit et la commande montre quoi ajouter ; `--partiel` écrit le reste.
 - Un nouveau module annonce ce qui lui arrive : ajouté, modifié, supprimé, remis. Un autre s'y abonne en une ligne, et agit dans la même transaction : s'il refuse, rien n'est enregistré.
 - Un champ peut désigner un élément d'un autre module : `kora module add … --champ "Client:lien=clients"`. La page y cherche par les premières lettres, la liste montre le nom, et PostgreSQL refuse l'élément d'un autre client de l'application. Un élément supprimé garde son nom là où il est désigné.
 - Un nouveau module dit qui a ajouté chaque élément, qui l'a modifié en dernier, et quand. PostgreSQL l'écrit lui-même, sans qu'une requête de l'application puisse l'oublier. Un projet créé avant l'alpha.2 doit mettre à jour des fichiers avant de recevoir un nouveau module ; la commande les nomme.

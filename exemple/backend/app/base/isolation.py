@@ -6,6 +6,7 @@ la fin de chaque migration, et il refuse au moindre doute.
 """
 
 from collections.abc import Collection, Mapping
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy import Connection
@@ -79,27 +80,47 @@ def manques_des_tables(connexion: Connection) -> list[str]:
     Returns:
         Une phrase par défaut trouvé. Une liste vide si tout est en place.
     """
+    return [manque for manque in etat_des_tables(connexion).values() if manque]
+
+
+def etat_des_tables(connexion: Connection) -> dict[str, str]:
+    """Dit de chaque table de la base si elle sépare les clients.
+
+    Args:
+        connexion: Connexion ouverte, avec n'importe quel compte de la base.
+
+    Returns:
+        Pour chaque table, ce qui lui manque, ou un texte vide si tout est en place.
+    """
+    return {table.nom: _manque(table) for table in connexion.execute(_TABLES)}
+
+
+def _manque(table: sa.Row[Any]) -> str:
+    """Cherche ce qui empêche une table de séparer les clients.
+
+    Args:
+        table: Ce que _TABLES en dit.
+
+    Returns:
+        La phrase qui le dit, ou un texte vide.
+    """
+    if table.genre == "m":
+        return f"la vue matérialisée {table.nom} garde les lignes de tous les clients ensemble"
+    if table.genre == "f":
+        return f"la table distante {table.nom} échappe à la séparation"
+    if not table.du_client:
+        return f"la table {table.nom} n'a pas de colonne « tenant_id » obligatoire"
+    if not table.active:
+        return f"la table {table.nom} n'a pas de sécurité par ligne (RLS)"
+    if not table.forcee:
+        return f"la table {table.nom} n'impose pas la règle à son propriétaire (FORCE)"
+    if not table.lues:
+        return f"la table {table.nom} n'a aucune règle de séparation"
     # PostgreSQL réécrit une condition à sa façon : la nôtre l'est aussi, puis
     # les deux textes se comparent.
-    manques: list[str] = []
-    for table in connexion.execute(_TABLES):
-        if table.genre == "m":
-            manques.append(
-                f"la vue matérialisée {table.nom} garde les lignes de tous les clients ensemble"
-            )
-        elif table.genre == "f":
-            manques.append(f"la table distante {table.nom} échappe à la séparation")
-        elif not table.du_client:
-            manques.append(f"la table {table.nom} n'a pas de colonne « tenant_id » obligatoire")
-        elif not table.active:
-            manques.append(f"la table {table.nom} n'a pas de sécurité par ligne (RLS)")
-        elif not table.forcee:
-            manques.append(f"la table {table.nom} n'impose pas la règle à son propriétaire (FORCE)")
-        elif not table.lues:
-            manques.append(f"la table {table.nom} n'a aucune règle de séparation")
-        elif any(_simplifier(regle) != _simplifier(REGLE) for regle in table.lues + table.ecrites):
-            manques.append(f"la table {table.nom} a une règle qui n'est pas celle de Kora")
-    return manques
+    if any(_simplifier(regle) != _simplifier(REGLE) for regle in table.lues + table.ecrites):
+        return f"la table {table.nom} a une règle qui n'est pas celle de Kora"
+    return ""
 
 
 def manques_du_compte(connexion: Connection) -> list[str]:

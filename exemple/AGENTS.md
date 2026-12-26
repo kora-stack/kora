@@ -8,6 +8,8 @@ Ce fichier est la seule source des règles : `CLAUDE.md` ne fait que l'importer.
 
 Le manuel de Kora Stack est dans `kora`, à sa version exacte et sans internet. Avant d'écrire du code, lis `kora docs ia` : cette page dit quelle page de règles lire selon le travail, avec des exemples vérifiés.
 
+Pour savoir qui dépend de quoi avant de changer un module, lance `kora carte --json` : modules, routes, droits, tables et pages, avec le fichier et la ligne de chaque route et de chaque table. `demande_par` et `ecoute_par` nomment les modules que ton changement touche.
+
 ## État du projet
 
 Le projet contient une application de départ : `backend/` (API FastAPI), `frontend/` (pages Next.js) et `contrats/` (OpenAPI). Les données vont dans PostgreSQL, que `kora dev` et `kora test` lancent. La connexion des personnes y est (`backend/app/comptes/`, pages `/connexion/`, `/activer/` et `/compte/`). Chaque compte porte un rôle, et chaque rôle des droits (`backend/app/droits/`, pages `/utilisateurs/` et `/roles/`). L'intégration continue est dans `.github/workflows/ci.yml`. L'image Docker n'y est pas encore. Ne présente jamais comme disponible une commande ou un composant qui n'existe pas encore.

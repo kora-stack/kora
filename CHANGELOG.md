@@ -8,8 +8,14 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
-- `kora module add` connaît deux types de champ de plus : `choix`, une valeur dans une liste (`--champ "Statut:choix=Brouillon,Réglée"`), et `texte-long`, un texte de plusieurs lignes. Un projet créé avant doit mettre à jour six fichiers pour s'en servir ; la commande les nomme.
+- Un nouveau module dit qui a ajouté chaque élément, qui l'a modifié en dernier, et quand. PostgreSQL l'écrit lui-même, sans qu'une requête de l'application puisse l'oublier. Un projet créé avant l'alpha.2 doit mettre à jour des fichiers avant de recevoir un nouveau module ; la commande les nomme.
+- `kora module add` connaît deux types de champ de plus : `choix`, une valeur dans une liste (`--champ "Statut:choix=Brouillon,Réglée"`), et `texte-long`, un texte de plusieurs lignes.
 - Chaque module garde sa description dans `backend/app/modules/<nom>/module.json`.
+- `kora doctor` nomme une migration sans numéro.
+
+### Corrigé
+
+- Sous Windows, dans un projet neuf, `kora test --navigateur` ne reste plus figé après un parcours.
 
 ## Alpha.1, en préparation
 

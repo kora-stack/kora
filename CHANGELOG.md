@@ -8,6 +8,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- `kora upgrade` donne à un projet le socle de ce kora : connexion, droits, listes, migrations de la base. Un fichier intact est remplacé, un fichier changé garde les changements de l'équipe. Si la même ligne a changé des deux côtés, rien n'est écrit : `--garder <fichier>` garde la sienne, `--partiel` écrit le reste. `--voir` montre sans écrire. Tout doit être dans git avant. Les bibliothèques (`pyproject.toml`, `package.json`) ne sont pas encore mises à jour.
 - Dans une liste, on va à une page en tapant son numéro, et on choisit 20, 50 ou 100 lignes. L'adresse retient les deux : recharger ou revenir en arrière mène au même endroit. L'API prend `nombre`, de 1 à 100. Un nouveau module et la page « Utilisateurs », qui s'arrêtait aux 100 premières personnes, le font d'office.
 - Dans un projet neuf, `<Photo>` ne demande une image qu'à l'approche de l'écran, et `auBesoin` fait de même pour le code d'une carte, d'un graphique ou d'un PDF. Leur place est réservée, et une coupure de réseau laisse le texte de la photo, ou un bouton « Réessayer ». La page « Règles : listes et chargement » (`kora docs regles-chargement`) en donne les bons et les mauvais exemples.
 - Un nouveau module tient un journal d'audit : qui a changé quoi, quand, avant et après. PostgreSQL l'écrit dans la même transaction que le changement. Les comptes, les rôles et leurs droits y sont aussi, sans aucun secret. L'application ne peut ni le changer ni l'effacer, et chaque ligne dépend de la précédente : une retouche faite dans la base se voit. Un test du projet refuse une table qui ne laisse pas de trace.
@@ -24,10 +25,11 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Changé
 
-- `GET /api/utilisateurs` va par pages, comme les autres listes : sa réponse contient `total`, `pages` et `elements`, qui remplace `utilisateurs`. Un projet déjà créé garde l'ancienne tant qu'il ne copie pas les fichiers du nouveau.
+- `GET /api/utilisateurs` va par pages, comme les autres listes : sa réponse contient `total`, `pages` et `elements`, qui remplace `utilisateurs`. Un projet déjà créé garde l'ancienne jusqu'à `kora upgrade`.
 
 ### Corrigé
 
+- Ctrl+C arrête `kora module champ` pendant la question « Écrire le reste ? ». Il fallait y répondre.
 - Dans un projet créé avec la page « Journal », `kora test` pouvait échouer selon l'ordre des tests : l'un d'eux laissait une fausse fonction dans la base d'essai. L'application, elle, n'avait rien.
 - Dans un champ qui désigne un élément, comme le client d'une facture, un clic à l'instant où la liste paraît ne la ferme plus.
 - Après l'ajout du premier élément, la page ne dit plus « Aucun… » le temps de relire la liste.

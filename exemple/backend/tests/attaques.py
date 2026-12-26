@@ -5,6 +5,7 @@ celles des modules du projet : une route ajoutée est attaquée sans rien écrir
 """
 
 import json
+import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from itertools import count
@@ -12,7 +13,10 @@ from typing import Any, cast
 from urllib.parse import quote
 from uuid import UUID
 
-from tests.conformite import Operation, suivre
+from fastapi.testclient import TestClient
+from httpx2 import Response
+
+from tests.conformite import Operation, operations, suivre
 
 TEXTES = {
     "SQL qui rend tout vrai": "' or '1'='1",
@@ -243,7 +247,7 @@ def ordinaire(operation: Operation, connues: Mapping[str, str] | None = None) ->
     """
     chemin = operation.chemin
     parametres, entetes = dict[str, str | list[str]](), dict[str, str]()
-    for contrat, parametre in _parametres(operation):
+    for contrat, parametre in lire_les_parametres(operation):
         nom, valeur = parametre["name"], _valeur(contrat, parametre)
         if connues and nom in connues:
             valeur = connues[nom]
@@ -277,7 +281,7 @@ def pieges(operation: Operation, connues: Mapping[str, str] | None = None) -> It
         Chaque demande piégée.
     """
     codes = {nom: quote(texte, safe="") for nom, texte in TEXTES.items()} | CODES_DE_CONTROLE
-    for _, parametre in _parametres(operation):
+    for _, parametre in lire_les_parametres(operation):
         nom, place = parametre["name"], "{" + parametre["name"] + "}"
         for piege, code in codes.items() if parametre["in"] == "path" else ():
             chemin = operation.chemin.replace(place, code)
@@ -327,7 +331,7 @@ def _changer(corps: Any) -> Iterator[tuple[str, str, Any]]:  # noqa: ANN401
             yield "corps", piege, valeur
 
 
-def _parametres(operation: Operation) -> Iterator[tuple[str, Mapping[str, Any]]]:
+def lire_les_parametres(operation: Operation) -> Iterator[tuple[str, Mapping[str, Any]]]:
     """Lit les paramètres d'une route.
 
     Args:
@@ -421,3 +425,79 @@ def _corps(operation: Operation) -> Any:  # noqa: ANN401
     contrat, corps = suivre(operation.contrat, operation.description["requestBody"])
     contenu = corps.get("content", {}).get("application/json")
     return RIEN if contenu is None else _montre(contrat, contenu)
+
+
+def envoyer(visite: TestClient, demande: Demande, **entetes: str) -> Response:
+    """Envoie une demande.
+
+    Args:
+        visite: Le navigateur.
+        demande: La demande.
+        **entetes: En-têtes à remplacer.
+
+    Returns:
+        La réponse.
+    """
+    arguments = demande.arguments()
+    arguments["headers"] |= entetes
+    return visite.request(**arguments)
+
+
+def existants(visite: TestClient, operation: Operation) -> dict[str, str]:
+    """Trouve de quoi viser un élément qui existe : sans lui, une route répondrait « absent ».
+
+    Args:
+        visite: Un navigateur où un administrateur est connecté.
+        operation: Une route comme « PUT /api/factures/{id} ».
+
+    Returns:
+        La valeur de chaque paramètre trouvé, comme « id » et « version ».
+    """
+    connues: dict[str, str] = {}
+    morceaux = re.split(r"/\{(\w+)\}", operation.chemin)
+    for rang in range(1, len(morceaux), 2):
+        debut = "".join(
+            f"/{{{texte}}}" if n % 2 else texte for n, texte in enumerate(morceaux[:rang])
+        )
+        # « /api/factures » : c'est là que l'élément s'ajoute, et qu'il se retrouve.
+        ici = {o.methode: o for o in operations() if o.chemin == debut}
+        avant = lister(visite, ici, connues)
+        rendu: object = None
+        if "POST" in ici:
+            reponse = envoyer(visite, ordinaire(ici["POST"], connues))
+            rendu = reponse.json() if reponse.is_success and reponse.content else None
+        nom = morceaux[rang]
+        candidats = [rendu, *(e for e in lister(visite, ici, connues) if e not in avant), *avant]
+        for candidat in candidats:
+            valeurs = cast("dict[str, Any]", candidat) if isinstance(candidat, dict) else {}
+            if (valeur := valeurs.get(nom, valeurs.get("id"))) is not None:
+                connues[nom] = str(valeur)
+                if "version" in valeurs:
+                    connues["version"] = str(valeurs["version"])
+                break
+    return connues
+
+
+def lister(
+    visite: TestClient, ici: dict[str, Operation], connues: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Lit les éléments d'une liste.
+
+    Args:
+        visite: Un navigateur connecté.
+        ici: Les routes de la liste, par méthode.
+        connues: Valeurs déjà trouvées.
+
+    Returns:
+        Les éléments, que la réponse soit une liste ou un objet qui en contient une.
+    """
+    if "GET" not in ici:
+        return []
+    reponse = envoyer(visite, ordinaire(ici["GET"], connues))
+    if not reponse.is_success or "json" not in reponse.headers.get("content-type", ""):
+        return []
+    lu: Any = reponse.json()
+    for valeur in cast("dict[str, Any]", lu).values() if isinstance(lu, dict) else [lu]:
+        if isinstance(valeur, list):
+            return [element for element in cast("list[Any]", valeur) if isinstance(element, dict)]
+    return []

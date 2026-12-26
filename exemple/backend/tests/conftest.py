@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from app.principal import assembler
 from app.reglages import Reglages
 from tests.attaques import PEU_PROFONDE
+from tests.charge import ELEMENTS, LIGNES, NON_MESUREE, PEINE, PERSONNES, REQUETES
 from tests.couverture import surveiller
 from tests.donnees import (
     PAGE,
@@ -61,19 +62,38 @@ def pytest_configure(config: pytest.Config) -> None:
     surveiller(config)
 
 
+REMARQUES = {
+    PEU_PROFONDE: (
+        "Attaques peu profondes",
+        "Donnez à ces routes un exemple juste, dans leur contrat.",
+    ),
+    PEINE: (
+        "Listes qui peinent",
+        f"Avec {ELEMENTS} éléments et {PERSONNES} personnes à la fois. "
+        f"Au plus : une seconde, {REQUETES} requêtes, {LIGNES} lignes lues.",
+    ),
+    NON_MESUREE: (
+        "Listes non mesurées",
+        "Rien ne dit si elles tiendront une fois pleines. La raison suit.",
+    ),
+}
+"""Titre et conseil de chaque sorte de remarque. « kora verifier » reconnaît ces titres."""
+
+
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
-    """Nomme à la fin les routes dont les attaques s'arrêtent avant le code du module.
+    """Dit à la fin ce que des tests réussis ont remarqué, et qui n'est pas un échec.
 
     Args:
         terminalreporter: Le compte rendu de pytest.
     """
     rendus: list[pytest.TestReport] = terminalreporter.stats.get("passed", [])
-    peu_profondes = [dit for r in rendus for nom, dit in r.user_properties if nom == PEU_PROFONDE]
-    if peu_profondes:
-        terminalreporter.section("Attaques peu profondes")
-        terminalreporter.line("Donnez à ces routes un exemple juste, dans leur contrat.")
-        for dit in peu_profondes:
-            terminalreporter.line(str(dit)[:300])
+    for genre, (titre, conseil) in REMARQUES.items():
+        phrases = [dit for r in rendus for nom, dit in r.user_properties if nom == genre]
+        if phrases:
+            terminalreporter.section(titre)
+            terminalreporter.line(conseil)
+            for dit in phrases:
+                terminalreporter.line(str(dit)[:300])
 
 
 @pytest.fixture

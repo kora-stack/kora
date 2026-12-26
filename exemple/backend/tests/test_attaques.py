@@ -4,7 +4,6 @@ La liste vient des contrats : une route ajoutée est attaquée sans rien écrire
 """
 
 import json
-import re
 from collections.abc import Callable, Iterator
 from itertools import chain
 from pathlib import Path
@@ -13,13 +12,19 @@ from typing import Any, cast
 import pytest
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
-from httpx2 import Response
 
 from app.comptes.acces import CONNEXION, DROIT, Acces
 from app.droits.modeles import ADMINISTRATEUR
 from app.droits.politique import CONNECTE, PUBLIQUE
 from app.modules.registre import MODULES
-from tests.attaques import PEU_PROFONDE, Demande, exemple, ordinaire, pieges
+from tests.attaques import (
+    PEU_PROFONDE,
+    envoyer,
+    exemple,
+    existants,
+    ordinaire,
+    pieges,
+)
 from tests.conformite import Operation, operations, valider
 from tests.donnees import creer_role
 from tests.scene import EMAIL, Scene, connecter
@@ -65,22 +70,6 @@ def acces(scene: Scene) -> dict[tuple[str, str], str]:
         if isinstance(dependance.dependency, Acces)
         for methode in cast("set[str]", getattr(route, "methods", None) or set())
     }
-
-
-def envoyer(visite: TestClient, demande: Demande, **entetes: str) -> Response:
-    """Envoie une demande.
-
-    Args:
-        visite: Le navigateur.
-        demande: La demande.
-        **entetes: En-têtes à remplacer.
-
-    Returns:
-        La réponse.
-    """
-    arguments = demande.arguments()
-    arguments["headers"] |= entetes
-    return visite.request(**arguments)
 
 
 def test_un_exemple_suit_la_forme_du_contrat() -> None:
@@ -257,66 +246,6 @@ def test_un_autre_site_ne_change_rien(scene: Scene, visite: TestClient) -> None:
             assert reponse.status_code == 403, f"{o.methode} {o.chemin}"
     # La session n'a pas bougé : même la déconnexion a été refusée.
     assert visite.get("/api/session").json()["compte"]["email"] == EMAIL
-
-
-def existants(visite: TestClient, operation: Operation) -> dict[str, str]:
-    """Trouve de quoi viser un élément qui existe : sans lui, une route répondrait « absent ».
-
-    Args:
-        visite: Un navigateur où un administrateur est connecté.
-        operation: Une route comme « PUT /api/factures/{id} ».
-
-    Returns:
-        La valeur de chaque paramètre trouvé, comme « id » et « version ».
-    """
-    connues: dict[str, str] = {}
-    morceaux = re.split(r"/\{(\w+)\}", operation.chemin)
-    for rang in range(1, len(morceaux), 2):
-        debut = "".join(
-            f"/{{{texte}}}" if n % 2 else texte for n, texte in enumerate(morceaux[:rang])
-        )
-        # « /api/factures » : c'est là que l'élément s'ajoute, et qu'il se retrouve.
-        ici = {o.methode: o for o in operations() if o.chemin == debut}
-        avant = lister(visite, ici, connues)
-        rendu: object = None
-        if "POST" in ici:
-            reponse = envoyer(visite, ordinaire(ici["POST"], connues))
-            rendu = reponse.json() if reponse.is_success and reponse.content else None
-        nom = morceaux[rang]
-        candidats = [rendu, *(e for e in lister(visite, ici, connues) if e not in avant), *avant]
-        for candidat in candidats:
-            valeurs = cast("dict[str, Any]", candidat) if isinstance(candidat, dict) else {}
-            if (valeur := valeurs.get(nom, valeurs.get("id"))) is not None:
-                connues[nom] = str(valeur)
-                if "version" in valeurs:
-                    connues["version"] = str(valeurs["version"])
-                break
-    return connues
-
-
-def lister(
-    visite: TestClient, ici: dict[str, Operation], connues: dict[str, str]
-) -> list[dict[str, Any]]:
-    """Lit les éléments d'une liste.
-
-    Args:
-        visite: Un navigateur connecté.
-        ici: Les routes de la liste, par méthode.
-        connues: Valeurs déjà trouvées.
-
-    Returns:
-        Les éléments, que la réponse soit une liste ou un objet qui en contient une.
-    """
-    if "GET" not in ici:
-        return []
-    reponse = envoyer(visite, ordinaire(ici["GET"], connues))
-    if not reponse.is_success or "json" not in reponse.headers.get("content-type", ""):
-        return []
-    lu: Any = reponse.json()
-    for valeur in cast("dict[str, Any]", lu).values() if isinstance(lu, dict) else [lu]:
-        if isinstance(valeur, list):
-            return [element for element in cast("list[Any]", valeur) if isinstance(element, dict)]
-    return []
 
 
 @pytest.mark.parametrize("operation", operations(), ids=lambda o: f"{o.methode} {o.chemin}")

@@ -9,6 +9,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ### Ajouté
 
 - `kora verifier` lance tous les contrôles d'un projet, compile ses pages et lance tous ses tests, puis dit quoi corriger, avec le fichier et la ligne. `--rapide` s'arrête avant la compilation et les tests, `--fix` corrige avec votre accord, `--json` sert à un assistant IA.
+- `kora doctor` et `kora verifier` disent quel fichier de Kora a été modifié dans un projet, et `--fix` remet l'original avec votre accord. `kora new` écrit la liste de ces fichiers dans `kora-socle.json`.
 - `kora update` remplace `kora` par sa dernière version, après accord. `--voir` dit s'il y a du nouveau, `--retour` remet la version d'avant.
 - Chaque nuit à 2 heures, le serveur sauvegarde l'application seul, sous Linux et Windows. Restent celles de 7 jours, 4 semaines et 12 mois ; une ancienne n'est effacée qu'après une nouvelle réussie.
 - Une mise à jour qui change la base la sauvegarde d'abord, et est refusée si cela échoue. `kora-wrapper base migrer --sans-sauvegarde` s'en passe.

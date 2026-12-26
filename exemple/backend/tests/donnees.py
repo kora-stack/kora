@@ -344,7 +344,13 @@ class Horloge:
 
 
 async def creer_compte(
-    base: Base, client: UUID, email: str, *, role: str = MEMBRE, mot_de_passe: str | None = None
+    base: Base,
+    client: UUID,
+    email: str,
+    *,
+    nom: str | None = None,
+    role: str = MEMBRE,
+    mot_de_passe: str | None = None,
 ) -> Compte:
     """Ajoute un compte à un client.
 
@@ -352,6 +358,7 @@ async def creer_compte(
         base: La base ouverte.
         client: Client du compte.
         email: Adresse e-mail, écrite telle quelle dans la base.
+        nom: Nom de la personne. Par défaut, le début de l'adresse.
         role: Clé de son rôle, fourni ou rendu par « creer_role ».
         mot_de_passe: Empreinte du mot de passe, ou None s'il n'est pas choisi.
 
@@ -360,7 +367,7 @@ async def creer_compte(
     """
     compte = Compte(
         email=email,
-        nom=email.partition("@")[0],
+        nom=nom or email.partition("@")[0],
         mot_de_passe=mot_de_passe,
         cree_le=horloge.maintenant(),
     )

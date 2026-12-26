@@ -90,7 +90,7 @@ class Histoire:
         """
         email = f"personne-{len(self._visites) + 1}@exemple.ci"
         client = self._scene.globex if ailleurs else None
-        self._scene.inscrire(email, role=choisir(role, ROLES), client=client)
+        self._scene.inscrire(email, role=choisir(role, ROLES), nom=nom, client=client)
         # En développement, la double authentification n'est pas exigée.
         visite = self._portes.enter_context(
             self._scene.ouvrir(
@@ -394,6 +394,19 @@ def arrive(histoire: Histoire, nom: str, role: str, ailleurs: str | None) -> Non
         ailleurs: Fin de la phrase, si elle travaille chez l'autre client.
     """
     histoire.arriver(nom, role, ailleurs=ailleurs is not None)
+
+
+@then(parsers.re(r"la fiche a été (?P<geste>ajoutée|modifiée) par " + QUI))
+def faite_par(histoire: Histoire, geste: str, nom: str) -> None:
+    """« la fiche a été modifiée par Koffi ».
+
+    Args:
+        histoire: L'histoire en cours.
+        geste: « ajoutée » ou « modifiée ».
+        nom: Nom de la personne.
+    """
+    auteur = histoire.fiche["suivi"][{"ajoutée": "ajoute_par", "modifiée": "modifie_par"}[geste]]
+    assert auteur == nom, f"la fiche a été {geste} par {auteur}, au lieu de {nom}"
 
 
 @then("la demande est acceptée")

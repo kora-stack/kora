@@ -27,6 +27,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.routing import RouteContext, iter_route_contexts
 
 from app.base.client import LECTURES, DonneesDuClient
+from app.base.connexion import agir_pour
 from app.comptes import sessions
 from app.comptes.modeles import Compte, SessionOuverte
 from app.droits.catalogue import catalogue_de
@@ -90,11 +91,15 @@ SessionFacultative = Annotated[SessionOuverte | None, Depends(_lire_la_session)]
 les autres prennent « Moi »."""
 
 
-async def _moi(ouverte: SessionFacultative) -> SessionOuverte:
+async def _moi(ouverte: SessionFacultative, donnees: DonneesDuClient) -> SessionOuverte:
     """Donne à une route la session de la personne connectée.
+
+    La base apprend en même temps pour qui la demande travaille : elle écrit cette personne
+    comme auteur de ce qui change.
 
     Args:
         ouverte: Session du navigateur.
+        donnees: Base du client de la demande, ou sa copie de secours.
 
     Returns:
         La session, avec son compte.
@@ -104,6 +109,8 @@ async def _moi(ouverte: SessionFacultative) -> SessionOuverte:
     """
     if ouverte is None or not ouverte.complete:
         raise ProblemeError(401, "Connectez-vous pour continuer.", genre=CONNEXION)
+    if not isinstance(donnees, ClientEnSecours):
+        await agir_pour(donnees, ouverte.compte_id)
     return ouverte
 
 

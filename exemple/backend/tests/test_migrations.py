@@ -183,6 +183,34 @@ def test_corriger_des_donnees_atteint_tous_les_clients(
     assert numeros == ["A", "A"]
 
 
+def test_corriger_des_donnees_garde_l_auteur_et_la_date(
+    base_a_jour: Adresses, ajouter: Callable[[str, str], str]
+) -> None:
+    client = creer_client(base_a_jour, "acme")
+    ajouter(
+        "from app.base.tables import suivre_les_changements\n\n"
+        '    creer_table_du_client("fiches_de_test", sa.Column("nom", sa.Text))\n'
+        '    suivre_les_changements("fiches_de_test")',
+        "pass",
+    )
+    en_proprietaire(base_a_jour, migrer.monter)
+    executer(
+        base_a_jour,
+        f"select set_config('kora.tenant', '{client}', true)",
+        "insert into fiches_de_test (id, nom) values (gen_random_uuid(), 'a')",
+    )
+    ajouter('op.execute("update fiches_de_test set nom = upper(nom)")', "pass")
+
+    en_proprietaire(base_a_jour, migrer.monter)
+
+    executer(base_a_jour, "alter table fiches_de_test no force row level security")
+    lues = en_transaction(
+        base_a_jour,
+        lambda c: c.execute(sa.text("select nom, modifie_le from fiches_de_test")).all(),
+    )
+    assert [tuple(lue) for lue in lues] == [("A", None)]
+
+
 def test_une_cle_etrangere_non_respectee_arrete_la_migration(
     base_a_jour: Adresses, ajouter: Callable[[str, str], str]
 ) -> None:

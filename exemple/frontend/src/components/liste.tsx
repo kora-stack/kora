@@ -8,8 +8,9 @@ import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
 import { Champ } from "@/components/ui/formulaire";
 import { useGeste } from "@/components/ui/geste";
-import { montrerEntier } from "@/lib/champs";
+import type { Suivi } from "@/contrats/commun";
 import { ErreurApi, lire } from "@/lib/api";
+import { montrerEntier, montrerSuivi } from "@/lib/champs";
 import { cn } from "@/lib/utils";
 
 /** Temps laissé pour finir de taper avant de chercher, en millisecondes. */
@@ -293,6 +294,8 @@ export function useFenetres<Element>() {
  * @param props.details - Ses autres champs : le libellé, puis la valeur prête à lire. Une
  * valeur null n'est pas montrée. « long » pour un texte de plusieurs lignes : il vient après les
  * autres, et seul son début se voit.
+ * @param props.suivi - Qui l'a ajouté et changé, d'après la base. Absent : la ligne n'en dit rien.
+ * @param props.feminin - Vrai pour « une facture » : « Ajoutée par… ».
  * @param props.modifier - Ouvre l'élément pour le changer. Absent : pas de bouton, pour
  * qui n'en a pas le droit. Son `ErreurApi` s'affiche sur la ligne.
  * @param props.supprimer - Demande à le supprimer. Absent : pas de bouton.
@@ -305,15 +308,20 @@ export function useFenetres<Element>() {
 export function Ligne({
   nom,
   details,
+  suivi,
+  feminin,
   modifier,
   supprimer,
 }: {
   nom: string;
   details: (readonly [libelle: string, valeur: string | null, taille?: "long"])[];
+  suivi?: Suivi;
+  feminin?: boolean;
   modifier?: (() => Promise<void>) | undefined;
   supprimer?: (() => void) | undefined;
 }) {
   const { faire, erreur, occupe } = useGeste();
+  const changements = suivi && montrerSuivi(suivi, feminin);
   return (
     <li className="flex flex-col gap-3 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -334,6 +342,9 @@ export function Ligne({
                 )),
             )}
           </dl>
+          {changements && (
+            <p className="text-xs wrap-anywhere text-muted-foreground">{changements}</p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {modifier && (

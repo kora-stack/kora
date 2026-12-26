@@ -25,8 +25,9 @@ from sqlalchemy import event
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.base.connexion import Base
+from app.base.connexion import Base, agir_pour
 from app.base.tables import citer
+from app.comptes.modeles import Compte
 from app.modules.registre import MODULES
 from tests.attaques import Demande, existants, lire_les_parametres, ordinaire
 from tests.conformite import Operation, operations, suivre
@@ -47,7 +48,7 @@ LIMITE = 1.0
 liste de Kora répond dix fois plus vite, même sur un poste occupé par d'autres tests."""
 
 REQUETES = 20
-"""Requêtes au-delà desquelles une réponse en fait trop. Une liste de Kora en fait cinq ; une
+"""Requêtes au-delà desquelles une réponse en fait trop. Une liste de Kora en fait sept ; une
 requête de plus par ligne en fait 50 par page."""
 
 LIGNES = 1_000
@@ -237,6 +238,9 @@ async def recopier(base: Base, client: UUID, element: UUID, nombre: int = ELEMEN
         RemplissageError: Aucune table ne la contient, ou une règle de la table refuse la copie.
     """
     async with base.session(client) as session:
+        # Avec un auteur, comme de vraies lignes : lire son nom fait aussi travailler la base.
+        if compte := await session.scalar(sa.select(Compte.id).limit(1)):
+            await agir_pour(session, compte)
         for table in await session.scalars(sa.text(TABLES)):
             # Les noms sont lus dans la base et mis entre guillemets : rien ne vient d'une personne.
             present = f"select 1 from {citer(table)} where id = :id"  # noqa: S608

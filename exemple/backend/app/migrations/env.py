@@ -8,7 +8,7 @@ from alembic import context
 from sqlalchemy import Connection, text
 
 from app.base import isolation
-from app.base.tables import citer
+from app.base.tables import MIGRATION, citer
 
 # Une seule migration à la fois sur une base. Le nombre est quelconque.
 VERROU = 7_305_811
@@ -47,6 +47,8 @@ def _derouler(connexion: Connection) -> None:
     # Sous FORCE, le propriétaire ne voit aucune ligne : corriger des données n'en
     # toucherait aucune, et une clé étrangère non respectée passerait inaperçue.
     _regler_force(connexion, active=False)
+    # Une correction de données ne passe pas pour le geste d'une personne.
+    connexion.execute(text("select set_config(:r, 'oui', true)"), {"r": MIGRATION})
     context.run_migrations()
     _regler_force(connexion, active=True)
     isolation.exiger(isolation.manques_des_tables(connexion))

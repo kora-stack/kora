@@ -1,5 +1,6 @@
 """Route /api/etat et conformité au contrat."""
 
+import re
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, cast
@@ -74,6 +75,11 @@ def _reecrire(forme: dict[str, object]) -> dict[str, object]:
     Returns:
         Le schéma, tel qu'un contrat l'écrirait.
     """
+    if isinstance(renvoi := forme.get("$ref"), str):
+        # FastAPI range dans un seul document les formes que commun.yaml partage.
+        # Si deux contrats donnent le même nom à une forme, il y met aussi celui du fichier.
+        debut, _, nom = renvoi.partition("#")[2].rpartition("/")
+        return forme | {"$ref": f"#{debut}/{re.sub(r'^app__contrats__.+__', '', nom)}"}
     genre, choix = forme.get("type"), cast("list[object]", forme.get("anyOf", []))
     if isinstance(genre, list):
         genres = cast("list[object]", genre)
@@ -169,6 +175,12 @@ def test_deux_ecritures_d_un_meme_schema_se_valent(
     _, recu, reussites = routes(api.openapi())["post /echo"]
     assert recu == depouiller(schema)
     assert reussites == {"200": depouiller(schema)}
+
+
+def test_une_forme_commune_se_compare_par_son_nom() -> None:
+    suivi = {"$ref": "#/components/schemas/Suivi"}
+    assert depouiller({"$ref": "./commun.yaml#/components/schemas/Suivi"}) == suivi
+    assert depouiller({"$ref": "./commun.yaml#/components/schemas/Probleme"}) != suivi
 
 
 def test_une_valeur_facultative_n_est_pas_une_valeur_obligatoire() -> None:

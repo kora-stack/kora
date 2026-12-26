@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useModification } from "@/components/conflit";
 import { Formulaire } from "@/components/ui/formulaire";
+import type { Suivi } from "@/contrats/commun";
 import { MODIFIE } from "@/lib/api";
 
 import { cliquer, essai, json, refus } from "./fausse-api";
@@ -23,12 +24,14 @@ const fini = vi.fn();
 /**
  * Fenêtre de saisie réduite à son bouton : elle envoie toujours `MIENNE`.
  *
+ * @param props - Propriétés de la fenêtre.
+ * @param props.element - Ce que la personne a ouvert.
  * @returns Le formulaire, ou le conflit.
  */
-function Essai() {
+function Essai({ element = LU }: { element?: typeof LU & { suivi?: Suivi } }) {
   const { modifier, conflit } = useModification<Saisie>({
     adresse: "/api/rendez-vous",
-    element: LU,
+    element,
     montrer: ({ patient, salle, note }) => [
       ["patient", "Patient", patient],
       ["salle", "Salle", salle],
@@ -101,6 +104,37 @@ describe("useModification", () => {
       `PUT ${ADRESSE}?version=2`,
       { patient: "Issa", salle: "C", note: "À jeun" },
     ]);
+  });
+
+  it.each([
+    ["Koffi", /^Koffi a modifié cet élément le 3 janvier 2020 à .+, pendant que vous l'écriviez/],
+    [null, /^L'application a modifié cet élément le 3 janvier 2020/],
+  ])("dit qui l'a changé : %s", async (nom, phrase) => {
+    const suivi = {
+      ajoute_le: null,
+      ajoute_par: null,
+      modifie_le: "2020-01-03T10:00:00Z",
+      modifie_par: nom,
+    };
+    essai.reponses[`GET ${ADRESSE}`] = json({ ...LU, version: 2, salle: "C", suivi });
+    await cliquer("Enregistrer");
+    expect((await screen.findByRole("alert")).textContent).toMatch(phrase);
+  });
+
+  it("n'accuse pas le dernier auteur d'un changement fait par une migration", async () => {
+    const suivi = {
+      ajoute_le: null,
+      ajoute_par: null,
+      modifie_le: "2020-01-03T10:00:00Z",
+      modifie_par: "Koffi",
+    };
+    cleanup();
+    render(<Essai element={{ ...LU, suivi }} />);
+    essai.reponses[`GET ${ADRESSE}`] = json({ ...LU, version: 2, salle: "C", suivi });
+    await cliquer("Enregistrer");
+    const annonce = (await screen.findByRole("alert")).textContent;
+    expect(annonce).toMatch(/^Quelqu'un a modifié cet élément/);
+    expect(annonce).not.toContain("Koffi");
   });
 
   it("recommence si l'élément change encore pendant le choix", async () => {

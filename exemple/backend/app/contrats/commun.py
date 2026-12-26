@@ -2,7 +2,7 @@
 # lancez « kora gen ».
 
 from app.forme import Forme
-from pydantic import ConfigDict
+from pydantic import AwareDatetime, ConfigDict
 
 
 class ErreurDeChamp(Forme):
@@ -20,6 +20,32 @@ class ErreurDeChamp(Forme):
     message: str
     """
     Raison du refus.
+    """
+
+
+class Suivi(Forme):
+    """
+    Qui a ajouté un élément, qui l'a changé en dernier, et quand. La base l'écrit elle-même : aucune demande ne peut le donner.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    ajoute_le: AwareDatetime | None
+    """
+    Date de l'ajout. null pour un élément d'avant ce suivi.
+    """
+    ajoute_par: str | None
+    """
+    Nom de qui l'a ajouté. null si l'application a agi seule, ou si on ne le sait pas.
+    """
+    modifie_le: AwareDatetime | None
+    """
+    Date du dernier changement. null s'il n'y en a pas eu.
+    """
+    modifie_par: str | None
+    """
+    Nom de qui l'a fait. null si l'application a agi seule.
     """
 
 

@@ -5,6 +5,8 @@ avec « creer_table_du_client ».
 """
 
 import uuid
+from datetime import datetime
+from typing import Any, ClassVar
 
 import sqlalchemy as sa
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -41,3 +43,41 @@ class DuClient:
         primary_key=True, server_default=sa.text(CLIENT_COURANT), sort_order=-2
     )
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7, sort_order=-1)
+
+
+class Suivie:
+    """Colonnes d'une table dont PostgreSQL note les changements.
+
+    La migration de la table appelle « suivre_les_changements ». Le code ne remplit aucune
+    de ces colonnes : la base remplacerait la valeur, sans que l'objet en mémoire le sache.
+    « app.comptes.suivi.lire_le_suivi » les rend prêtes à montrer.
+
+    Attributes:
+        ajoute_le: Date de l'ajout. None pour une ligne d'avant le suivi.
+        ajoute_par: Compte de qui l'a ajoutée. None si l'application a agi seule.
+        modifie_le: Date du dernier changement. None s'il n'y en a pas eu.
+        modifie_par: Compte de qui l'a fait. None si l'application a agi seule.
+
+    Example:
+        ::
+
+            class Facture(Suivie, DuClient, Modele):
+                __tablename__ = "factures"
+    """
+
+    # SQLAlchemy relit ce que la base a écrit, au lieu de le deviner, et tout de suite : plus
+    # tard, lire la colonne ferait une requête là où le code n'en attend pas, donc une erreur.
+    __mapper_args__: ClassVar[dict[str, Any]] = {"eager_defaults": True}
+
+    ajoute_le: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.FetchedValue()
+    )
+    ajoute_par: Mapped[uuid.UUID | None] = mapped_column(server_default=sa.FetchedValue())
+    modifie_le: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True),
+        server_default=sa.FetchedValue(),
+        server_onupdate=sa.FetchedValue(),
+    )
+    modifie_par: Mapped[uuid.UUID | None] = mapped_column(
+        server_default=sa.FetchedValue(), server_onupdate=sa.FetchedValue()
+    )

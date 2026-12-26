@@ -4,7 +4,7 @@
  * Une somme d'argent reste un texte de bout en bout : un nombre de JavaScript
  * l'arrondirait.
  */
-import type { ErreurDeChamp } from "@/contrats/commun";
+import type { ErreurDeChamp, Suivi } from "@/contrats/commun";
 import { ErreurApi } from "@/lib/api";
 
 /** Ce que devient chaque genre de champ. Avec « ? », il peut rester vide. */
@@ -167,4 +167,50 @@ export function montrerEntier(nombre: number): string {
  */
 export function montrerDate(date: string): string {
   return date.split("-").reverse().join("/");
+}
+
+const enMois = new Intl.DateTimeFormat("fr-FR", { month: "long" });
+
+/**
+ * Écrit un moment comme on le dit, à l'heure de ce poste.
+ *
+ * @param moment - Le moment rendu par l'API, comme « 2026-01-03T14:32:00Z ».
+ * @param maintenant - L'heure qu'il est. À ne donner que dans un test.
+ * @returns Par exemple « hier à 9 h 10 », « le 3 janvier à 14 h 32 », ou « le 3 janvier 2025 à
+ * 14 h 32 » pour une autre année.
+ */
+export function montrerMoment(moment: string, maintenant = new Date()): string {
+  const date = new Date(moment);
+  const veille = new Date(maintenant);
+  veille.setDate(veille.getDate() - 1);
+  // Des espaces insécables : une heure ne se coupe pas en fin de ligne.
+  const heure = `${String(date.getHours())}\u00a0h\u00a0${String(date.getMinutes()).padStart(2, "0")}`;
+  if (date.toDateString() === maintenant.toDateString()) return `aujourd'hui à ${heure}`;
+  if (date.toDateString() === veille.toDateString()) return `hier à ${heure}`;
+  const jour = date.getDate() === 1 ? "1er" : String(date.getDate());
+  const annee =
+    date.getFullYear() === maintenant.getFullYear() ? "" : ` ${String(date.getFullYear())}`;
+  return `le ${jour} ${enMois.format(date)}${annee} à ${heure}`;
+}
+
+/**
+ * Raconte qui a ajouté un élément et qui l'a changé en dernier.
+ *
+ * @param suivi - Ce que la base a noté.
+ * @param feminin - Vrai pour « une facture » : « Ajoutée ».
+ * @param maintenant - L'heure qu'il est. À ne donner que dans un test.
+ * @returns Une ou deux phrases, ou un texte vide si rien n'a été noté.
+ */
+export function montrerSuivi(suivi: Suivi, feminin = false, maintenant = new Date()): string {
+  const gestes = [
+    ["Ajouté", suivi.ajoute_le, suivi.ajoute_par],
+    ["Modifié", suivi.modifie_le, suivi.modifie_par],
+  ] as const;
+  return gestes
+    .flatMap(([geste, moment, nom]) =>
+      moment === null
+        ? []
+        : `${geste}${feminin ? "e" : ""} par ${nom ?? "l'application"} ${montrerMoment(moment, maintenant)}.`,
+    )
+    .join(" ");
 }

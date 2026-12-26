@@ -48,3 +48,25 @@ components:
         message:
           description: Raison du refus.
           type: string
+    Suivi:
+      description: >-
+        Qui a ajouté un élément, qui l'a changé en dernier, et quand. La base l'écrit elle-même :
+        aucune demande ne peut le donner.
+      type: object
+      required: [ajoute_le, ajoute_par, modifie_le, modifie_par]
+      additionalProperties: false
+      properties:
+        ajoute_le:
+          description: Date de l'ajout. null pour un élément d'avant ce suivi.
+          type: [string, "null"]
+          format: date-time
+        ajoute_par:
+          description: Nom de qui l'a ajouté. null si l'application a agi seule, ou si on ne le sait pas.
+          type: [string, "null"]
+        modifie_le:
+          description: Date du dernier changement. null s'il n'y en a pas eu.
+          type: [string, "null"]
+          format: date-time
+        modifie_par:
+          description: Nom de qui l'a fait. null si l'application a agi seule.
+          type: [string, "null"]

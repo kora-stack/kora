@@ -47,3 +47,25 @@ export type ErreurDeChamp = {
      */
     message: string;
 };
+
+/**
+ * Qui a ajouté un élément, qui l'a changé en dernier, et quand. La base l'écrit elle-même : aucune demande ne peut le donner.
+ */
+export type Suivi = {
+    /**
+     * Date de l'ajout. null pour un élément d'avant ce suivi.
+     */
+    ajoute_le: string | null;
+    /**
+     * Nom de qui l'a ajouté. null si l'application a agi seule, ou si on ne le sait pas.
+     */
+    ajoute_par: string | null;
+    /**
+     * Date du dernier changement. null s'il n'y en a pas eu.
+     */
+    modifie_le: string | null;
+    /**
+     * Nom de qui l'a fait. null si l'application a agi seule.
+     */
+    modifie_par: string | null;
+};

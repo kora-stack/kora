@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, SessionTransaction
 
 from app.base import isolation, migrer
 from app.base.isolation import IsolationIncompleteError
-from app.base.tables import REGLAGE
+from app.base.tables import COMPTE, REGLAGE
 
 journal = logging.getLogger("app")
 
@@ -38,6 +38,10 @@ elles suffirait à prendre toutes les connexions, et plus personne ne travailler
 ATTENTE_ELEMENT = 10
 """Secondes d'attente d'une ligne ou d'une table que quelqu'un d'autre est en train de
 changer."""
+
+# « true » : le réglage ne vaut que pour la transaction. La connexion sert ensuite quelqu'un
+# d'autre sans rien en garder.
+_REGLER = sa.text("select set_config(:reglage, :valeur, true)")
 
 
 type OuvrirSession = Callable[[UUID], AbstractAsyncContextManager[AsyncSession]]
@@ -429,12 +433,36 @@ class Base:
                 )
 
 
+async def agir_pour(session: AsyncSession, compte: UUID) -> None:
+    """Dit à PostgreSQL pour qui la session travaille, jusqu'à sa fin.
+
+    La base écrit ce compte comme auteur de chaque ajout et de chaque changement. Une route
+    réservée n'a rien à appeler : « Moi » s'en charge. Une tâche de fond commencée par une
+    personne l'appelle elle-même ; sans cela, l'auteur est l'application.
+
+    Args:
+        session: Session de la base, rendue par « Base.session ».
+        compte: Compte de la personne, chez le client de la session.
+
+    Example:
+        ::
+
+            async with base.session(client) as session:
+                await agir_pour(session, moi.compte.id)
+                session.add(Facture(numero="2026-001"))
+    """
+    # Relu au début de chaque transaction : voir « attacher ».
+    session.info[COMPTE] = str(compte)
+    await session.execute(_REGLER, {"reglage": COMPTE, "valeur": str(compte)})
+
+
 def attacher(session: AsyncSession, client: UUID) -> None:
     """Choisit le client au début de chaque transaction d'une session.
 
     Le choix ne vaut que pour la transaction : la connexion sert ensuite un autre
     client sans rien en garder. Il est refait à chaque fois, sinon un « commit » au
-    milieu d'un travail laisserait la suite sans client.
+    milieu d'un travail laisserait la suite sans client. La personne donnée à
+    « agir_pour » est redite avec lui.
 
     Args:
         session: Session neuve.
@@ -442,17 +470,16 @@ def attacher(session: AsyncSession, client: UUID) -> None:
     """
 
     def choisir(_: Session, __: SessionTransaction, connexion: Connection) -> None:
-        """Donne le client à PostgreSQL.
+        """Donne le client à PostgreSQL, et la personne si elle est connue.
 
         Args:
             _: La session, inutile ici.
             __: La transaction, inutile ici.
             connexion: Connexion où la transaction vient de commencer.
         """
-        connexion.execute(
-            sa.text("select set_config(:reglage, :client, true)"),
-            {"reglage": REGLAGE, "client": str(client)},
-        )
+        connexion.execute(_REGLER, {"reglage": REGLAGE, "valeur": str(client)})
+        if compte := session.info.get(COMPTE):
+            connexion.execute(_REGLER, {"reglage": COMPTE, "valeur": compte})
 
     event.listen(session.sync_session, "after_begin", choisir)
 

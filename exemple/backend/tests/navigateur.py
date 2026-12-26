@@ -56,6 +56,9 @@ from tests.scene import MOT_DE_PASSE, Scene
 PAGES = RACINE / "frontend" / "out"
 """Pages compilées, que « kora test --navigateur » refait avant les parcours."""
 
+ARRET = 5
+"""Secondes laissées aux demandes en cours quand le serveur s'arrête."""
+
 CAPTURES = RACINE / "backend" / "captures"
 """Reçoit l'image de l'écran au moment d'un échec. git ignore ce dossier."""
 
@@ -484,10 +487,19 @@ def _servir(application: ASGIApp, dossier: Path) -> Generator[int]:
     """
     certificat = _certifier(dossier)
     serveur = uvicorn.Server(
-        uvicorn.Config(application, ssl_certfile=certificat, server_header=False, log_config=None)
+        uvicorn.Config(
+            application,
+            ssl_certfile=certificat,
+            server_header=False,
+            log_config=None,
+            # Sous Windows, la boucle ordinaire oublie parfois de fermer une connexion TLS que le
+            # navigateur a coupée en partant : l'arrêt l'attendrait sans fin.
+            loop="asyncio:SelectorEventLoop",
+            timeout_graceful_shutdown=ARRET,
+        )
     )
     with socket.create_server(("127.0.0.1", 0)) as ecoute:
-        fil = threading.Thread(target=serveur.run, args=([ecoute],))
+        fil = threading.Thread(target=serveur.run, args=([ecoute],), daemon=True)
         fil.start()
         try:
             while not serveur.started:
@@ -496,7 +508,8 @@ def _servir(application: ASGIApp, dossier: Path) -> Generator[int]:
             yield ecoute.getsockname()[1]
         finally:
             serveur.should_exit = True
-            fil.join()
+            fil.join(3 * ARRET)
+            assert not fil.is_alive(), "l'application ne s'arrête pas"
 
 
 def _certifier(dossier: Path) -> Path:

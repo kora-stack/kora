@@ -4,7 +4,9 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Alerte } from "@/components/ui/alerte";
 import { Formulaire, useRefus } from "@/components/ui/formulaire";
+import type { Suivi } from "@/contrats/commun";
 import { envoyer, ErreurApi, lire, MODIFIE } from "@/lib/api";
+import { montrerMoment } from "@/lib/champs";
 
 /** Un champ prêt à lire : son nom dans le contrat, son libellé et sa valeur. */
 export type ChampMontre<Saisie> = readonly [
@@ -13,13 +15,13 @@ export type ChampMontre<Saisie> = readonly [
   texte: string,
 ];
 
-/** Un élément enregistré : ses champs, son identifiant et sa version. */
-type Enregistre<Saisie> = Saisie & { id: string; version: number };
+/** Un élément enregistré : ses champs, son identifiant, sa version, et qui l'a changé si on le sait. */
+type Enregistre<Saisie> = Saisie & { id: string; version: number; suivi?: Suivi };
 
 /** Les trois versions d'un élément quand deux personnes l'ont changé. */
 interface Conflit<Saisie> {
   /** Ce que la personne avait sous les yeux en commençant. */
-  depart: Saisie;
+  depart: Enregistre<Saisie>;
   /** Ce qu'elle veut enregistrer. */
   mienne: Saisie;
   /** Ce qui a été enregistré entre-temps. */
@@ -123,6 +125,22 @@ function differents<Saisie>(
 }
 
 /**
+ * Dit qui a changé l'élément entre-temps.
+ *
+ * @param suivi - Ce que la base a noté. Absent : la table ne suit pas ses changements.
+ * @param avant - Ce qu'elle avait noté quand la personne a ouvert l'élément. Le même moment :
+ * le changement vient d'une migration, et le dernier auteur n'y est pour rien.
+ * @returns Le début d'une phrase.
+ */
+function dire(suivi: Suivi | undefined, avant: Suivi | undefined): string {
+  if (!suivi?.modifie_le || suivi.modifie_le === avant?.modifie_le) {
+    return "Quelqu'un a modifié cet élément";
+  }
+  const moment = montrerMoment(suivi.modifie_le);
+  return `${suivi.modifie_par ?? "L'application"} a modifié cet élément ${moment},`;
+}
+
+/**
  * Demande, pour chaque champ différent, quelle valeur garder.
  *
  * Un champ que la personne n'a pas touché propose la valeur de l'autre ; les autres, la
@@ -140,9 +158,9 @@ function ChoixDuConflit<Saisie extends object>({
   montrer,
   enregistrer,
 }: {
-  depart: Saisie;
+  depart: Enregistre<Saisie>;
   mienne: Saisie;
-  actuelle: Saisie;
+  actuelle: Enregistre<Saisie>;
   montrer: (valeurs: Saisie) => ChampMontre<Saisie>[];
   enregistrer: (choisie: Saisie) => Promise<void>;
 }) {
@@ -159,7 +177,7 @@ function ChoixDuConflit<Saisie extends object>({
   return (
     <div ref={choix} className="flex flex-col gap-4">
       <Alerte genre="erreur">
-        Quelqu&apos;un a modifié cet élément pendant que vous l&apos;écriviez. Rien n&apos;est
+        {dire(actuelle.suivi, depart.suivi)} pendant que vous l&apos;écriviez. Rien n&apos;est
         encore enregistré : choisissez ce qu&apos;il faut garder.
       </Alerte>
       <Formulaire

@@ -126,6 +126,7 @@ class Scene:
         email: str = EMAIL,
         *,
         role: str = MEMBRE,
+        nom: str | None = None,
         client: UUID | None = None,
         choisi: bool = True,
     ) -> Compte:
@@ -134,6 +135,7 @@ class Scene:
         Args:
             email: Son adresse.
             role: Son rôle.
+            nom: Son nom. Par défaut, le début de l'adresse.
             client: Son client, « acme » par défaut.
             choisi: Faux s'il n'a pas encore de mot de passe.
 
@@ -152,7 +154,7 @@ class Scene:
             """
             empreinte = await motdepasse.empreinte(MOT_DE_PASSE) if choisi else None
             return await creer_compte(
-                base, client or self.acme, email, role=role, mot_de_passe=empreinte
+                base, client or self.acme, email, nom=nom, role=role, mot_de_passe=empreinte
             )
 
         return self.faire(ajouter)

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { ErreurApi } from "@/lib/api";
-import { lireSaisie, montrerArgent, montrerDate, montrerEntier } from "@/lib/champs";
+import {
+  lireSaisie,
+  montrerArgent,
+  montrerDate,
+  montrerEntier,
+  montrerMoment,
+  montrerSuivi,
+} from "@/lib/champs";
 
 /**
  * Lit une saisie qui doit être refusée.
@@ -152,6 +159,41 @@ describe("montrer", () => {
     expect(montrerEntier(-1234567)).toBe("-1\u202f234\u202f567");
     expect(montrerEntier(12)).toBe("12");
     expect(montrerDate("2026-01-31")).toBe("31/01/2026");
+  });
+
+  it.each([
+    [new Date(2026, 0, 3, 9, 5), "aujourd'hui à 9\u00a0h\u00a005"],
+    [new Date(2026, 0, 2, 23, 59), "hier à 23\u00a0h\u00a059"],
+    [new Date(2026, 0, 1, 0, 0), "le 1er janvier à 0\u00a0h\u00a000"],
+    [new Date(2025, 11, 31, 14, 32), "le 31 décembre 2025 à 14\u00a0h\u00a032"],
+    // L'horloge de ce poste retarde sur celle du serveur : ce n'est pas « demain ».
+    [new Date(2026, 0, 4, 0, 1), "le 4 janvier à 0\u00a0h\u00a001"],
+  ])("le moment %s", (moment, texte) => {
+    expect(montrerMoment(moment.toISOString(), new Date(2026, 0, 3, 10))).toBe(texte);
+  });
+
+  it("qui a ajouté et modifié, sans rien inventer", () => {
+    const maintenant = new Date(2026, 0, 3, 18);
+    const suivi = {
+      ajoute_le: new Date(2026, 0, 2, 14, 32).toISOString(),
+      ajoute_par: "Awa",
+      modifie_le: new Date(2026, 0, 3, 9, 10).toISOString(),
+      modifie_par: null,
+    };
+    const lu = (...options: Parameters<typeof montrerSuivi>) =>
+      montrerSuivi(...options).replaceAll("\u00a0", " ");
+    expect(lu(suivi, true, maintenant)).toBe(
+      "Ajoutée par Awa hier à 14 h 32. Modifiée par l'application aujourd'hui à 9 h 10.",
+    );
+    expect(lu({ ...suivi, modifie_le: null }, false, maintenant)).toBe(
+      "Ajouté par Awa hier à 14 h 32.",
+    );
+    // Un élément d'avant ce suivi.
+    const ancien = { ...suivi, ajoute_le: null, ajoute_par: null };
+    expect(lu({ ...ancien, modifie_par: "Koffi" }, false, maintenant)).toBe(
+      "Modifié par Koffi aujourd'hui à 9 h 10.",
+    );
+    expect(lu({ ...ancien, modifie_le: null }, false, maintenant)).toBe("");
   });
 
   it("ce qui se relit sans changer", () => {

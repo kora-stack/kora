@@ -59,6 +59,7 @@ Le projet contient une application de départ : `backend/` (API FastAPI), `front
 ### Écrire et lire des données
 
 - Une table se crée dans une migration, `backend/app/migrations/versions/<numéro>_<sujet>.py`, avec `creer_table_du_client` : elle ajoute `tenant_id`, `id` et la règle de séparation. Jamais `op.create_table` pour une table métier : l'application refuserait de démarrer.
+- L'auteur et la date d'un changement viennent de la base : `suivre_les_changements("factures")` dans la migration, `Suivie` dans le modèle, `lire_le_suivi` (`backend/app/comptes/suivi.py`) une fois par page. N'ajoute pas tes propres colonnes `cree_par` ou `modifie_le`. Une tâche de fond faite pour une personne appelle `agir_pour`.
 - Une clé étrangère entre deux tables métier contient `tenant_id`.
 - Le modèle hérite de `DuClient` et de `Modele` (`backend/app/base/modeles.py`). Ne remplis ni `tenant_id` ni `id`.
 - Une route reçoit sa session par `SessionDuClient` (`backend/app/base/client.py`), hors requête par `base.session(client)`. N'ouvre jamais une autre connexion. La session est validée toute seule à la fin de la route.

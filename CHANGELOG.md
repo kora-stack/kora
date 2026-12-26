@@ -10,6 +10,8 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 - `kora update` remplace `kora` par sa dernière version, après accord. `--voir` dit s'il y a du nouveau, `--retour` remet la version d'avant.
 - Chaque nuit à 2 heures, le serveur sauvegarde l'application seul, sous Linux et Windows. Restent celles de 7 jours, 4 semaines et 12 mois ; une ancienne n'est effacée qu'après une nouvelle réussie.
+- Une mise à jour qui change la base la sauvegarde d'abord, et est refusée si cela échoue. `kora-wrapper base migrer --sans-sauvegarde` s'en passe.
+- Une sauvegarde ou une restauration s'arrête avant de remplir le disque.
 - `kora-wrapper sauvegarde journal` montre une ligne par sauvegarde, réussie ou non.
 - `kora-wrapper sauvegarde second-dossier` choisit un NAS ou un autre disque, où chaque sauvegarde est aussi copiée.
 - `kora-wrapper sauvegarde faire` copie la base, le secret et la configuration dans un fichier chiffré, relu avant d'être gardé.
@@ -23,7 +25,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Modifié
 
-- En mode manuel, `kora-wrapper base preparer` ne change plus les tables d'une base déjà remplie : il laisse le temps de la sauvegarder, puis `base migrer` fait le changement.
+- En mode manuel, `kora-wrapper base preparer` ne change plus les tables d'une base déjà remplie : `base migrer` la sauvegarde, puis fait le changement.
 - **À faire sur une application déjà installée :** relancer `kora-wrapper base preparer`, qui garde les données et crée le compte PostgreSQL des sauvegardes.
 - **À adapter dans vos modules :** modifier ou supprimer une fiche demande maintenant sa version. L'API refuse la demande sans elle.
 - Une requête a 30 secondes au plus, et attend 10 secondes au plus une fiche tenue par un autre. Ensuite, l'application répond qu'elle n'a pas pu finir, au lieu de bloquer tout le monde.

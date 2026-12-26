@@ -94,7 +94,9 @@ Les variables d'environnement que vous pouvez régler sont listées dans `.env.e
 
 Après avoir modifié un contrat, ou retiré un module, `kora gen` refait les types des deux côtés et la liste des modules. `kora gen --verifier` dit seulement s'il faut le lancer.
 
-Le parcours dans un vrai navigateur se lance pendant que l'application tourne, avec l'adresse qu'elle affiche : `KORA_URL=http://127.0.0.1:8080 pnpm e2e`. La première fois, `pnpm exec playwright install chromium` installe le navigateur. Le parcours d'un compte ne se joue que si `KORA_LIEN` donne le lien affiché par `kora dev`, car ce lien ne sert qu'une fois ; ajoutez alors `KORA_DEV=1`. Celui d'une panne de la base se joue à part, sur une application installée : son début, dans `e2e/secours.spec.ts`, dit quelles commandes lui donner.
+`kora test --navigateur` suit les parcours de chaque module dans un vrai navigateur, sur une base jetable.
+
+Un autre parcours, celui des pages de départ, se lance pendant que l'application tourne, avec l'adresse qu'elle affiche : `KORA_URL=http://127.0.0.1:8080 pnpm e2e`. La première fois, `pnpm exec playwright install chromium` installe le navigateur. Le parcours d'un compte ne se joue que si `KORA_LIEN` donne le lien affiché par `kora dev`, car ce lien ne sert qu'une fois ; ajoutez alors `KORA_DEV=1`. Celui d'une panne de la base se joue à part, sur une application installée : son début, dans `e2e/secours.spec.ts`, dit quelles commandes lui donner.
 
 `kora doctor` contrôle en quelques secondes le poste, le projet et sa sécurité, quand quelque chose ne marche pas. Il ne lance pas les tests.
 

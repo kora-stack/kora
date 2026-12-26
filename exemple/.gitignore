@@ -13,6 +13,7 @@
 # laisserait aussi de côté un module nommé « paquets ».
 /backend/build/
 /backend/dist/
+/backend/captures/
 /backend/htmlcov/
 /frontend/coverage/
 /frontend/out/

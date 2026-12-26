@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable, Coroutine, Generator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
@@ -116,7 +117,9 @@ class Scene:
             async with ouverte(self.adresses.application) as base:
                 return await travail(base)
 
-        return asyncio.run(dedans())
+        # À part : le vrai navigateur d'un parcours occupe déjà la boucle de ce fil.
+        with ThreadPoolExecutor(1) as fil:
+            return fil.submit(asyncio.run, dedans()).result()
 
     def inscrire(
         self,

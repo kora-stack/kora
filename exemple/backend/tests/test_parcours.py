@@ -1,0 +1,63 @@
+"""Parcours du socle dans un vrai navigateur : entrer, voir son compte, sortir.
+
+« kora test --navigateur » les lance. Ceux d'un module sont à côté de ses autres tests.
+"""
+
+import pytest
+
+from app.droits.modeles import ADMINISTRATEUR, MEMBRE
+from tests import navigateur
+from tests.navigateur import Ecran
+
+
+def test_entrer_voir_son_compte_et_sortir(ecran: Ecran) -> None:
+    ecran.entrer(MEMBRE)
+    ecran.suivre("parcours-1")
+    ecran.attendre("Mon compte")
+    ecran.passer_au_telephone()
+    ecran.suivre("Retour à l'application")
+    ecran.cliquer("Se déconnecter")
+    ecran.attendre("Mot de passe")
+
+
+def test_un_administrateur_active_son_telephone(ecran: Ecran) -> None:
+    ecran.entrer(ADMINISTRATEUR)
+    ecran.suivre("Utilisateurs")
+    ecran.attendre("parcours-1@exemple.ci")
+    ecran.passer_au_telephone()
+
+
+def test_une_personne_en_remplace_une_autre(ecran: Ecran) -> None:
+    ecran.entrer(ADMINISTRATEUR)
+    ecran.entrer(MEMBRE)
+    ecran.attendre("parcours-2")
+    ecran.ne_plus_voir("Utilisateurs")
+
+
+def test_un_echec_dit_ce_qui_est_a_l_ecran(ecran: Ecran, monkeypatch: pytest.MonkeyPatch) -> None:
+    ecran.entrer(MEMBRE)
+    monkeypatch.setattr(navigateur, "ATTENTE", 200)
+    with pytest.raises(AssertionError, match=r"aucun bouton de ce nom\. À l'écran : .*« Se déco"):
+        ecran.cliquer("Se déconnecte")
+    with pytest.raises(AssertionError, match=r"aucun lien de ce nom\. À l'écran : .*« Accueil »"):
+        ecran.suivre("Acceuil")
+    with pytest.raises(AssertionError, match=r"aucun champ de ce nom\. À l'écran : aucun"):
+        ecran.remplir({"Montant": "1"})
+    with pytest.raises(AssertionError, match=r"n'est pas à l'écran\. L'écran dit : « .*Accueil"):
+        ecran.attendre("Un texte absent")
+    with pytest.raises(AssertionError, match="est encore à l'écran"):
+        ecran.ne_plus_voir("Accueil")
+    with pytest.raises(AssertionError, match="aucune recherche sur cette page"):
+        ecran.chercher("F-1")
+    ecran.page.evaluate("""document.querySelector("main").innerHTML =
+        "<dl><div><dt>Quantité :</dt> <dd>12</dd></div></dl>" """)
+    ecran.lire({"Quantité": "12"})
+    with pytest.raises(AssertionError, match="« 1 » attendu, la liste montre « 12 »"):
+        ecran.lire({"Quantité": "1"})
+    with pytest.raises(AssertionError, match="la liste montre rien"):
+        ecran.lire({"Prix": "12"})
+    ecran.page.evaluate("document.body.style.width = '500px'")
+    with pytest.raises(AssertionError, match="la page dépasse de 140 points"):
+        ecran.passer_au_telephone()
+    with pytest.raises(AssertionError, match="la page dépasse de 140 points"):
+        ecran.attendre("Quantité")

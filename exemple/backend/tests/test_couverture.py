@@ -18,6 +18,8 @@ PETIT = "tests/test_saisie.py"
     [
         ([PETIT], 0),
         (["-o", f"testpaths={PETIT}", "-k", "somme"], 0),
+        # Aucun parcours dans ce fichier : c'est ce qui est dit, et non un manque.
+        (["-o", f"testpaths={PETIT}", "--navigateur"], 4),
         # Rien n'est choisi : ce sont tous les tests du projet.
         (["-o", f"testpaths={PETIT}"], 1),
         (["-o", f"testpaths={PETIT}", "--maxfail", "1"], 1),
@@ -28,7 +30,7 @@ def test_le_seuil_ne_vaut_que_pour_tous_les_tests(
 ) -> None:
     code_lu, sortie = lancer(Path(__file__).parents[1], tmp_path, *arguments)
     assert code_lu == code, sortie
-    assert ("Required test coverage of 70% not reached" in sortie) == bool(code)
+    assert ("Required test coverage of 70% not reached" in sortie) == (code == 1)
 
 
 def lancer(projet: Path, travail: Path, *arguments: str) -> tuple[int, str]:

@@ -7,6 +7,7 @@ celles des modules du projet : une route ajoutée est attaquée sans rien écrir
 import json
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from itertools import count
 from typing import Any, cast
 from urllib.parse import quote
 from uuid import UUID
@@ -94,6 +95,9 @@ class Demande:
             "headers": {**self.entetes, **genre},
         }
 
+
+NUMEROS = count(1)
+"""Numéros des envois : chaque demande a le sien, comme chaque clic d'une personne."""
 
 SANS_FIN: Any = object()
 """Rendu par « exemple » pour une forme qui se contient elle-même sans pouvoir s'arrêter."""
@@ -248,6 +252,9 @@ def ordinaire(operation: Operation, connues: Mapping[str, str] | None = None) ->
                 chemin = chemin.replace("{" + nom + "}", quote(_coller(valeur), safe=""))
             case "query":
                 parametres[nom] = valeur
+            case "header" if parametre.get("schema", {}).get("format") == "uuid":
+                # Le numéro d'un envoi : répété, l'application ne referait pas le travail.
+                entetes[nom] = str(UUID(int=next(NUMEROS)))
             case "header":
                 entetes[nom] = _coller(valeur)
             case _:

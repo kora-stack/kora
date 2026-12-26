@@ -1,0 +1,629 @@
+"""Un vrai navigateur devant la vraie application, pour les parcours.
+
+« kora test --navigateur » les lance : les pages compilées, servies en HTTPS par l'application
+entière, sur une base créée pour l'occasion. Un test qui demande « ecran » est un parcours ;
+« kora test » seul le laisse de côté. Un scénario dont une phrase demande « ecran » le dit par
+« @navigateur », au-dessus de son titre.
+
+Example:
+    Un parcours, dans tests/modules/factures/test_parcours.py::
+
+        def test_une_facture_s_ajoute(ecran: Ecran) -> None:
+            ecran.entrer()
+            ecran.suivre("Factures")
+            ecran.cliquer("Ajouter une facture")
+            ecran.remplir({"Numéro": "F-1", "Montant": "12,50"})
+            ecran.cliquer("Enregistrer")
+            ecran.attendre("C'est enregistré.")
+"""
+
+import re
+import shutil
+import socket
+import threading
+import time
+from collections.abc import Generator, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Literal
+
+import pytest
+import uvicorn
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+from playwright.sync_api import (
+    ConsoleMessage,
+    Locator,
+    Page,
+    Response,
+    expect,
+    sync_playwright,
+)
+from pyotp.totp import TOTP
+from starlette.types import ASGIApp
+
+from app.modules.registre import MODULES
+from app.principal import creer
+from app.reglages import RACINE
+from outils.navigateur import NavigateurAbsentError, ouvrir
+from tests.donnees import creer_role
+from tests.scene import MOT_DE_PASSE, Scene
+
+PAGES = RACINE / "frontend" / "out"
+"""Pages compilées, que « kora test --navigateur » refait avant les parcours."""
+
+CAPTURES = RACINE / "backend" / "captures"
+"""Reçoit l'image de l'écran au moment d'un échec. git ignore ce dossier."""
+
+ATTENTE = 10_000
+"""Temps laissé à la page pour montrer ce qui est attendu, en millisecondes."""
+
+TELEPHONE = 360
+"""Largeur d'un petit téléphone, en points."""
+
+type Genre = Literal["button", "link"]
+"""Ce sur quoi une personne clique."""
+
+
+class Ecran:
+    """Ce qu'une personne a sous les yeux, et ce qu'elle y fait.
+
+    Chaque geste attend que la page soit prête, et dit en français ce qui manque.
+
+    Attributes:
+        page: La page de Playwright, pour un geste qui n'est pas ici.
+    """
+
+    page: Page
+
+    def __init__(self, page: Page, scene: Scene) -> None:
+        """Prépare l'écran.
+
+        Args:
+            page: Une page vide du navigateur.
+            scene: L'application, avec ses deux clients.
+        """
+        self.page = page
+        self._scene = scene
+        self._personnes = 0
+        self._telephone = False
+
+    def entrer(self, role: str | None = None) -> None:
+        """Inscrit une personne chez « acme », et la connecte par la page de connexion.
+
+        Appelée une seconde fois, elle remplace la personne par une autre.
+
+        Args:
+            role: Son rôle, comme LECTEUR (app/droits/modeles.py). Sans rien, elle a tous les
+                droits de tous les modules. Si le rôle exige la double authentification, elle
+                active d'abord son téléphone.
+        """
+        __tracebackhide__ = True
+        self._personnes += 1
+        # Une personne de plus dans le même parcours : celle d'avant est déconnectée. Sa page est
+        # quittée d'abord : sans session, elle partirait d'elle-même en pleine connexion.
+        self.page.goto("about:blank")
+        self.page.context.clear_cookies()
+        email = f"parcours-{self._personnes}@exemple.ci"
+        self._scene.inscrire(email, role=role or self._role_entier())
+        self.page.goto("/connexion/")
+        self.remplir({"Adresse e-mail": email, "Mot de passe": MOT_DE_PASSE})
+        self.cliquer("Se connecter")
+        self.attendre("Se déconnecter")
+        # La page y mène d'elle-même qui n'a pas encore la double authentification exigée.
+        if self.page.url.endswith("/compte/"):
+            self._activer_le_telephone()
+
+    def _activer_le_telephone(self) -> None:
+        """Active la double authentification sur la page du compte, puis revient à l'accueil."""
+        __tracebackhide__ = True
+        self.cliquer("Activer")
+        secret = self.page.get_by_text(re.compile(r"^([A-Z2-7]{4} ?)+$")).inner_text()
+        # Le code des trente secondes à venir : l'application l'accepte déjà, et il n'expire
+        # pas pendant qu'on le tape.
+        code = TOTP("".join(secret.split())).at(datetime.now(UTC) + timedelta(seconds=30))
+        self.remplir({"Code du téléphone": code})
+        self.cliquer("Activer")
+        self.cliquer("J'ai gardé mes codes")
+        self.suivre("Retour à l'application")
+        # La page du compte montre aussi « Se déconnecter » : c'est l'adresse qui dit l'arrivée.
+        self.page.wait_for_url(lambda adresse: not adresse.endswith("/compte/"))
+        self.attendre("Se déconnecter")
+
+    def _role_entier(self) -> str:
+        """Crée un rôle qui a tous les droits de tous les modules.
+
+        Returns:
+            Son identifiant.
+        """
+        droits = [droit.nom for module in MODULES for droit in module.droits]
+        nom = f"Parcours {self._personnes}"
+        return self._scene.faire(lambda base: creer_role(base, self._scene.acme, nom, *droits))
+
+    def suivre(self, nom: str) -> None:
+        """Clique sur un lien.
+
+        Args:
+            nom: Son texte, en entier.
+        """
+        __tracebackhide__ = True
+        self._trouver("link", nom).click()
+
+    def cliquer(self, nom: str) -> None:
+        """Clique sur un bouton.
+
+        Args:
+            nom: Son texte, en entier. Celui d'un bouton sans texte est ce qu'un lecteur
+                d'écran dit, comme « Modifier F-1 ».
+        """
+        __tracebackhide__ = True
+        self._trouver("button", nom).click()
+
+    def _trouver(self, genre: Genre, nom: str) -> Locator:
+        """Attend un bouton ou un lien.
+
+        Args:
+            genre: L'un ou l'autre.
+            nom: Son texte, en entier.
+
+        Returns:
+            Le seul de ce nom ou, si une fenêtre est ouverte, celui de la fenêtre.
+
+        Raises:
+            AssertionError: Aucun ne porte ce nom, ou plusieurs.
+        """
+        __tracebackhide__ = True
+        cibles = self.page.get_by_role(genre, name=nom, exact=True)
+        mot = "bouton" if genre == "button" else "lien"
+        if not self._parait(cibles.first):
+            autres = self.page.get_by_role(genre).all()
+            noms = [f"« {texte} »" for autre in autres if (texte := _nommer(autre))]
+            choix = ", ".join(noms) or "aucun"
+            raise AssertionError(f"« {nom} » : aucun {mot} de ce nom. À l'écran : {choix}")
+        self._tenir()
+        if cibles.count() > 1:
+            fenetre = self.page.get_by_role("dialog").last
+            dedans = fenetre.get_by_role(genre, name=nom, exact=True)
+            if dedans.count() != 1:
+                raise AssertionError(f"« {nom} » : plusieurs {mot}s portent ce nom")
+            return dedans
+        return cibles
+
+    def remplir(self, saisie: Mapping[str, str]) -> None:
+        """Remplit des champs.
+
+        Args:
+            saisie: La valeur de chaque champ, par son nom à l'écran, sans « (facultatif) ».
+                Une date s'écrit « 31/01/2026 ». Une case à cocher vaut « oui » ou « non ».
+                Une liste vaut le texte du choix.
+
+        Raises:
+            AssertionError: Aucun champ ne porte ce nom, ou plusieurs.
+        """
+        __tracebackhide__ = True
+        for nom, valeur in saisie.items():
+            # Une liste ou une fenêtre peut porter le même nom qu'un champ.
+            champ = self.page.locator("input, select, textarea").and_(
+                self.page.get_by_label(nom, exact=True).or_(
+                    self.page.get_by_label(f"{nom} (facultatif)", exact=True)
+                )
+            )
+            if not self._parait(champ.first):
+                noms = ", ".join(f"« {texte} »" for texte in self._libelles()) or "aucun"
+                raise AssertionError(f"« {nom} » : aucun champ de ce nom. À l'écran : {noms}")
+            if champ.count() > 1:
+                raise AssertionError(f"« {nom} » : plusieurs champs portent ce nom")
+            _ecrire(champ, valeur)
+
+    def _libelles(self) -> list[str]:
+        """Donne les noms des champs à l'écran.
+
+        Returns:
+            Les noms, dans l'ordre de la page.
+        """
+        textes = self.page.locator("label:visible").all_inner_texts()
+        return [" ".join(texte.split()) for texte in textes]
+
+    def attendre(self, texte: str) -> None:
+        """Attend qu'un texte soit à l'écran.
+
+        Args:
+            texte: Le texte, ou une partie. Les espaces et les retours à la ligne se valent.
+
+        Raises:
+            AssertionError: Il n'y est pas ; le message donne ce qui y est.
+        """
+        __tracebackhide__ = True
+        if not self._parait(self.page.get_by_text(texte).filter(visible=True).first):
+            raise AssertionError(f"« {texte} » n'est pas à l'écran. {self._montrer()}")
+        self._tenir()
+
+    def ne_plus_voir(self, texte: str) -> None:
+        """Attend qu'un texte ne soit plus à l'écran.
+
+        Args:
+            texte: Le texte, ou une partie.
+
+        Raises:
+            AssertionError: Il y est encore.
+        """
+        __tracebackhide__ = True
+        try:
+            expect(self.page.get_by_text(texte).filter(visible=True)).to_have_count(
+                0, timeout=ATTENTE
+            )
+        except AssertionError:
+            raise AssertionError(f"« {texte} » est encore à l'écran. {self._montrer()}") from None
+
+    def recharger(self) -> None:
+        """Ouvre la page à nouveau : ce qui n'est pas vraiment enregistré disparaît."""
+        self.page.reload()
+
+    def lire(self, valeurs: Mapping[str, str]) -> None:
+        """Contrôle ce que la liste montre pour un élément.
+
+        Args:
+            valeurs: La valeur attendue de chaque champ, par son nom à l'écran. Celui qui nomme
+                l'élément n'a pas de nom affiché : contrôlez-le par « attendre ».
+
+        Raises:
+            AssertionError: Un champ n'y est pas, ou a une autre valeur.
+        """
+        __tracebackhide__ = True
+        for nom, valeur in valeurs.items():
+            titre = self.page.locator("dt").get_by_text(f"{nom} :", exact=True)
+            lus = self.page.locator("dl > *").filter(has=titre, visible=True).locator("dd")
+            exact = re.compile(rf"^\s*{re.escape(valeur)}\s*$")
+            if not self._parait(lus.filter(has_text=exact).first):
+                vus = ", ".join(f"« {texte} »" for texte in lus.all_inner_texts()) or "rien"
+                raise AssertionError(f"« {nom} » : « {valeur} » attendu, la liste montre {vus}")
+
+    def chercher(self, texte: str) -> None:
+        """Tape un texte dans la recherche de la liste, à la place du précédent.
+
+        Args:
+            texte: Le texte.
+
+        Raises:
+            AssertionError: La page n'a pas de recherche.
+        """
+        __tracebackhide__ = True
+        recherche = self.page.get_by_role("searchbox")
+        if not self._parait(recherche.first):
+            raise AssertionError(f"aucune recherche sur cette page. {self._montrer()}")
+        recherche.first.fill(texte)
+
+    def passer_au_telephone(self) -> None:
+        """Continue sur un petit téléphone, jusqu'à la fin du parcours.
+
+        La page tient alors dans l'écran, et chaque geste suivant le contrôle de nouveau : un
+        bouton caché ou un texte trop large sur un téléphone fait échouer le parcours.
+        """
+        __tracebackhide__ = True
+        self._telephone = True
+        self.page.set_viewport_size({"width": TELEPHONE, "height": 740})
+        self._tenir()
+
+    def _tenir(self) -> None:
+        """Contrôle que rien ne dépasse de la page, si le parcours est sur un téléphone.
+
+        Raises:
+            AssertionError: La page est trop large.
+        """
+        __tracebackhide__ = True
+        largeur = self.page.evaluate("document.documentElement.scrollWidth")
+        if self._telephone and largeur > TELEPHONE:
+            depasse = largeur - TELEPHONE
+            raise AssertionError(f"sur un téléphone, la page dépasse de {depasse} points de côté")
+
+    def _parait(self, cible: Locator) -> bool:
+        """Attend que quelque chose soit visible.
+
+        Args:
+            cible: Ce qui est attendu.
+
+        Returns:
+            Faux si ATTENTE est passé.
+        """
+        try:
+            expect(cible).to_be_visible(timeout=ATTENTE)
+        except AssertionError:
+            return False
+        return True
+
+    def _montrer(self) -> str:
+        """Donne le texte de l'écran, pour expliquer un échec.
+
+        Returns:
+            Le texte, coupé s'il est long.
+        """
+        texte = " ".join(self.page.locator("body").inner_text().split())
+        return f"L'écran dit : « {texte[:400]}{'…' if len(texte) > 400 else ''} »"
+
+
+def _nommer(cible: Locator) -> str:
+    """Donne le nom d'un bouton ou d'un lien.
+
+    Args:
+        cible: Le bouton ou le lien.
+
+    Returns:
+        Le nom, sur une ligne.
+    """
+    return " ".join((cible.get_attribute("aria-label") or cible.inner_text()).split())
+
+
+def _ecrire(champ: Locator, valeur: str) -> None:
+    """Remplit un champ selon son genre.
+
+    Args:
+        champ: Le champ.
+        valeur: Sa valeur, écrite comme à l'écran.
+
+    Raises:
+        AssertionError: Une case à cocher reçoit autre chose que « oui » ou « non ».
+    """
+    __tracebackhide__ = True
+    match champ.evaluate("(champ) => champ.type"):
+        case "checkbox":
+            if valeur not in ("oui", "non"):
+                raise AssertionError(f"« {valeur} » : une case vaut « oui » ou « non »")
+            champ.set_checked(valeur == "oui")
+        case "select-one":
+            champ.select_option(label=valeur)
+        case "date":
+            # Le navigateur écrit une date comme le pays le veut, et la reçoit en année-mois-jour.
+            champ.fill(re.sub(r"^(\d\d)/(\d\d)/(\d{4})$", r"\3-\2-\1", valeur))
+        case _:
+            champ.fill(valeur)
+
+
+@pytest.fixture
+def ecran(scene: Scene, tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[Ecran]:
+    """Ouvre un vrai navigateur chez « acme », devant l'application et tous ses modules.
+
+    Une erreur de la page, ou une panne du serveur, fait échouer le parcours, même si tout le
+    reste est juste.
+
+    Args:
+        scene: L'application, avec ses deux clients.
+        tmp_path: Reçoit le certificat du serveur.
+        request: Le test, dont le résultat décide de garder une image.
+
+    Yields:
+        L'écran, sur une page vide.
+    """
+    if not request.config.getoption("--navigateur"):
+        pytest.fail(
+            "C'est un parcours : écrivez « @navigateur » au-dessus du scénario, ou"
+            " « @pytest.mark.navigateur » au-dessus du test, puis « kora test --navigateur ».",
+            pytrace=False,
+        )
+    if not (PAGES / "index.html").is_file():
+        pytest.fail(
+            "Les pages ne sont pas compilées : lancez « kora test --navigateur ».", pytrace=False
+        )
+    application = creer(replace(scene.reglages, front=PAGES))
+    defauts: list[str] = []
+    with _servir(application, tmp_path) as port, sync_playwright() as playwright:
+        try:
+            _, navigateur = ouvrir(playwright)
+        except NavigateurAbsentError as erreur:
+            pytest.fail(f"{erreur} ; lancez « kora test --navigateur ».", pytrace=False)
+        with navigateur:
+            page = navigateur.new_page(
+                base_url=f"https://acme.exemple.ci:{port}",
+                locale="fr-FR",
+                timezone_id="UTC",
+                # Le certificat ne sert qu'à ce test : personne ne le connaît.
+                ignore_https_errors=True,
+            )
+            page.set_default_timeout(ATTENTE)
+            _surveiller(page, defauts)
+            yield Ecran(page, scene)
+            if request.node.stash.get(ECHEC, False):
+                CAPTURES.mkdir(exist_ok=True)
+                page.screenshot(path=_image(request.node), full_page=True)
+    if defauts:
+        pytest.fail("La page a rencontré des erreurs : " + " ; ".join(defauts), pytrace=False)
+
+
+def _surveiller(page: Page, defauts: list[str]) -> None:
+    """Retient les erreurs de la page et les pannes du serveur.
+
+    Args:
+        page: La page.
+        defauts: Reçoit une phrase par erreur.
+    """
+
+    def ecouter(ligne: ConsoleMessage) -> None:
+        """Lit la console du navigateur.
+
+        Args:
+            ligne: Une ligne de la console.
+        """
+        # Le navigateur y écrit aussi chaque refus voulu de l'API.
+        if ligne.type == "error" and not ligne.text.startswith("Failed to load resource"):
+            defauts.append(ligne.text)
+
+    def lire(reponse: Response) -> None:
+        """Lit une réponse du serveur.
+
+        Args:
+            reponse: La réponse.
+        """
+        if reponse.status >= 500:
+            defauts.append(f"{reponse.request.method} {reponse.url} répond {reponse.status}")
+
+    page.on("pageerror", lambda erreur: defauts.append(erreur.message))
+    page.on("console", ecouter)
+    page.on("response", lire)
+
+
+@contextmanager
+def _servir(application: ASGIApp, dossier: Path) -> Generator[int]:
+    """Sert l'application en HTTPS, sur un port libre de ce poste.
+
+    En HTTPS comme chez un client : le cookie de session ne part pas autrement.
+
+    Args:
+        application: L'application.
+        dossier: Reçoit le certificat.
+
+    Yields:
+        Le port.
+    """
+    certificat = _certifier(dossier)
+    serveur = uvicorn.Server(
+        uvicorn.Config(application, ssl_certfile=certificat, server_header=False, log_config=None)
+    )
+    with socket.create_server(("127.0.0.1", 0)) as ecoute:
+        fil = threading.Thread(target=serveur.run, args=([ecoute],))
+        fil.start()
+        try:
+            while not serveur.started:
+                assert fil.is_alive(), "l'application ne démarre pas"
+                time.sleep(0.02)
+            yield ecoute.getsockname()[1]
+        finally:
+            serveur.should_exit = True
+            fil.join()
+
+
+def _certifier(dossier: Path) -> Path:
+    """Crée un certificat valable une heure.
+
+    Args:
+        dossier: Le dossier qui le reçoit.
+
+    Returns:
+        Le fichier, avec le certificat et sa clé.
+    """
+    cle = ec.generate_private_key(ec.SECP256R1())
+    nom = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "exemple.ci")])
+    debut = datetime.now(UTC)
+    certificat = (
+        x509.CertificateBuilder()
+        .subject_name(nom)
+        .issuer_name(nom)
+        .public_key(cle.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(debut - timedelta(minutes=5))
+        .not_valid_after(debut + timedelta(hours=1))
+        .sign(cle, hashes.SHA256())
+    )
+    fichier = dossier / "certificat.pem"
+    fichier.write_bytes(
+        certificat.public_bytes(serialization.Encoding.PEM)
+        + cle.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    return fichier
+
+
+ECHEC = pytest.StashKey[bool]()
+"""Dit si le test a échoué, pour la fin de « ecran »."""
+
+
+def _image(test: pytest.Item) -> Path:
+    """Donne le fichier qui reçoit l'image de l'écran d'un parcours.
+
+    Args:
+        test: Le parcours. Son module compte dans le nom : deux modules peuvent avoir un
+            parcours de même nom.
+
+    Returns:
+        Le chemin du fichier.
+    """
+    nom = re.sub(r"\W+", "-", test.nodeid.removeprefix("tests/").replace(".py", ""))
+    return CAPTURES / f"{nom.strip('-')}.png"
+
+
+def _est_un_parcours(test: pytest.Item) -> bool:
+    """Dit si un test se sert du navigateur.
+
+    Args:
+        test: Le test.
+
+    Returns:
+        Vrai s'il demande « ecran », ou s'il porte la marque « navigateur ».
+    """
+    demandes = getattr(test, "fixturenames", ())
+    return "ecran" in demandes or test.get_closest_marker("navigateur") is not None
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item,
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    """Retient qu'un parcours a échoué, et dit où est l'image de l'écran.
+
+    Args:
+        item: Le test.
+
+    Yields:
+        Rien ; pytest fait son compte rendu pendant ce temps.
+
+    Returns:
+        Le compte rendu, complété.
+    """
+    rendu = yield
+    if rendu.when == "call" and rendu.failed and _est_un_parcours(item):
+        item.stash[ECHEC] = True
+        rendu.sections.append(("Image de l'écran", str(_image(item))))
+    return rendu
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """Ajoute l'option qui lance les parcours.
+
+    Args:
+        parser: Les options de pytest.
+    """
+    parser.addoption(
+        "--navigateur", action="store_true", help="Lance les parcours dans un vrai navigateur."
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Déclare la marque des parcours.
+
+    Args:
+        config: Ce qui a été demandé à pytest.
+    """
+    config.addinivalue_line("markers", "navigateur: parcours dans un vrai navigateur")
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Sépare les parcours des autres tests : une seule des deux sortes est lancée.
+
+    Args:
+        config: Ce qui a été demandé à pytest.
+        items: Les tests trouvés. Ceux de l'autre sorte en sont retirés.
+
+    Raises:
+        UsageError: Il ne reste rien : la personne a choisi des tests de l'autre sorte.
+    """
+    voulus = config.getoption("--navigateur")
+    retires = [test for test in items if _est_un_parcours(test) != voulus]
+    if not retires:
+        return
+    if len(retires) == len(items):
+        raise pytest.UsageError(
+            "aucun parcours parmi ces tests : lancez-les sans « --navigateur »."
+            if voulus
+            else "ce sont des parcours : ajoutez « --navigateur » après « kora test »."
+        )
+    config.hook.pytest_deselected(items=retires)
+    items[:] = [test for test in items if test not in retires]
+    if voulus:
+        # Les images du passage d'avant montreraient des défauts déjà corrigés.
+        shutil.rmtree(CAPTURES, ignore_errors=True)

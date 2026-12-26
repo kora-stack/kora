@@ -136,6 +136,72 @@ jobs:
       - name: Compiler les pages
         run: pnpm build
 
+  parcours:
+    name: Parcours
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      base:
+        image: postgres:18.7
+        env:
+          # Ce serveur ne vit que le temps des tests.
+          POSTGRES_PASSWORD: essai-${{ github.run_id }}
+        ports:
+          - 5432/tcp
+        # En mémoire : écrire chaque base sur le disque prendrait plusieurs minutes.
+        options: --tmpfs /var/lib/postgresql
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # uv installe lui-même la version de Python du projet.
+      - name: Installer uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Installer les dépendances de l'API
+        run: uv sync --locked
+
+      - name: Installer Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Installer pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.21.0
+
+      - name: Installer les dépendances des pages
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Compiler les pages
+        working-directory: frontend
+        run: pnpm build
+
+      # Les mêmes comptes que sur un serveur : l'application n'a aucun privilège.
+      - name: Préparer la base
+        env:
+          ADMINISTRATION: postgresql://postgres:essai-${{ github.run_id }}@127.0.0.1:${{ job.services.base.ports['5432'] }}/postgres
+        run: uv run python -m outils.base_de_test >>"$GITHUB_ENV"
+
+      # Avec Google Chrome, que GitHub installe sur ses machines : rien n'est téléchargé.
+      - name: Suivre les parcours dans un navigateur
+        run: uv run pytest --navigateur --no-cov
+
+      - name: Garder l'image des écrans en échec
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: captures
+          path: backend/captures
+          if-no-files-found: ignore
+
   commits:
     name: Attribution
     runs-on: ubuntu-24.04

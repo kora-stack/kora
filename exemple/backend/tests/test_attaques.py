@@ -182,6 +182,20 @@ def test_les_pieges_suivent_la_forme_du_corps(contenu: dict[str, Any], attendu: 
     assert (attendu or {"nom": "a\0b", "date": "2030-01-01"}) in recus
 
 
+def test_chaque_demande_est_un_nouvel_envoi() -> None:
+    # Avec le même numéro, seule la première irait jusqu'à la base : les autres n'attaqueraient
+    # que la garde contre les doublons.
+    numero = {"name": "Idempotency-Key", "in": "header", "schema": {"format": "uuid"}}
+    champs = {"schema": {"properties": {"nom": {"type": "string"}}}}
+    description = {
+        "parameters": [numero],
+        "requestBody": {"content": {"application/json": champs}},
+    }
+    operation = Operation("commun.yaml", "POST", "/api/fiches", description)
+    envoyees = [ordinaire(operation), *pieges(operation)]
+    assert len({demande.entetes["Idempotency-Key"] for demande in envoyees}) == len(envoyees)
+
+
 def test_une_demande_ordinaire_vise_un_element_qui_existe(scene: Scene, visite: TestClient) -> None:
     scene.inscrire(role=ADMINISTRATEUR)
     connecter(visite)
@@ -331,6 +345,7 @@ def test_une_valeur_piegee_est_refusee_ou_sans_effet(
             reponse = envoyer(visite, demande)
         dit = f"{demande.piege} : réponse {reponse.status_code}, {reponse.text[:300]}"
         assert reponse.status_code < 500, dit
+        assert "envoi-deja-fait" not in reponse.text, dit
         assert not [mot for mot in ECRITES if mot in reponse.text], dit
         # Sans cela, un navigateur pourrait lire une réponse comme une page, et ses scripts.
         assert reponse.headers["x-content-type-options"] == "nosniff", dit

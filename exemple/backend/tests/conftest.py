@@ -33,7 +33,7 @@ from tests.donnees import (
 )
 from tests.scene import Scene
 
-pytest_plugins = ["tests.etapes"]
+pytest_plugins = ["tests.etapes", "tests.navigateur"]
 """Phrases communes aux scénarios : tout fichier « test_scenarios.py » les connaît."""
 
 

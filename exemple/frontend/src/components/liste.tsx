@@ -173,7 +173,10 @@ export function Liste<Element>({
         </div>
       )}
       {lue && lue.elements.length > 0 && (
-        <ul aria-label={titre} className="flex flex-col divide-y rounded-xl border bg-card">
+        <ul
+          aria-label={`Liste : ${titre}`}
+          className="flex flex-col divide-y rounded-xl border bg-card"
+        >
           {lue.elements.map(children)}
         </ul>
       )}
@@ -318,9 +321,10 @@ export function Ligne({
             {details.map(
               ([libelle, valeur]) =>
                 valeur !== null && (
-                  <div key={libelle} className="flex min-w-0 gap-1">
-                    <dt className="shrink-0">{libelle} :</dt>
-                    <dd className="min-w-0 wrap-anywhere text-foreground">{valeur}</dd>
+                  // À la suite, comme une phrase : un libellé long passe à la ligne sur un téléphone.
+                  <div key={libelle} className="min-w-0 wrap-anywhere">
+                    <dt className="inline">{libelle} :</dt>{" "}
+                    <dd className="inline text-foreground">{valeur}</dd>
                   </div>
                 ),
             )}

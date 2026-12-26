@@ -24,10 +24,11 @@ def est_partiel(config: pytest.Config) -> bool:
         config: Ce qui a été demandé à pytest.
 
     Returns:
-        Vrai si un fichier, un mot (-k), une marque (-m) ou les derniers échecs (--lf)
-        ont été demandés. Faux pour « kora test » seul, ou avec « -- --maxfail=1 ».
+        Vrai si un fichier, un mot (-k), une marque (-m), les derniers échecs (--lf) ou les
+        parcours (--navigateur) ont été demandés. Faux pour « kora test » seul, ou avec
+        « -- --maxfail=1 ».
     """
-    choisis = [config.getoption(nom, None) for nom in ("keyword", "markexpr", "lf")]
+    choisis = [config.getoption(nom, None) for nom in ("keyword", "markexpr", "lf", "navigateur")]
     return any(choisis) or config.args_source is pytest.Config.ArgsSource.ARGS
 
 

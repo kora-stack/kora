@@ -10,6 +10,8 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 - `kora verifier` lance tous les contrôles d'un projet, compile ses pages et lance tous ses tests, puis dit quoi corriger, avec le fichier et la ligne. `--rapide` s'arrête avant la compilation et les tests, `--fix` corrige avec votre accord, `--json` sert à un assistant IA.
 - `kora doctor` et `kora verifier` disent quel fichier de Kora a été modifié dans un projet, et `--fix` remet l'original avec votre accord. `kora new` écrit la liste de ces fichiers dans `kora-socle.json`.
+- `kora build --sans-verifier` livre sans contrôler le projet, pour une urgence.
+- `kora test --ouvriers` choisit combien de tests se lancent à la fois.
 - `kora update` remplace `kora` par sa dernière version, après accord. `--voir` dit s'il y a du nouveau, `--retour` remet la version d'avant.
 - Chaque nuit à 2 heures, le serveur sauvegarde l'application seul, sous Linux et Windows. Restent celles de 7 jours, 4 semaines et 12 mois ; une ancienne n'est effacée qu'après une nouvelle réussie.
 - Une mise à jour qui change la base la sauvegarde d'abord, et est refusée si cela échoue. `kora-wrapper base migrer --sans-sauvegarde` s'en passe.
@@ -29,6 +31,8 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Modifié
 
+- **`kora build` contrôle le projet et lance ses tests avant de fabriquer un paquet,** et refuse de livrer s'ils échouent ou n'ont pas pu se lancer.
+- `kora test` lance plusieurs tests à la fois, chacun avec sa base : deux fois plus vite dans un projet neuf. La page « Tests » du manuel dit comment en profiter dans un projet déjà créé.
 - En mode manuel, `kora-wrapper base preparer` ne change plus les tables d'une base déjà remplie : `base migrer` la sauvegarde, puis fait le changement.
 - **À faire sur une application déjà installée :** relancer `kora-wrapper base preparer`, qui garde les données, et crée le compte PostgreSQL des sauvegardes et la base de leurs essais.
 - **À adapter dans vos modules :** modifier ou supprimer une fiche demande maintenant sa version. L'API refuse la demande sans elle.
@@ -39,6 +43,10 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- Ctrl+C pendant `kora test` n'affiche plus une longue erreur de Python.
+- Ctrl+C arrête `kora test` même si un test avale le signal.
+- Les bases de test ne restent plus sur votre serveur PostgreSQL quand le compte de `DATABASE_URL` n'est pas superutilisateur, ni sur un poste Windows lent.
+- `NODE_ENV=production` dans le terminal ne fait plus échouer `kora verifier`.
 - `kora playground` : un module ajouté pendant le démarrage a maintenant sa table.
 - Sous Windows, `kora-wrapper doctor` signale un dossier de copies de secours illisible, au lieu de le dire vide.
 

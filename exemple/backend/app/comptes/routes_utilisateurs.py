@@ -17,7 +17,7 @@ from app.comptes.droits import GERER_LES_COMPTES
 from app.comptes.modeles import Compte
 from app.contrats.utilisateurs import (
     Activation,
-    ChangementDeRole,
+    ChangementDeRoles,
     EtatDuCompte,
     Invitation,
     LienAEnvoyer,
@@ -72,7 +72,7 @@ async def lister_utilisateurs(
         La page, et le nombre total de personnes trouvées.
     """
     total, comptes = await administration.lister(session, recherche, nombre, page)
-    if not {compte.cle_du_role for compte in comptes} <= set(droits.cles()):
+    if not {role for compte in comptes for role in compte.roles} <= set(droits.cles()):
         # Un collègue vient de créer un rôle et de le donner.
         droits = await politiques.lire(session, moi.tenant_id)
     bloques = await limites.bloques(session, [compte.email for compte in comptes])
@@ -85,12 +85,11 @@ async def lister_utilisateurs(
                 id=compte.id,
                 email=compte.email,
                 nom=compte.nom,
-                role=compte.cle_du_role,
-                nom_du_role=droits.nom(compte.cle_du_role),
+                roles=[RoleADonner(cle=cle, nom=droits.nom(cle)) for cle in compte.roles],
                 etat=_etat(compte, bloque=compte.email in bloques),
                 double_active=compte.secret_du_code is not None,
                 moi=compte.id == moi.compte_id,
-                modifiable=auteur.domine(compte.cle_du_role),
+                modifiable=auteur.domine(compte.roles),
             )
             for compte in comptes
         ],
@@ -130,7 +129,7 @@ async def lister_roles_a_donner(
     """
     auteur = Auteur(session, moi.compte, droits)
     return [
-        RoleADonner(cle=cle, nom=droits.nom(cle)) for cle in droits.cles() if auteur.domine(cle)
+        RoleADonner(cle=cle, nom=droits.nom(cle)) for cle in droits.cles() if auteur.domine([cle])
     ]
 
 
@@ -144,30 +143,30 @@ async def inviter_utilisateur(recu: Invitation, auteur: LAuteur) -> LienAEnvoyer
     """Invite une personne.
 
     Args:
-        recu: Son adresse et son rôle.
+        recu: Son adresse et ses rôles.
         auteur: Personne qui invite.
 
     Returns:
         Le lien à lui envoyer.
     """
-    return _a_envoyer(await administration.inviter(auteur, recu.email, recu.role))
+    return _a_envoyer(await administration.inviter(auteur, recu.email, recu.roles))
 
 
 @routeur.put(
-    "/{compte_id}/role",
-    operation_id="changerRole",
+    "/{compte_id}/roles",
+    operation_id="changerRoles",
     status_code=204,
     dependencies=[droit(GERER_LES_COMPTES, preuve=True)],
 )
-async def changer_role(compte_id: UUID, recu: ChangementDeRole, auteur: LAuteur) -> None:
-    """Donne un autre rôle à une personne.
+async def changer_roles(compte_id: UUID, recu: ChangementDeRoles, auteur: LAuteur) -> None:
+    """Change les rôles d'une personne.
 
     Args:
         compte_id: Compte visé.
-        recu: Le rôle.
+        recu: Tous ses rôles, et ceux que la page montrait.
         auteur: Personne qui agit.
     """
-    await administration.changer_le_role(auteur, compte_id, recu.role)
+    await administration.changer_les_roles(auteur, compte_id, recu.roles, recu.avant)
 
 
 @routeur.put(

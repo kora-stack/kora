@@ -7,7 +7,7 @@
 #   kora:connexion-necessaire   401, mener à la page de connexion
 #   kora:protection-necessaire  403, mener à la double authentification
 #   kora:preuve-necessaire      403, redemander le mot de passe
-#   kora:droit-necessaire       403, dire que le rôle ne le permet pas
+#   kora:droit-necessaire       403, dire qu'aucun de ses rôles ne le permet
 #   kora:secours                503, dire que la base est arrêtée ; la personne reste
 #                               connectée
 openapi: 3.1.0
@@ -168,7 +168,7 @@ paths:
         default: { $ref: "#/components/responses/Erreur" }
     delete:
       operationId: retirerDouble
-      summary: Retire la double authentification, si le rôle le permet.
+      summary: Retire la double authentification, si ses rôles le permettent.
       responses:
         "204": { description: C'est fait. }
         default: { $ref: "#/components/responses/Erreur" }
@@ -210,7 +210,7 @@ components:
     CeQuiManque:
       description: >-
         Prochaine étape avant de se servir de l'application : se connecter, donner le
-        code du téléphone, activer la double authentification que le rôle exige, ou
+        code du téléphone, activer la double authentification qu'un rôle exige, ou
         rien.
       type: string
       enum: [connexion, code, protection, rien]
@@ -234,17 +234,18 @@ components:
       description: Le compte connecté.
       type: object
       required:
-        [email, nom, role, droits, double_active, double_obligatoire, codes_restants]
+        [email, nom, roles, droits, double_active, double_obligatoire, codes_restants]
       additionalProperties: false
       properties:
         email: { type: string }
         nom: { type: string }
-        role:
-          description: Nom du rôle, à montrer.
-          type: string
+        roles:
+          description: Noms de ses rôles, à montrer.
+          type: array
+          items: { type: string }
         droits:
           description: >-
-            Droits que le rôle donne. La page s'en sert pour ne montrer que ce qui est
+            Droits que ses rôles donnent. La page s'en sert pour ne montrer que ce qui est
             permis ; l'API contrôle toujours.
           type: array
           items: { type: string }
@@ -252,7 +253,7 @@ components:
           description: La double authentification est en place.
           type: boolean
         double_obligatoire:
-          description: Le rôle l'exige, elle ne se retire pas.
+          description: Un de ses rôles l'exige, elle ne se retire pas.
           type: boolean
         codes_restants:
           description: Codes de secours qui n'ont pas servi, ou null si la base est arrêtée.

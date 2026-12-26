@@ -7,7 +7,7 @@
 openapi: 3.1.0
 info:
   title: Utilisateurs
-  description: Inviter des personnes, choisir leur rôle, leur rendre l'accès.
+  description: Inviter des personnes, choisir leurs rôles, leur rendre l'accès.
   version: 0.1.0
 paths:
   /api/utilisateurs:
@@ -43,7 +43,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/Invitation" }
-            example: { email: fatou@exemple.ci, role: membre }
+            example: { email: fatou@exemple.ci, roles: [membre] }
       responses:
         "201":
           description: Le lien à lui envoyer.
@@ -64,18 +64,18 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/RoleADonner" }
         default: { $ref: "#/components/responses/Erreur" }
-  /api/utilisateurs/{compte_id}/role:
+  /api/utilisateurs/{compte_id}/roles:
     put:
-      operationId: changerRole
-      summary: Donne un autre rôle. Il vaut dès la demande suivante de la personne.
-      description: Donne 409 pour le dernier administrateur.
+      operationId: changerRoles
+      summary: Change les rôles. Cela vaut dès la demande suivante de la personne.
+      description: Donne 409 pour le dernier administrateur, et si « avant » n'est plus vrai.
       parameters: [{ $ref: "#/components/parameters/Compte" }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/ChangementDeRole" }
-            example: { role: lecteur }
+            schema: { $ref: "#/components/schemas/ChangementDeRoles" }
+            example: { roles: [membre, lecteur], avant: [membre] }
       responses:
         "204": { description: C'est fait. }
         default: { $ref: "#/components/responses/Erreur" }
@@ -157,7 +157,7 @@ components:
       enum: [invite, actif, bloque, desactive]
     Utilisateur:
       type: object
-      required: [id, email, nom, role, nom_du_role, etat, double_active, moi, modifiable]
+      required: [id, email, nom, roles, etat, double_active, moi, modifiable]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -165,10 +165,10 @@ components:
         nom:
           description: Vide si la personne ne l'a pas encore donné.
           type: string
-        role:
-          description: Clé du rôle.
-          type: string
-        nom_du_role: { type: string }
+        roles:
+          description: Ses rôles, dans l'ordre où elle les a reçus. Leurs droits s'ajoutent.
+          type: array
+          items: { $ref: "#/components/schemas/RoleADonner" }
         etat: { $ref: "#/components/schemas/EtatDuCompte" }
         double_active:
           description: La double authentification est en place.
@@ -188,23 +188,35 @@ components:
         nom: { type: string }
     Invitation:
       type: object
-      required: [email, role]
+      required: [email, roles]
       additionalProperties: false
       properties:
         email: { type: string, maxLength: 254 }
-        role:
-          description: Clé du rôle à donner.
-          type: string
-          maxLength: 60
-    ChangementDeRole:
+        roles:
+          description: Clés de tous les rôles à donner, au moins un.
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: string }
+    ChangementDeRoles:
       type: object
-      required: [role]
+      required: [roles]
       additionalProperties: false
       properties:
-        role:
-          description: Clé du rôle à donner.
-          type: string
-          maxLength: 60
+        roles:
+          description: Clés de tous les rôles à donner, au moins un. Un autre est retiré.
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: string }
+        avant:
+          description: >-
+            Clés des rôles que la page montrait. S'ils ont changé depuis, rien n'est fait : un rôle
+            donné entre-temps par quelqu'un d'autre serait retiré sans que personne ne le voie.
+            Sans ce champ, rien n'est comparé.
+          type: [array, "null"]
+          maxItems: 1000
+          items: { type: string }
     Activation:
       type: object
       required: [actif]

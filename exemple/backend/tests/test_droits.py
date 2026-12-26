@@ -78,11 +78,11 @@ def test_chaque_role_a_ses_droits_et_pas_les_autres(catalogue: Catalogue) -> Non
         COMPTABLE: {"factures.annuler"},
     }
     for role, permis in attendu.items():
-        assert politique.droits(role) == permis
+        assert politique.droits([role]) == permis
         for nom in catalogue:
-            assert politique.permet(role, nom) is (nom in permis), (role, nom)
-        assert politique.permet(role, CONNECTE)
-        assert not politique.permet(role, "factures.inconnu")
+            assert politique.permet([role], nom) is (nom in permis), (role, nom)
+        assert politique.permet([role], CONNECTE)
+        assert not politique.permet([role], "factures.inconnu")
     assert politique.version == 3
     assert politique.nom(MEMBRE) == "Membre"
     assert politique.nom(COMPTABLE) == "Comptable"
@@ -91,11 +91,11 @@ def test_chaque_role_a_ses_droits_et_pas_les_autres(catalogue: Catalogue) -> Non
 def test_un_role_inconnu_n_a_aucun_droit(catalogue: Catalogue) -> None:
     politique = composer(catalogue, ACME, 0, [])
 
-    assert politique.droits("chef") == frozenset()
-    assert not politique.permet("chef", "factures.lire")
-    assert not politique.permet("chef", CONNECTE)
+    assert politique.droits(["chef"]) == frozenset()
+    assert not politique.permet(["chef"], "factures.lire")
+    assert not politique.permet(["chef"], CONNECTE)
     # Un nom écrit pour ressembler à une règle ne passe pas pour tous.
-    assert not politique.permet("*", "factures.lire")
+    assert not politique.permet(["*"], "factures.lire")
 
 
 def test_les_regles_portent_le_client(catalogue: Catalogue) -> None:
@@ -106,8 +106,8 @@ def test_les_regles_portent_le_client(catalogue: Catalogue) -> None:
         catalogue, GLOBEX, 0, [RoleCree(COMPTABLE, "A", frozenset({"factures.lire"}))]
     )
 
-    assert chez_acme.permet(COMPTABLE, "factures.annuler")
-    assert not chez_globex.permet(COMPTABLE, "factures.annuler")
+    assert chez_acme.permet([COMPTABLE], "factures.annuler")
+    assert not chez_globex.permet([COMPTABLE], "factures.annuler")
     assert {regle[0] for regle in chez_acme.regles()} == {str(ACME)}
 
 
@@ -116,8 +116,8 @@ def test_un_droit_disparu_du_code_est_ignore(catalogue: Catalogue) -> None:
         catalogue, ACME, 0, [RoleCree(COMPTABLE, "A", frozenset({"stocks.lire", "factures.lire"}))]
     )
 
-    assert politique.droits(COMPTABLE) == {"factures.lire"}
-    assert not politique.permet(COMPTABLE, "stocks.lire")
+    assert politique.droits([COMPTABLE]) == {"factures.lire"}
+    assert not politique.permet([COMPTABLE], "stocks.lire")
 
 
 def test_un_droit_sensible_rend_le_role_sensible(catalogue: Catalogue) -> None:
@@ -126,9 +126,17 @@ def test_un_droit_sensible_rend_le_role_sensible(catalogue: Catalogue) -> None:
         catalogue, ACME, 0, [RoleCree(COMPTABLE, "A", frozenset({"coffre.ouvrir"}))]
     )
 
-    assert politique.sensible(ADMINISTRATEUR)
-    assert politique.sensible(COMPTABLE)
-    assert not politique.sensible(MEMBRE)
+    # Les droits de plusieurs rôles s'ajoutent, et un seul suffit pour exiger le téléphone.
+    assert politique.droits([MEMBRE, COMPTABLE]) == politique.droits([MEMBRE]) | politique.droits(
+        [COMPTABLE]
+    )
+    assert politique.sensible([MEMBRE, COMPTABLE])
+    assert politique.droits([]) == frozenset()
+    assert not politique.permet([], CONNECTE)
+    assert politique.noms([MEMBRE, "disparu"]) == "Membre, Rôle en cours de changement"
+    assert politique.sensible([ADMINISTRATEUR])
+    assert politique.sensible([COMPTABLE])
+    assert not politique.sensible([MEMBRE])
 
 
 def test_ce_qui_est_public_l_est_sans_client() -> None:
@@ -141,7 +149,7 @@ def test_casbin_n_ecrit_pas_les_droits_au_journal(
     catalogue: Catalogue, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.INFO):
-        composer(catalogue, ACME, 0, []).permet(LECTEUR, "factures.annuler")
+        composer(catalogue, ACME, 0, []).permet([LECTEUR], "factures.annuler")
     assert caplog.records == []
 
 

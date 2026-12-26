@@ -276,7 +276,7 @@ export function ChampLien<Element extends { id: string }>({
     <Entourage
       nom={nom}
       libelle={libelle}
-      aide={permis ? undefined : `Votre rôle ne permet pas de voir « ${titre} ».`}
+      aide={permis ? undefined : `Vous n'avez pas le droit de voir « ${titre} ».`}
     >
       {(attaches) => (
         <>

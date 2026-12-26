@@ -1,13 +1,20 @@
-"""Tables des comptes, vues par le code. Les migrations 0002 à 0004 les créent."""
+"""Tables des comptes, vues par le code. Les migrations 0002 à 0004, et 0006, les créent."""
 
 import uuid
 from datetime import datetime
+from typing import cast
 
 import sqlalchemy as sa
-from sqlalchemy.orm import Mapped, mapped_column, query_expression, relationship
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.orm import (
+    Mapped,
+    column_property,
+    mapped_column,
+    query_expression,
+    relationship,
+)
 
 from app.base.modeles import DuClient, Modele
-from app.droits.modeles import ROLES
 
 _Heure = sa.DateTime(timezone=True)
 
@@ -25,6 +32,26 @@ def normaliser_email(email: str) -> str:
     return email.strip().lower()
 
 
+class RoleDuCompte(DuClient, Modele):
+    """Un rôle d'une personne. Elle en a au moins un ; leurs droits s'ajoutent.
+
+    « gestion.donner_les_roles » les change ; « Compte.roles » les donne.
+
+    Attributes:
+        compte_id: La personne.
+        role: Clé d'un rôle fourni (« app.droits.modeles.ROLES »), ou None.
+        role_id: Rôle créé par le client, ou None. Toujours l'un des deux, et un seul.
+        cle: Clé du rôle, fourni ou créé, telle que « app.droits » l'emploie. PostgreSQL l'écrit.
+    """
+
+    __tablename__ = "roles_des_comptes"
+
+    compte_id: Mapped[uuid.UUID]
+    role: Mapped[str | None]
+    role_id: Mapped[uuid.UUID | None]
+    cle: Mapped[str] = mapped_column(sa.Computed("coalesce(role, role_id::text)"))
+
+
 class Compte(DuClient, Modele):
     """Une personne qui peut se connecter chez un client.
 
@@ -33,9 +60,6 @@ class Compte(DuClient, Modele):
     Attributes:
         email: Adresse, telle que « normaliser_email » la rend. Unique chez le client.
         nom: Nom de la personne. Vide tant qu'elle n'a pas employé son lien.
-        role: Clé d'un rôle fourni (« app.droits.modeles.ROLES »), ou None.
-        role_id: Rôle créé par le client, ou None. Un compte a toujours l'un des deux, et
-            un seul ; « donner_le_role » s'en occupe.
         mot_de_passe: Empreinte rendue par « motdepasse.empreinte ». None tant que la
             personne n'a pas choisi de mot de passe : elle ne peut pas se connecter.
         secret_du_code: Secret partagé avec le téléphone, chiffré. None si la double
@@ -46,20 +70,39 @@ class Compte(DuClient, Modele):
             période ou d'avant est refusé : chacun ne sert qu'une fois.
         actif: Faux pour un compte désactivé.
         cree_le: Date de création.
+        roles: Clés de ses rôles, dans l'ordre où il les a reçus, telles que
+            « app.droits.politique » les attend. Lues avec le compte ; les changer ici ne
+            change rien dans la base.
     """
 
     __tablename__ = "comptes"
 
+    # Répété de « DuClient » : « roles » s'en sert plus bas.
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7, sort_order=-1)
     email: Mapped[str]
     nom: Mapped[str] = mapped_column(default="")
-    role: Mapped[str | None]
-    role_id: Mapped[uuid.UUID | None]
     mot_de_passe: Mapped[str | None]
     secret_du_code: Mapped[bytes | None]
     secret_propose: Mapped[bytes | None]
     dernier_pas: Mapped[int] = mapped_column(sa.BigInteger, default=0)
     actif: Mapped[bool] = mapped_column(default=True)
     cree_le: Mapped[datetime] = mapped_column(_Heure)
+    # Dans la même requête que le compte : chaque demande d'une page en a besoin.
+    roles: Mapped[list[str]] = column_property(
+        # « ARRAY » annonce une suite, et rend une liste.
+        cast(
+            "sa.ColumnElement[list[str]]",
+            sa.func.array(
+                sa.select(RoleDuCompte.cle)
+                .where(RoleDuCompte.compte_id == id)
+                .correlate_except(RoleDuCompte)
+                .order_by(RoleDuCompte.id)
+                .scalar_subquery(),
+                type_=ARRAY(sa.Text),
+            ),
+        ),
+        expire_on_flush=False,
+    )
 
     # Vrai pour un compte lu dans une copie de secours, qui ne porte pas le secret. Sans
     # annotation : SQLAlchemy y verrait une colonne.
@@ -73,25 +116,6 @@ class Compte(DuClient, Modele):
             Vrai si le compte a un téléphone réglé, même quand la base manque.
         """
         return self.secret_du_code is not None or self.double_sans_secret
-
-    @property
-    def cle_du_role(self) -> str:
-        """Désigne le rôle du compte, fourni ou créé par le client.
-
-        Returns:
-            La clé que « app.droits.politique » attend.
-        """
-        return self.role if self.role is not None else str(self.role_id)
-
-    def donner_le_role(self, cle: str) -> None:
-        """Change le rôle du compte.
-
-        Args:
-            cle: Clé d'un rôle qui existe chez le client.
-        """
-        fourni = cle in ROLES
-        self.role = cle if fourni else None
-        self.role_id = None if fourni else uuid.UUID(cle)
 
 
 class SessionOuverte(DuClient, Modele):

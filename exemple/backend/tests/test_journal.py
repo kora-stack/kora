@@ -97,16 +97,24 @@ def noter_plusieurs(scene: Scene, compte: Compte, nombre: int) -> None:
 def test_la_page_dit_qui_a_fait_quoi(scene: Scene, chef: TestClient) -> None:
     koffi = scene.inscrire("koffi@exemple.ci", nom="Koffi", role=MEMBRE)
     role = chef.post("/api/roles", json={"nom": "Comptable", "droits": [GERER_LES_COMPTES]}).json()
-    change = chef.put(f"/api/utilisateurs/{koffi.id}/role", json={"role": role["cle"]})
+    change = chef.put(f"/api/utilisateurs/{koffi.id}/roles", json={"roles": [role["cle"]]})
     assert change.status_code == 204, change.text
 
-    modifie, droit, cree, ajoute, connexion, inscription = lire(chef)
+    donne, retire, droit, cree, _, ajoute, connexion, _, inscription = lire(chef)
 
-    assert (modifie["auteur"], modifie["geste"], modifie["nom"]) == ("Awa Koné", "modifie", "Koffi")
-    assert (modifie["source"], modifie["element"]) == ("comptes", str(koffi.id))
+    # Un rôle se donne et se retire : une ligne pour chacun, sur la fiche de la personne.
+    assert (donne["auteur"], donne["geste"], donne["nom"]) == ("Awa Koné", "ajoute", "Comptable")
+    assert (retire["auteur"], retire["geste"], retire["nom"]) == ("Awa Koné", "supprime", MEMBRE)
+    for ligne in (donne, retire):
+        assert (ligne["source"], ligne["element"]) == ("roles_des_comptes", str(koffi.id))
+        assert (ligne["source_de_la_fiche"], ligne["fiche"], ligne["soi"]) == (
+            "comptes",
+            "Koffi",
+            False,
+        )
     # Un identifiant ne dit rien : le nom du rôle est donné à côté.
-    assert (modifie["avant"], modifie["apres"]) == ({"role": MEMBRE}, {"role_id": role["cle"]})
-    assert modifie["noms"] == {role["cle"]: "Comptable"}
+    assert donne["apres"]["role_id"] == role["cle"]
+    assert donne["noms"][role["cle"]] == "Comptable"
     # Un droit se lit par sa phrase, et la ligne dit de quel rôle.
     assert (droit["geste"], droit["fiche"], droit["element"]) == (
         "ajoute",
@@ -132,10 +140,15 @@ def test_chaque_filtre_garde_ce_qu_il_dit(scene: Scene, chef: TestClient) -> Non
     chef.post("/api/roles", json={"nom": "Comptable", "droits": [GERER_LES_COMPTES]})
     moi = lire(chef, geste="fait")[0]["element"]
     tout = lire(chef)
-    assert {ligne["source"] for ligne in tout} == {"comptes", "roles", "droits_des_roles"}
+    assert {ligne["source"] for ligne in tout} == {
+        "comptes",
+        "roles_des_comptes",
+        "roles",
+        "droits_des_roles",
+    }
 
     assert {ligne["auteur"] for ligne in lire(chef, personne=moi)} == {"Awa Koné"}
-    assert [ligne["nom"] for ligne in lire(chef, element=str(koffi.id))] == ["Koffi"]
+    assert [ligne["nom"] for ligne in lire(chef, element=str(koffi.id))] == [MEMBRE, "Koffi"]
     deux = lire(chef, source=["roles", "droits_des_roles"])
     assert [ligne["source"] for ligne in deux] == ["droits_des_roles", "roles"]
     assert {ligne["geste"] for ligne in lire(chef, geste="fait")} == {"fait"}
@@ -159,9 +172,11 @@ def test_la_suite_ne_repete_ni_n_oublie_rien(scene: Scene, chef: TestClient) -> 
     derniere = chef.get(ADRESSE, params={**filtre, "apres": deuxieme["suite"]}).json()
 
     pages = [premiere["elements"], deuxieme["elements"], derniere["elements"]]
-    assert [len(page) for page in pages] == [PAR_PAGE, PAR_PAGE, 1]
+    assert [len(page) for page in pages] == [PAR_PAGE, PAR_PAGE, 2]
     assert [ligne["fait"] for page in pages for ligne in page] == [
         *(f"Fait {numero}" for numero in reversed(range(2 * PAR_PAGE))),
+        # Son inscription : le compte, puis son rôle.
+        None,
         None,
     ]
     assert derniere["suite"] is None
@@ -169,7 +184,8 @@ def test_la_suite_ne_repete_ni_n_oublie_rien(scene: Scene, chef: TestClient) -> 
 
 def test_une_page_juste_pleine_n_a_pas_de_suite(scene: Scene, chef: TestClient) -> None:
     compte = scene.inscrire()
-    noter_plusieurs(scene, compte, PAR_PAGE - 1)
+    # Son inscription a déjà mis deux lignes : le compte et son rôle.
+    noter_plusieurs(scene, compte, PAR_PAGE - 2)
     page = chef.get(ADRESSE, params={"element": str(compte.id)}).json()
     assert (len(page["elements"]), page["suite"]) == (PAR_PAGE, None)
 
@@ -223,7 +239,7 @@ def test_un_element_garde_un_nom(scene: Scene, chef: TestClient) -> None:
         Args:
             role: Clé du rôle.
         """
-        reponse = chef.put(f"/api/utilisateurs/{koffi.id}/role", json={"role": role})
+        reponse = chef.put(f"/api/utilisateurs/{koffi.id}/roles", json={"roles": [role]})
         assert reponse.status_code == 204, reponse.text
 
     # Ajouté avant que la table tienne son journal.
@@ -234,31 +250,70 @@ def test_un_element_garde_un_nom(scene: Scene, chef: TestClient) -> None:
     donner(ancien)
     donner(parti)
     donner(MEMBRE)
-    # Renommé, puis supprimé : le dernier nom connu reste.
+    # Renommé, puis supprimé : chaque ligne garde le nom qu'il portait ce jour-là.
     chef.put(f"/api/roles/{parti}", json={"nom": "Caisse du soir", "droits": []})
     assert chef.delete(f"/api/roles/{parti}").status_code == 204
 
-    dernier, milieu, premier, _ = lire(chef, element=str(koffi.id))
+    gestes = [
+        (ligne["geste"], ligne["nom"])
+        for ligne in reversed(lire(chef, element=str(koffi.id), source="roles_des_comptes"))
+    ]
 
-    assert premier["noms"] == {ancien: "Ancien"}
-    assert milieu["noms"] == {ancien: "Ancien", parti: "Caisse du soir"}
-    assert dernier["noms"] == {parti: "Caisse du soir"}
-    # Une ligne garde le nom de ce jour-là.
+    assert gestes == [
+        ("ajoute", MEMBRE),
+        ("supprime", MEMBRE),
+        ("ajoute", "Ancien"),
+        ("supprime", "Ancien"),
+        ("ajoute", "Caisse"),
+        ("supprime", "Caisse"),
+        ("ajoute", MEMBRE),
+    ]
     noms = [ligne["nom"] for ligne in lire(chef, element=parti)]
     assert noms == ["Caisse du soir", "Caisse du soir", "Caisse"]
 
 
+def test_un_role_renomme_apres_ne_change_pas_le_passe(scene: Scene, chef: TestClient) -> None:
+    koffi = scene.inscrire("koffi@exemple.ci", nom="Koffi")
+    cle = chef.post("/api/roles", json={"nom": "Stagiaire", "droits": []}).json()["cle"]
+    chef.put(f"/api/utilisateurs/{koffi.id}/roles", json={"roles": [cle]})
+    chef.put(f"/api/roles/{cle}", json={"nom": "Directeur", "droits": []})
+
+    donne = lire(chef, element=str(koffi.id), source="roles_des_comptes")[0]
+    assert (donne["nom"], donne["noms"][cle]) == ("Stagiaire", "Stagiaire")
+
+
+def test_un_role_d_avant_la_table_des_roles_garde_son_nom(scene: Scene, chef: TestClient) -> None:
+    koffi = scene.inscrire("koffi@exemple.ci", nom="Koffi")
+    cle = chef.post("/api/roles", json={"nom": "Comptable", "droits": []}).json()["cle"]
+    # Écrite comme elle l'était quand le compte portait lui-même son rôle.
+    executer(
+        scene.adresses,
+        "alter table comptes add column role text, add column role_id uuid",
+        f"select set_config('kora.tenant', '{scene.acme}', true)",
+        f"update comptes set role_id = '{cle}' where id = '{koffi.id}'",  # noqa: S608
+        "alter table comptes drop column role, drop column role_id",
+    )
+    change = lire(chef, element=str(koffi.id), source="comptes")[0]
+    assert (change["apres"], change["noms"]) == ({"role_id": cle}, {cle: "Comptable"})
+
+
 def test_une_personne_invitee_est_nommee(scene: Scene, chef: TestClient) -> None:
-    chef.post("/api/utilisateurs", json={"email": "koffi@exemple.ci", "role": MEMBRE})
+    chef.post("/api/utilisateurs", json={"email": "koffi@exemple.ci", "roles": [MEMBRE]})
     koffi = lire(chef, geste="ajoute", source="comptes")[0]["element"]
-    change = chef.put(f"/api/utilisateurs/{koffi}/role", json={"role": LECTEUR})
+    change = chef.put(f"/api/utilisateurs/{koffi}/roles", json={"roles": [LECTEUR]})
     assert change.status_code == 204, change.text
 
     lignes = lire(chef, element=koffi)
 
-    assert [ligne["geste"] for ligne in lignes] == ["modifie", "fait", "ajoute"]
+    assert [ligne["geste"] for ligne in lignes] == [
+        "ajoute",
+        "supprime",
+        "fait",
+        "ajoute",
+        "ajoute",
+    ]
     # Sans nom avant sa première entrée, c'est son adresse qui dit de qui il s'agit.
-    assert {ligne["nom"] for ligne in lignes} == {"koffi@exemple.ci"}
+    assert {ligne["fiche"] or ligne["nom"] for ligne in lignes} == {"koffi@exemple.ci"}
     assert not any(ligne["soi"] for ligne in lignes)
 
 
@@ -359,7 +414,7 @@ async def inviter(base: Base, client: UUID, email: str) -> None:
         email: Son adresse.
     """
     async with base.session(client) as session:
-        await gestion.inviter(session, email, MEMBRE)
+        await gestion.inviter(session, email, [MEMBRE])
 
 
 @pytest.mark.parametrize(
@@ -406,7 +461,7 @@ def test_chaque_geste_sur_un_compte_se_lit(scene: Scene, horloge: Horloge) -> No
         assert visite.delete(f"/api/compte/sessions/{autre['id']}").status_code == 204
         retrait = visite.delete("/api/compte/double-authentification")
         assert retrait.status_code == 204, retrait.text
-        lien = visite.post("/api/utilisateurs", json={"email": EMAIL, "role": MEMBRE}).json()
+        lien = visite.post("/api/utilisateurs", json={"email": EMAIL, "roles": [MEMBRE]}).json()
         awa = next(
             u["id"]
             for u in visite.get("/api/utilisateurs").json()["elements"]

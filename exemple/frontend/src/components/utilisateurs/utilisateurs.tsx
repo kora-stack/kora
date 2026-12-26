@@ -7,7 +7,7 @@ import { usePersonne } from "@/components/connecte";
 import { Liste } from "@/components/liste";
 import { Button } from "@/components/ui/button";
 import { Confirmation, Fenetre } from "@/components/ui/fenetre";
-import { Champ, Choix, Formulaire } from "@/components/ui/formulaire";
+import { Cases, Champ, Formulaire } from "@/components/ui/formulaire";
 import { LienAEnvoyer } from "@/components/utilisateurs/lien-a-envoyer";
 import { Utilisateur } from "@/components/utilisateurs/utilisateur";
 import type {
@@ -71,7 +71,6 @@ export function Utilisateurs() {
     [avecPreuve, actualiser],
   );
 
-  const choix = roles.map(({ cle, nom }) => [cle, nom] as const);
   return (
     <>
       <Liste<Personne>
@@ -97,13 +96,17 @@ export function Utilisateurs() {
           <Utilisateur
             key={personne.id}
             personne={personne}
-            roles={choix}
-            changerLeRole={async (role) => {
+            roles={roles}
+            changerLesRoles={async (choisis) => {
               await agir(
-                () => envoyer("PUT", `/api/utilisateurs/${personne.id}/role`, { role }),
+                () =>
+                  envoyer("PUT", `/api/utilisateurs/${personne.id}/roles`, {
+                    roles: choisis,
+                    avant: personne.roles.map(({ cle }) => cle),
+                  }),
                 personne,
               );
-              setFait("Rôle changé.");
+              setFait("Rôles changés.");
             }}
             refaireLeLien={async () => {
               const lien = await agir(() =>
@@ -133,9 +136,12 @@ export function Utilisateurs() {
         <Fenetre titre="Inviter une personne" fermer={fermer}>
           <Formulaire
             bouton="Créer le lien"
-            envoyer={async ({ email, role }) => {
+            envoyer={async ({ email }, donnees) => {
               const lien = await agir(() =>
-                envoyer<Lien>("POST", "/api/utilisateurs", { email, role }),
+                envoyer<Lien>("POST", "/api/utilisateurs", {
+                  email,
+                  roles: donnees.getAll("roles"),
+                }),
               );
               setOuverte({ genre: "lien", lien });
             }}
@@ -149,7 +155,13 @@ export function Utilisateurs() {
               maxLength={254}
               required
             />
-            <Choix nom="role" libelle="Rôle" invite="Choisissez un rôle" options={choix} required />
+            {/* Aucune case cochée d'avance : donner un rôle doit être voulu. */}
+            <Cases
+              nom="roles"
+              libelle="Rôles"
+              options={roles.map(({ cle, nom }) => ({ valeur: cle, texte: nom }))}
+              aide="Un ou plusieurs : leurs droits s'ajoutent."
+            />
           </Formulaire>
           <Button variant="outline" onClick={fermer}>
             Annuler

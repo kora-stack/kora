@@ -35,6 +35,7 @@ from app.base.tables import (
     creer_table_du_client,
     suivre_les_changements,
 )
+from app.comptes.gestion import donner_les_roles
 from app.droits.modeles import DroitDuRole
 from tests.donnees import (
     TEMPORAIRES,
@@ -614,14 +615,21 @@ async def test_les_comptes_et_les_droits_sont_suivis_sans_secret(base_a_jour: Ad
             await session.execute(
                 sa.text(
                     "update comptes set mot_de_passe = 'empreinte-1', secret_du_code = 'graine-1',"
-                    " secret_propose = 'graine-2', dernier_pas = 7, role = null, role_id = :role"
-                ),
-                {"role": role},
+                    " secret_propose = 'graine-2', dernier_pas = 7, actif = false"
+                )
             )
+            await donner_les_roles(session, awa, [role])
         ajout, change = await lire_chez(base, acme, "comptes")
         assert (ajout["nom"], ajout["element"]) == ("awa", awa.id)
         assert change["caches"] == ["mot_de_passe", "secret_du_code"]
-        assert change["apres"] == {"role_id": role}
+        assert change["apres"] == {"actif": False}
+        # Dans l'histoire de la personne : un rôle retiré, un autre donné.
+        donne, retire, premier = reversed(await lire_chez(base, acme, "roles_des_comptes"))
+        assert {ligne["element"] for ligne in (donne, retire, premier)} == {awa.id}
+        assert (premier["geste"], premier["nom"]) == ("ajoute", "membre")
+        assert (retire["geste"], retire["nom"]) == ("supprime", "membre")
+        assert (donne["geste"], donne["nom"]) == ("ajoute", role)
+        assert donne["apres"] == {"compte_id": str(awa.id), "role_id": role}
         droit = (await lire_chez(base, acme, "droits_des_roles"))[0]
         # Dans l'histoire du rôle, et non dans la sienne.
         assert (droit["nom"], droit["element"]) == ("roles.gerer", UUID(role))

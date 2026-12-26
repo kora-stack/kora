@@ -5,9 +5,9 @@ import { useState } from "react";
 
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
-import { Choix, Formulaire } from "@/components/ui/formulaire";
+import { Cases, Formulaire } from "@/components/ui/formulaire";
 import { useGeste } from "@/components/ui/geste";
-import type { EtatDuCompte, Utilisateur as Personne } from "@/contrats/utilisateurs";
+import type { EtatDuCompte, RoleADonner, Utilisateur as Personne } from "@/contrats/utilisateurs";
 import { COMPTE } from "@/lib/navigation";
 
 const ETATS: Record<EtatDuCompte, string> = {
@@ -22,8 +22,8 @@ const ETATS: Record<EtatDuCompte, string> = {
  *
  * @param props - Propriétés du composant.
  * @param props.personne - La personne.
- * @param props.roles - Rôles que l'on peut donner : clé et nom.
- * @param props.changerLeRole - Donne le rôle dont elle reçoit la clé.
+ * @param props.roles - Rôles que l'on peut donner.
+ * @param props.changerLesRoles - Donne les rôles dont elle reçoit les clés, et retire les autres.
  * @param props.refaireLeLien - Donne un nouveau lien. Un refus de l'API s'affiche ici.
  * @param props.depanner - Commence le dépannage d'un téléphone perdu.
  * @param props.activer - Désactive le compte, ou le réactive. Un refus s'affiche ici.
@@ -32,21 +32,24 @@ const ETATS: Record<EtatDuCompte, string> = {
 export function Utilisateur({
   personne,
   roles,
-  changerLeRole,
+  changerLesRoles,
   refaireLeLien,
   depanner,
   activer,
 }: {
   personne: Personne;
-  roles: (readonly [string, string])[];
-  changerLeRole: (role: string) => Promise<void>;
+  roles: RoleADonner[];
+  changerLesRoles: (roles: string[]) => Promise<void>;
   refaireLeLien: () => Promise<void>;
   depanner: () => Promise<void>;
   activer: () => Promise<void>;
 }) {
   const { etat, moi } = personne;
+  const siens = personne.roles.map((role) => role.cle);
+  // Un rôle créé à l'instant peut manquer à la liste : sans case, il serait retiré.
+  const manquants = personne.roles.filter(({ cle }) => !roles.some((role) => role.cle === cle));
   const { faire, erreur, occupe } = useGeste();
-  // Changer ce nombre remet la liste des rôles sur celui qui vaut.
+  // Changer ce nombre remet les cases sur les rôles qui valent.
   const [essais, setEssais] = useState(0);
   const presentation = (
     <span className="flex min-w-0 flex-1 flex-col text-sm">
@@ -58,7 +61,7 @@ export function Utilisateur({
         <span className="wrap-anywhere text-muted-foreground">{personne.email}</span>
       )}
       <span className="wrap-anywhere text-muted-foreground">
-        {personne.nom_du_role} · {ETATS[etat]}
+        {personne.roles.map((role) => role.nom).join(", ")} · {ETATS[etat]}
         {personne.double_active && " · double authentification"}
       </span>
     </span>
@@ -84,23 +87,26 @@ export function Utilisateur({
         </summary>
         <div className="flex flex-col gap-4 px-4 pb-4">
           <Formulaire
-            bouton="Changer le rôle"
-            envoyer={async ({ role = "" }) => {
+            bouton="Changer les rôles"
+            envoyer={async (_, donnees) => {
               try {
-                await changerLeRole(role);
+                await changerLesRoles(donnees.getAll("roles") as string[]);
               } finally {
                 setEssais((nombre) => nombre + 1);
               }
             }}
           >
-            {/* Refait après chaque essai, même refusé : la liste montre le rôle qui vaut. */}
-            <Choix
-              key={`${personne.role} ${String(essais)}`}
-              nom="role"
-              libelle="Rôle"
-              options={roles}
-              defaultValue={personne.role}
-              aide="Il vaut dès la prochaine page que la personne ouvre."
+            {/* Refaites après chaque essai, même refusé : elles montrent les rôles qui valent. */}
+            <Cases
+              key={`${siens.join(" ")} ${String(essais)}`}
+              nom="roles"
+              libelle="Rôles"
+              options={[...roles, ...manquants].map(({ cle, nom }) => ({
+                valeur: cle,
+                texte: nom,
+              }))}
+              cochees={siens}
+              aide="Leurs droits s'ajoutent. Ils valent dès la prochaine page que la personne ouvre."
             />
           </Formulaire>
           {moi ? (

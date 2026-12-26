@@ -131,7 +131,7 @@ class Scene:
         self,
         email: str = EMAIL,
         *,
-        role: str = MEMBRE,
+        role: str | list[str] = MEMBRE,
         nom: str | None = None,
         client: UUID | None = None,
         choisi: bool = True,
@@ -140,7 +140,7 @@ class Scene:
 
         Args:
             email: Son adresse.
-            role: Son rôle.
+            role: Son rôle, ou la liste de ses rôles.
             nom: Son nom. Par défaut, le début de l'adresse.
             client: Son client, « acme » par défaut.
             choisi: Faux s'il n'a pas encore de mot de passe.

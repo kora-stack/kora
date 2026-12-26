@@ -6,7 +6,7 @@ python -m app.comptes premier <e-mail>    comme inviter, tant que personne n'a d
 
   --client <nom>   client de la personne ; sans lui, le client par défaut
   --role <rôle>    administrateur (sans précision), membre, lecteur, ou le nom d'un rôle du
-                   client
+                   client ; à répéter pour en donner plusieurs
   --json           répond pour un programme
 
 L'adresse du compte propriétaire se lit dans KORA_BASE_PROPRIETAIRE, comme pour
@@ -48,7 +48,8 @@ class LienDonne:
         chemin: Fin de l'adresse à ouvrir. Il contient le jeton.
         email: Adresse du compte, comme la base la garde.
         client: Nom court du client.
-        role: Rôle du compte : un rôle fourni, ou le nom de celui que le client a créé.
+        role: Rôles du compte, séparés par une virgule : un rôle fourni, ou le nom de celui
+            que le client a créé.
         heures: Durée de validité du lien.
     """
 
@@ -93,11 +94,11 @@ async def executer(arguments: list[str], environnement: Mapping[str, str]) -> st
     lecteur.add_argument("ordre", choices=["inviter", "depanner", "premier"])
     lecteur.add_argument("email")
     lecteur.add_argument("--client", default=CLIENT_PAR_DEFAUT)
-    lecteur.add_argument("--role")
+    lecteur.add_argument("--role", action="append")
     lecteur.add_argument("--json", action="store_true")
     demande = lecteur.parse_args(arguments)
     if demande.ordre == "depanner" and demande.role is not None:
-        sys.exit("✗ « depanner » ne change pas le rôle ; retirez --role.")
+        sys.exit("✗ « depanner » ne change pas les rôles ; retirez --role.")
     adresse = environnement.get("KORA_BASE_PROPRIETAIRE")
     if not adresse:
         sys.exit("✗ KORA_BASE_PROPRIETAIRE n'est pas réglé ; « kora dev » le fait.")
@@ -123,7 +124,7 @@ async def executer(arguments: list[str], environnement: Mapping[str, str]) -> st
 
 
 async def _donner(
-    moteur: AsyncEngine, ordre: str, email: str, client: str, role: str | None
+    moteur: AsyncEngine, ordre: str, email: str, client: str, roles: list[str] | None
 ) -> LienDonne | None:
     """Fait le geste demandé, en une transaction.
 
@@ -132,7 +133,7 @@ async def _donner(
         ordre: « inviter », « depanner » ou « premier ».
         email: Adresse e-mail saisie.
         client: Nom court du client.
-        role: Rôle demandé, ou None.
+        roles: Rôles demandés, ou None.
 
     Returns:
         Le lien, ou None si « premier » n'a rien à faire.
@@ -148,12 +149,12 @@ async def _donner(
         if ordre == "depanner":
             compte, jeton = await gestion.depanner(session, email)
         else:
-            cle = await gestion.trouver_le_role(session, role) if role is not None else None
-            compte, jeton = await gestion.inviter(session, email, cle)
-        nom_du_role = await gestion.nommer_le_role(session, compte)
+            cles = [await gestion.trouver_le_role(session, role) for role in roles or ()]
+            compte, jeton = await gestion.inviter(session, email, cles or None)
+        noms = await gestion.nommer_les_roles(session, compte)
         await session.commit()
     heures = int(liens.DUREE.total_seconds()) // 3600
-    return LienDonne(gestion.chemin(jeton), compte.email, client, nom_du_role, heures)
+    return LienDonne(gestion.chemin(jeton), compte.email, client, noms, heures)
 
 
 async def _client(moteur: AsyncEngine, nom: str) -> UUID:

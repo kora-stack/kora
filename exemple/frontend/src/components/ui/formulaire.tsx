@@ -472,6 +472,7 @@ export function Choix({
  * @param props.options - Les cases : la valeur envoyée, le texte, une précision, et
  * « fermee » pour une case que la personne ne peut pas changer.
  * @param props.cochees - Valeurs cochées au départ.
+ * @param props.aide - Précision sous le titre.
  * @returns Le groupe.
  * @example
  * ```tsx
@@ -483,16 +484,26 @@ export function Cases({
   libelle,
   options,
   cochees = [],
+  aide,
 }: {
   nom: string;
   libelle: string;
   options: { valeur: string; texte: string; precision?: string | undefined; fermee?: boolean }[];
   cochees?: string[];
+  aide?: string;
 }) {
+  const id = useId();
+  const refus = useRefus(nom);
+  const precisions = [refus && `${id}-refus`, aide && `${id}-aide`].filter(Boolean).join(" ");
   return (
-    <fieldset className="flex min-w-0 flex-col gap-2">
+    <fieldset className="flex min-w-0 flex-col gap-2" aria-describedby={precisions || undefined}>
       <legend className="mb-2 text-sm font-medium wrap-anywhere">{libelle}</legend>
-      {options.map(({ valeur, texte, precision, fermee = false }) => (
+      {aide && (
+        <p id={`${id}-aide`} className="text-sm text-muted-foreground">
+          {aide}
+        </p>
+      )}
+      {options.map(({ valeur, texte, precision, fermee = false }, rang) => (
         <label
           key={valeur}
           className="flex items-start gap-2 text-sm has-disabled:text-muted-foreground"
@@ -503,6 +514,8 @@ export function Cases({
             value={valeur}
             defaultChecked={cochees.includes(valeur)}
             disabled={fermee}
+            // Une seule : le curseur y va après un refus.
+            aria-invalid={(refus && rang === 0) || undefined}
             className="mt-0.5 size-4 shrink-0 accent-primary"
           />
           <span className="min-w-0 wrap-anywhere">
@@ -511,6 +524,11 @@ export function Cases({
           </span>
         </label>
       ))}
+      {refus && (
+        <p id={`${id}-refus`} className="text-sm text-destructive">
+          {refus.message}
+        </p>
+      )}
     </fieldset>
   );
 }

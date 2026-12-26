@@ -26,7 +26,7 @@ interface Personne {
   /** Son compte. */
   compte: MonCompte;
   /**
-   * Dit si son rôle donne un droit, comme « factures.lire ». Pour cacher un bouton qui ne
+   * Dit si un de ses rôles donne un droit, comme « factures.lire ». Pour cacher un bouton qui ne
    * servirait à rien : c'est l'API qui protège.
    */
   peut: (droit: string) => boolean;
@@ -218,8 +218,9 @@ export function Reserve({ droit, children }: { droit: string; children: ReactNod
   return (
     <>
       <Alerte>
-        Votre rôle, « {compte.role} », ne donne pas accès à cette page. Si vous en avez besoin,
-        demandez à un administrateur.
+        {compte.roles.length > 1 ? "Vos rôles" : "Votre rôle"}, « {compte.roles.join(" », « ")} »,{" "}
+        {compte.roles.length > 1 ? "ne donnent" : "ne donne"} pas accès à cette page. Si vous en
+        avez besoin, demandez à un administrateur.
       </Alerte>
       <Link href="/" className="text-sm underline underline-offset-4">
         Retour à l&apos;application

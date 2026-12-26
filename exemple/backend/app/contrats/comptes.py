@@ -11,7 +11,7 @@ from pydantic import AwareDatetime, ConfigDict, Field
 
 class CeQuiManque(StrEnum):
     """
-    Prochaine étape avant de se servir de l'application : se connecter, donner le code du téléphone, activer la double authentification que le rôle exige, ou rien.
+    Prochaine étape avant de se servir de l'application : se connecter, donner le code du téléphone, activer la double authentification qu'un rôle exige, ou rien.
     """
 
     connexion = 'connexion'
@@ -30,13 +30,13 @@ class MonCompte(Forme):
     )
     email: str
     nom: str
-    role: str
+    roles: list[str]
     """
-    Nom du rôle, à montrer.
+    Noms de ses rôles, à montrer.
     """
     droits: list[str]
     """
-    Droits que le rôle donne. La page s'en sert pour ne montrer que ce qui est permis ; l'API contrôle toujours.
+    Droits que ses rôles donnent. La page s'en sert pour ne montrer que ce qui est permis ; l'API contrôle toujours.
     """
     double_active: bool
     """
@@ -44,7 +44,7 @@ class MonCompte(Forme):
     """
     double_obligatoire: bool
     """
-    Le rôle l'exige, elle ne se retire pas.
+    Un de ses rôles l'exige, elle ne se retire pas.
     """
     codes_restants: int | None
     """

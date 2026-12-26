@@ -37,7 +37,7 @@ class SessionCopiee:
         compte: Identifiant du compte.
         email: Adresse e-mail, pour dire à la personne qui elle est.
         nom: Son nom, pour la même raison.
-        role: Clé de son rôle (« Compte.cle_du_role »).
+        roles: Clés de ses rôles (« Compte.roles »).
         double_active: Vrai si la double authentification est en place.
         cree_le: Date de la connexion.
         vue_le: Date de la dernière demande.
@@ -49,7 +49,7 @@ class SessionCopiee:
     compte: UUID
     email: str
     nom: str
-    role: str
+    roles: tuple[str, ...]
     double_active: bool
     cree_le: datetime
     vue_le: datetime

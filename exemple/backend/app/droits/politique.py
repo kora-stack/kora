@@ -1,4 +1,4 @@
-"""Décision : un rôle a-t-il un droit ?
+"""Décision : une personne a-t-elle un droit ?
 
 Casbin décide, d'après des règles « client, rôle, droit ». Chaque client a son propre jeu
 de règles : Casbin les parcourt toutes à chaque question, et réunir cent clients
@@ -31,10 +31,14 @@ from app.droits.modeles import (
 )
 
 CONNECTE = f"{RESERVE}connecte"
-"""Droit de toute personne connectée, quel que soit son rôle."""
+"""Droit de toute personne connectée, quels que soient ses rôles."""
 
 PUBLIQUE = f"{RESERVE}publique"
 """Droit de tout visiteur, même inconnu."""
+
+type Roles = list[str] | tuple[str, ...] | set[str] | frozenset[str]
+"""Clés de rôles, comme « Compte.roles ». Une clé seule est refusée par le contrôle des types : ses
+lettres seraient prises pour des rôles."""
 
 CLIENTS_GARDES = 200
 """Clients dont les règles restent en mémoire. Au-delà, le moins récemment servi sort."""
@@ -143,7 +147,8 @@ class RoleCree:
 class Politique:
     """Droits de tous les rôles d'un client, à un moment donné.
 
-    Un rôle y est désigné par sa clé : « Compte.cle_du_role ».
+    Un rôle y est désigné par sa clé. Une personne en a un ou plus (« Compte.roles ») : leurs
+    droits s'ajoutent, et aucun n'en retire.
 
     Attributes:
         version: Numéro de ces règles, comparé à celui de la base.
@@ -178,39 +183,40 @@ class Politique:
             if droit != CONNECTE:
                 self._droits.setdefault(role, set()).add(droit)
 
-    def permet(self, role: str, droit: str) -> bool:
-        """Dit si un rôle a un droit.
+    def permet(self, roles: Roles, droit: str) -> bool:
+        """Dit si l'un de ces rôles a un droit.
 
         Args:
-            role: Clé du rôle.
+            roles: Clés des rôles d'une personne.
             droit: Nom du droit.
 
         Returns:
-            Vrai si une règle le permet. Un rôle ou un droit inconnu donne faux.
+            Vrai si une règle le permet à l'un d'eux. Un rôle ou un droit inconnu, ou aucun
+            rôle, donne faux.
         """
-        return self._moteur.enforce(self._client, role, droit)
+        return any(self._moteur.enforce(self._client, role, droit) for role in roles)
 
-    def droits(self, role: str) -> frozenset[str]:
-        """Donne tous les droits d'un rôle.
+    def droits(self, roles: Roles) -> frozenset[str]:
+        """Donne tous les droits de ces rôles, réunis.
 
         Args:
-            role: Clé du rôle.
+            roles: Clés des rôles.
 
         Returns:
             Leurs noms, sans ceux que Kora emploie lui-même.
         """
-        return frozenset(self._droits.get(role, ()))
+        return frozenset[str]().union(*(self._droits.get(role, ()) for role in roles))
 
-    def sensible(self, role: str) -> bool:
-        """Dit si un rôle exige la double authentification.
+    def sensible(self, roles: Roles) -> bool:
+        """Dit si ces rôles exigent la double authentification.
 
         Args:
-            role: Clé du rôle.
+            roles: Clés des rôles.
 
         Returns:
-            Vrai s'il donne au moins un droit sensible.
+            Vrai si l'un d'eux donne au moins un droit sensible.
         """
-        return any(self._catalogue[droit].sensible for droit in self.droits(role))
+        return any(self._catalogue[droit].sensible for droit in self.droits(roles))
 
     def nom(self, role: str) -> str:
         """Donne le nom d'un rôle, pour le montrer.
@@ -223,6 +229,17 @@ class Politique:
             phrase le remplace, et la page suivante dira le bon.
         """
         return self._noms.get(role, "Rôle en cours de changement")
+
+    def noms(self, roles: Roles) -> str:
+        """Donne les noms de plusieurs rôles, pour une phrase.
+
+        Args:
+            roles: Leurs clés.
+
+        Returns:
+            Par exemple « Secrétaire, Caissière ».
+        """
+        return ", ".join(self.nom(role) for role in roles)
 
     def phrase(self, droit: str) -> str:
         """Donne la phrase d'un droit, pour un refus.

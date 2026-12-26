@@ -281,7 +281,7 @@ function Role({
           )}
           {role.modifiable && role.comptes > 0 && (
             <p className="text-muted-foreground">
-              Pour le supprimer, donnez d&apos;abord un autre rôle à ceux qui l&apos;ont.
+              Pour le supprimer, retirez-le d&apos;abord à ceux qui l&apos;ont.
             </p>
           )}
           <div className="flex flex-wrap gap-2">

@@ -117,7 +117,7 @@ async def test_inviter_avec_un_role_du_client(adresses: Adresses) -> None:
         async with base.session(acme) as session:
             compte = await liens.lire(session, nomme["chemin"].partition("#")[2])
             assert compte
-            assert compte.cle_du_role == cle
+            assert compte.roles == [cle]
         # Sans --role, il le garde ; un dépannage aussi.
         for ordre in ("inviter", "depanner"):
             donne = await demander(adresses, ordre, EMAIL, "--client", "acme")
@@ -200,7 +200,7 @@ async def test_sans_json_la_reponse_se_lit(adresses: Adresses) -> None:
         (["inviter", "awa"], "pas une adresse e-mail"),
         (["inviter", "awa konan@exemple.ci"], "pas une adresse e-mail"),
         (["depanner", EMAIL], "Aucun compte"),
-        (["depanner", EMAIL, "--role", MEMBRE], "ne change pas le rôle"),
+        (["depanner", EMAIL, "--role", MEMBRE], "ne change pas les rôles"),
         (["inviter", "parti@exemple.ci"], "désactivé"),
         (["depanner", "parti@exemple.ci"], "désactivé"),
         (["effacer", EMAIL], "Commande des comptes"),

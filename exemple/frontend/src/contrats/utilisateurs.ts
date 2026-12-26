@@ -29,10 +29,9 @@ export type Utilisateur = {
      */
     nom: string;
     /**
-     * Clé du rôle.
+     * Ses rôles, dans l'ordre où elle les a reçus. Leurs droits s'ajoutent.
      */
-    role: string;
-    nom_du_role: string;
+    roles: Array<RoleADonner>;
     etat: EtatDuCompte;
     /**
      * La double authentification est en place.
@@ -56,16 +55,20 @@ export type RoleADonner = {
 export type Invitation = {
     email: string;
     /**
-     * Clé du rôle à donner.
+     * Clés de tous les rôles à donner, au moins un.
      */
-    role: string;
+    roles: Array<string>;
 };
 
-export type ChangementDeRole = {
+export type ChangementDeRoles = {
     /**
-     * Clé du rôle à donner.
+     * Clés de tous les rôles à donner, au moins un. Un autre est retiré.
      */
-    role: string;
+    roles: Array<string>;
+    /**
+     * Clés des rôles que la page montrait. S'ils ont changé depuis, rien n'est fait : un rôle donné entre-temps par quelqu'un d'autre serait retiré sans que personne ne le voie. Sans ce champ, rien n'est comparé.
+     */
+    avant?: Array<string> | null;
 };
 
 export type Activation = {
@@ -218,32 +221,32 @@ export type ListerRolesADonnerResponses = {
 
 export type ListerRolesADonnerResponse = ListerRolesADonnerResponses[keyof ListerRolesADonnerResponses];
 
-export type ChangerRoleData = {
-    body: ChangementDeRole;
+export type ChangerRolesData = {
+    body: ChangementDeRoles;
     path: {
         compte_id: string;
     };
     query?: never;
-    url: '/api/utilisateurs/{compte_id}/role';
+    url: '/api/utilisateurs/{compte_id}/roles';
 };
 
-export type ChangerRoleErrors = {
+export type ChangerRolesErrors = {
     /**
      * Erreur.
      */
     default: Probleme;
 };
 
-export type ChangerRoleError = ChangerRoleErrors[keyof ChangerRoleErrors];
+export type ChangerRolesError = ChangerRolesErrors[keyof ChangerRolesErrors];
 
-export type ChangerRoleResponses = {
+export type ChangerRolesResponses = {
     /**
      * C'est fait.
      */
     204: void;
 };
 
-export type ChangerRoleResponse = ChangerRoleResponses[keyof ChangerRoleResponses];
+export type ChangerRolesResponse = ChangerRolesResponses[keyof ChangerRolesResponses];
 
 export type ActiverUtilisateurData = {
     body: Activation;

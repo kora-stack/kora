@@ -54,7 +54,7 @@ def test_se_connecter_puis_se_deconnecter(scene: Scene, visite: TestClient) -> N
         "compte": {
             "email": EMAIL,
             "nom": "awa",
-            "role": "Membre",
+            "roles": ["Membre"],
             "droits": [],
             "double_active": False,
             "double_obligatoire": False,

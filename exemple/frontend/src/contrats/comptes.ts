@@ -5,7 +5,7 @@ export type ClientOptions = {
 };
 
 /**
- * Prochaine étape avant de se servir de l'application : se connecter, donner le code du téléphone, activer la double authentification que le rôle exige, ou rien.
+ * Prochaine étape avant de se servir de l'application : se connecter, donner le code du téléphone, activer la double authentification qu'un rôle exige, ou rien.
  */
 export type CeQuiManque = 'connexion' | 'code' | 'protection' | 'rien';
 
@@ -28,11 +28,11 @@ export type MonCompte = {
     email: string;
     nom: string;
     /**
-     * Nom du rôle, à montrer.
+     * Noms de ses rôles, à montrer.
      */
-    role: string;
+    roles: Array<string>;
     /**
-     * Droits que le rôle donne. La page s'en sert pour ne montrer que ce qui est permis ; l'API contrôle toujours.
+     * Droits que ses rôles donnent. La page s'en sert pour ne montrer que ce qui est permis ; l'API contrôle toujours.
      */
     droits: Array<string>;
     /**
@@ -40,7 +40,7 @@ export type MonCompte = {
      */
     double_active: boolean;
     /**
-     * Le rôle l'exige, elle ne se retire pas.
+     * Un de ses rôles l'exige, elle ne se retire pas.
      */
     double_obligatoire: boolean;
     /**

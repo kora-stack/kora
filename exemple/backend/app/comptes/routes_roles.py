@@ -64,7 +64,7 @@ async def lister_droits(
     Returns:
         Les droits, par module.
     """
-    miens = droits.droits(moi.compte.cle_du_role)
+    miens = droits.droits(moi.compte.roles)
     return [
         ModuleDeDroits(
             titre=titre,
@@ -101,9 +101,9 @@ async def lister_roles(session: SessionDuClient, moi: Moi, droits: LesDroits) ->
             cle=cle,
             nom=droits.nom(cle),
             fourni=cle in ROLES,
-            droits=sorted(droits.droits(cle)),
+            droits=sorted(droits.droits([cle])),
             comptes=nombres.get(cle, 0),
-            modifiable=cle not in ROLES and auteur.domine(cle),
+            modifiable=cle not in ROLES and auteur.domine([cle]),
         )
         for cle in droits.cles()
     ]

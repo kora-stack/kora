@@ -136,7 +136,7 @@ def test_creer_modifier_et_supprimer_un_role(scene: Scene, chef: TestClient) -> 
         assert chef.put(f"/api/roles/{cle}", json=change).status_code == 204
         assert visite.get("/api/factures-de-test").status_code == 403
         compte = visite.get("/api/session").json()["compte"]
-        assert (compte["role"], compte["droits"]) == ("Comptable en chef", [REGLER])
+        assert (compte["roles"], compte["droits"]) == (["Comptable en chef"], [REGLER])
         chef.put(f"/api/roles/{cle}", json={"nom": "Comptable", "droits": [LIRE]})
         assert visite.get("/api/factures-de-test").status_code == 200
 
@@ -144,7 +144,7 @@ def test_creer_modifier_et_supprimer_un_role(scene: Scene, chef: TestClient) -> 
         assert occupe.status_code == 409
         assert "Une personne a encore ce rôle" in occupe.json()["detail"]
         moi = chef.get("/api/utilisateurs", params={"recherche": EMAIL}).json()["elements"][0]
-        chef.put(f"/api/utilisateurs/{moi['id']}/role", json={"role": LECTEUR})
+        chef.put(f"/api/utilisateurs/{moi['id']}/roles", json={"roles": [LECTEUR]})
     assert chef.delete(f"/api/roles/{cle}").status_code == 204
     assert "Comptable" not in liste(chef)
     assert chef.delete(f"/api/roles/{cle}").status_code == 404

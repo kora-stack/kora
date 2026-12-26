@@ -476,7 +476,7 @@ async def retirer_double(
         ProblemeError: Le rôle de la personne l'exige : réponse 403.
     """
     if double_exigee(droits, moi.compte, reglages):
-        raise ProblemeError(403, "Votre rôle exige la double authentification.")
+        raise ProblemeError(403, "Un de vos rôles exige la double authentification.")
     compte = await connexion.reserver(session, moi)
     await double.retirer(session, compte)
     connexion.noter(moi.compte, "double authentification retirée")

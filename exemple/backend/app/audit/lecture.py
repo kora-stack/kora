@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.base.audit import TableSuivie, Trace, tables_suivies
 from app.base.listes import PAR_PAGE, compter_les_pages, lire_page
 from app.base.tables import citer
-from app.comptes.modeles import Compte
+from app.comptes.modeles import Compte, RoleDuCompte
 from app.contrats.journal import (
     GesteDuJournal,
     LigneDuJournal,
@@ -26,7 +26,7 @@ from app.contrats.journal import (
     PersonneDuJournal,
     PersonnesDuJournal,
 )
-from app.droits.modeles import DroitDuRole
+from app.droits.modeles import DroitDuRole, Role
 
 COMPTES = Compte.__tablename__
 
@@ -41,6 +41,22 @@ _NOMS_DU_JOURNAL = sa.text("""
         order by a.le desc limit 1
     ) from unnest(cast(:ids as uuid[])) i (id)
 """)
+
+# « <= » : le nom du rôle ce jour-là. Renommé « Directeur » depuis, il ne l'était pas encore.
+_ROLES_DU_JOUR = sa.text("""
+    select t.id, (
+        select a.nom from audit a
+        where a.element = cast(t.nom as uuid) and a.source = 'roles' and a.nom <> ''
+            and a.le <= t.le
+        order by a.le desc limit 1
+    ) from audit t where t.id = any(cast(:ids as uuid[]))
+""")
+
+_LIENS_RETIRES = {COMPTES: {"role_id": Role.__tablename__}}
+"""Colonnes qui n'existent plus, et la table que désignent leurs valeurs dans d'anciennes lignes.
+
+Un compte n'avait qu'un rôle, dans la ligne du compte, avant la migration 0006.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,11 +201,21 @@ async def _decrire(
     )
     designes = {trace.id: _designer(trace, suivies.get(trace.source)) for trace in traces}
     fiches = {trace.id: _fiche(trace, suivies.get(trace.source)) for trace in traces}
+    roles = {trace.id: role for trace in traces if (role := _role_nomme(trace)) is not None}
     noms = await _nommer(
         session,
-        {*(d for groupe in designes.values() for d in groupe), *(f for f in fiches.values() if f)},
+        {
+            *(d for groupe in designes.values() for d in groupe),
+            *(f for f in fiches.values() if f),
+            *roles.values(),
+        },
         suivies,
     )
+    du_jour: dict[UUID, str] = {}
+    if roles:
+        lus = await session.execute(_ROLES_DU_JOUR, {"ids": [*roles]})
+        # Un rôle créé avant que la table tienne son journal n'a que son nom d'aujourd'hui.
+        du_jour = {id: nom or noms.get(roles[id], "") for id, nom in lus}
     return [
         LigneDuJournal(
             id=trace.id,
@@ -200,7 +226,7 @@ async def _decrire(
             and trace.auteur == trace.element,
             source=trace.source,
             element=trace.element,
-            nom=_nom(trace, qui, phrases),
+            nom=du_jour.get(trace.id) or None if trace.id in roles else _nom(trace, qui, phrases),
             fiche=noms.get(fiche) if (fiche := fiches[trace.id]) else None,
             source_de_la_fiche=fiche[0] if fiche else None,
             geste=GesteDuJournal(trace.geste),
@@ -208,7 +234,11 @@ async def _decrire(
             avant=_en_textes(trace.avant),
             apres=_en_textes(trace.apres),
             caches=trace.caches or [],
-            noms={str(d[1]): noms[d] for d in designes[trace.id] if d in noms},
+            noms={
+                str(d[1]): du_jour[trace.id] if d == roles.get(trace.id) else noms[d]
+                for d in designes[trace.id]
+                if d in noms
+            },
         )
         for trace in traces
     ]
@@ -232,6 +262,23 @@ def _nom(trace: Trace, qui: Mapping[UUID, str], phrases: Mapping[str, str]) -> s
     if trace.source == DroitDuRole.__tablename__ and trace.nom is not None:
         return phrases.get(trace.nom, trace.nom)
     return trace.nom or None
+
+
+def _role_nomme(trace: Trace) -> Designe | None:
+    """Trouve le rôle créé par le client qu'une ligne donne à une personne, ou lui retire.
+
+    Le journal garde la clé du rôle : « membre » se lit, un identifiant non.
+
+    Args:
+        trace: La ligne.
+
+    Returns:
+        Le rôle, ou None pour un rôle fourni et pour toute autre ligne.
+    """
+    if trace.source != RoleDuCompte.__tablename__:
+        return None
+    id = _identifiant(trace.nom)
+    return None if id is None else (Role.__tablename__, id)
 
 
 async def _nommer_des_comptes(session: AsyncSession, ids: Collection[UUID]) -> dict[UUID, str]:
@@ -281,10 +328,11 @@ def _designer(trace: Trace, suivie: TableSuivie | None) -> set[Designe]:
     """
     if suivie is None:
         return set()
+    liens = {**_LIENS_RETIRES.get(trace.source, {}), **suivie.liens}
     return {
         (cible, id)
         for valeurs in (trace.avant, trace.apres)
-        for colonne, cible in suivie.liens.items()
+        for colonne, cible in liens.items()
         if (id := _identifiant((valeurs or {}).get(colonne))) is not None
     }
 

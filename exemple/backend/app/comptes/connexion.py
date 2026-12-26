@@ -192,8 +192,8 @@ def _presenter(
         compte=MonCompte(
             email=compte.email,
             nom=compte.nom,
-            role=droits.nom(compte.cle_du_role),
-            droits=sorted(droits.droits(compte.cle_du_role)),
+            roles=[droits.nom(role) for role in compte.roles],
+            droits=sorted(droits.droits(compte.roles)),
             double_active=active,
             double_obligatoire=exigee,
             codes_restants=codes,

@@ -162,7 +162,7 @@ test("un rôle, une invitation, puis un compte désactivé", async ({ browser, p
   await page.getByRole("link", { name: "Utilisateurs" }).click();
   await page.getByRole("button", { name: "Inviter une personne" }).click();
   await page.getByLabel("Adresse e-mail").fill(courriel);
-  await page.getByRole("dialog").getByLabel("Rôle").selectOption({ label: role });
+  await page.getByRole("dialog").getByRole("checkbox", { name: role }).check();
   await page.getByRole("button", { name: "Créer le lien" }).click();
   const lien = await page.getByLabel("Lien à envoyer").inputValue();
   await tientDansLaPage(page);

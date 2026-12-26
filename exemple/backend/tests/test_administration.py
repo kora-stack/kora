@@ -19,7 +19,7 @@ from app.base.connexion import Base
 from app.comptes import administration, double, gestion, limites
 from app.comptes.administration import Auteur
 from app.comptes.droits import GERER_LES_COMPTES, GERER_LES_ROLES
-from app.comptes.modeles import Compte, Echecs
+from app.comptes.modeles import Compte, Echecs, RoleDuCompte
 from app.droits.catalogue import Catalogue
 from app.droits.modeles import ADMINISTRATEUR, LECTEUR, MEMBRE, VersionDesDroits
 from app.droits.politique import composer
@@ -116,7 +116,7 @@ def gestes(compte: UUID) -> list[tuple[str, str, object]]:
         Méthode, adresse et corps de chacun.
     """
     return [
-        ("PUT", f"{ADRESSE}/{compte}/role", {"role": LECTEUR}),
+        ("PUT", f"{ADRESSE}/{compte}/roles", {"roles": [LECTEUR]}),
         ("PUT", f"{ADRESSE}/{compte}/actif", {"actif": False}),
         ("POST", f"{ADRESSE}/{compte}/lien", None),
         ("POST", f"{ADRESSE}/{compte}/depannage", None),
@@ -143,7 +143,7 @@ def employer(visite: TestClient, lien: dict[str, str]) -> Response:
 def test_inviter_une_personne_qui_entre_avec_son_role(
     scene: Scene, chef: TestClient, horloge: Horloge
 ) -> None:
-    reponse = chef.post(ADRESSE, json={"email": " Koffi@Exemple.ci ", "role": MEMBRE})
+    reponse = chef.post(ADRESSE, json={"email": " Koffi@Exemple.ci ", "roles": [MEMBRE]})
     assert reponse.status_code == 201
     lien = reponse.json()
     assert lien["email"] == KOFFI
@@ -151,10 +151,11 @@ def test_inviter_une_personne_qui_entre_avec_son_role(
         "+00:00", "Z"
     )
     invite = liste(chef)[KOFFI]
-    assert (invite["etat"], invite["nom"], invite["nom_du_role"]) == ("invite", "", "Membre")
+    assert (invite["etat"], invite["nom"]) == ("invite", "")
+    assert invite["roles"] == [{"cle": MEMBRE, "nom": "Membre"}]
 
     with scene.ouvrir(developpement=True) as visite:
-        assert employer(visite, lien).json()["compte"]["role"] == "Membre"
+        assert employer(visite, lien).json()["compte"]["roles"] == ["Membre"]
         refus = visite.get(ADRESSE)
         assert (refus.status_code, refus.json()["type"]) == (403, "kora:droit-necessaire")
         assert "« Voir les utilisateurs, en inviter et gérer leur accès »" in refus.json()["detail"]
@@ -163,20 +164,20 @@ def test_inviter_une_personne_qui_entre_avec_son_role(
 
 
 def test_l_invitation_se_refait_et_les_refus_le_disent(scene: Scene, chef: TestClient) -> None:
-    premier = chef.post(ADRESSE, json={"email": KOFFI, "role": MEMBRE}).json()
-    second = chef.post(ADRESSE, json={"email": KOFFI, "role": LECTEUR}).json()
-    assert liste(chef)[KOFFI]["role"] == LECTEUR
+    premier = chef.post(ADRESSE, json={"email": KOFFI, "roles": [MEMBRE]}).json()
+    second = chef.post(ADRESSE, json={"email": KOFFI, "roles": [LECTEUR]}).json()
+    assert liste(chef)[KOFFI]["roles"] == [{"cle": LECTEUR, "nom": "Lecteur"}]
     with scene.ouvrir() as visite:
         assert employer(visite, premier).status_code == 404
         assert employer(visite, second).status_code == 200
 
-    deja = chef.post(ADRESSE, json={"email": KOFFI, "role": MEMBRE})
+    deja = chef.post(ADRESSE, json={"email": KOFFI, "roles": [MEMBRE]})
     assert deja.status_code == 409
     assert "nouveau lien" in deja.json()["detail"]
     assert "kora-wrapper" not in deja.text
 
     chef.put(f"{ADRESSE}/{liste(chef)[KOFFI]['id']}/actif", json={"actif": False})
-    parti = chef.post(ADRESSE, json={"email": KOFFI, "role": MEMBRE})
+    parti = chef.post(ADRESSE, json={"email": KOFFI, "roles": [MEMBRE]})
     assert parti.status_code == 409
     assert "réactivez" in parti.json()["detail"]
 
@@ -184,10 +185,10 @@ def test_l_invitation_se_refait_et_les_refus_le_disent(scene: Scene, chef: TestC
 @pytest.mark.parametrize(
     ("envoye", "champ"),
     [
-        ({"email": "koffi", "role": MEMBRE}, "body.email"),
-        ({"email": "kof\0fi@exemple.ci", "role": MEMBRE}, "body.email"),
-        ({"email": KOFFI, "role": "chef"}, "body.role"),
-        ({"email": KOFFI, "role": str(uuid7())}, "body.role"),
+        ({"email": "koffi", "roles": [MEMBRE]}, "body.email"),
+        ({"email": "kof\0fi@exemple.ci", "roles": [MEMBRE]}, "body.email"),
+        ({"email": KOFFI, "roles": ["chef"]}, "body.roles"),
+        ({"email": KOFFI, "roles": [str(uuid7())]}, "body.roles"),
     ],
     ids=["adresse", "caractère interdit", "rôle", "rôle supprimé"],
 )
@@ -209,7 +210,7 @@ def test_sans_le_droit_rien_ne_se_fait(scene: Scene) -> None:
             demandes = [
                 ("GET", ADRESSE, None),
                 ("GET", f"{ADRESSE}/roles", None),
-                ("POST", ADRESSE, {"email": "x@exemple.ci", "role": LECTEUR}),
+                ("POST", ADRESSE, {"email": "x@exemple.ci", "roles": [LECTEUR]}),
                 *gestes(koffi.id),
             ]
             for methode, adresse, corps in demandes:
@@ -218,7 +219,7 @@ def test_sans_le_droit_rien_ne_se_fait(scene: Scene) -> None:
     with scene.ouvrir() as inconnu:
         assert inconnu.get(ADRESSE).status_code == 401
     apres = relire(scene, koffi)
-    assert (apres.role, apres.actif) == (MEMBRE, True)
+    assert (apres.roles, apres.actif) == ([MEMBRE], True)
 
 
 def test_un_gestionnaire_doit_proteger_son_compte(scene: Scene) -> None:
@@ -235,7 +236,7 @@ def test_chaque_geste_redemande_le_mot_de_passe(
 ) -> None:
     koffi = scene.inscrire(KOFFI)
     horloge.avancer(timedelta(minutes=16))
-    invitation = ("POST", ADRESSE, {"email": "x@exemple.ci", "role": LECTEUR})
+    invitation = ("POST", ADRESSE, {"email": "x@exemple.ci", "roles": [LECTEUR]})
     for methode, adresse, corps in [invitation, *gestes(koffi.id)]:
         refus = chef.request(methode, adresse, json=corps)
         assert (refus.status_code, refus.json()["type"]) == (403, "kora:preuve-necessaire")
@@ -249,11 +250,11 @@ def test_changer_de_role_vaut_tout_de_suite(scene: Scene, chef: TestClient) -> N
     with scene.ouvrir(developpement=True) as visite:
         connecter(visite, KOFFI)
         assert visite.get(ADRESSE).status_code == 403
-        reponse = chef.put(f"{ADRESSE}/{koffi.id}/role", json={"role": accueil})
+        reponse = chef.put(f"{ADRESSE}/{koffi.id}/roles", json={"roles": [accueil]})
         assert reponse.status_code == 204
-        assert liste(visite)[KOFFI]["nom_du_role"] == "Accueil"
+        assert [r["nom"] for r in liste(visite)[KOFFI]["roles"]] == ["Accueil"]
         assert visite.get("/api/session").json()["compte"]["droits"] == [GERER_LES_COMPTES]
-        chef.put(f"{ADRESSE}/{koffi.id}/role", json={"role": MEMBRE})
+        chef.put(f"{ADRESSE}/{koffi.id}/roles", json={"roles": [MEMBRE]})
         assert visite.get(ADRESSE).status_code == 403
 
 
@@ -351,7 +352,7 @@ def test_on_n_agit_pas_sur_plus_puissant_que_soi(scene: Scene, chef: TestClient)
     accueil = creer(scene, "Accueil", GERER_LES_COMPTES)
     scene.inscrire(role=accueil)
     directeur = scene.inscrire("directeur@exemple.ci", role=ADMINISTRATEUR)
-    chef.post(ADRESSE, json={"email": "futur@exemple.ci", "role": ADMINISTRATEUR})
+    chef.post(ADRESSE, json={"email": "futur@exemple.ci", "roles": [ADMINISTRATEUR]})
     with scene.ouvrir(developpement=True) as visite:
         connecter(visite)
         vus = liste(visite)
@@ -368,23 +369,112 @@ def test_on_n_agit_pas_sur_plus_puissant_que_soi(scene: Scene, chef: TestClient)
             assert "que vous n'avez pas" in refus.json()["detail"]
         # Refaire l'invitation d'un administrateur donnerait son lien.
         for role in (ADMINISTRATEUR, MEMBRE):
-            refait = visite.post(ADRESSE, json={"email": "futur@exemple.ci", "role": role})
+            refait = visite.post(ADRESSE, json={"email": "futur@exemple.ci", "roles": [role]})
             assert refait.status_code == 403
         moi = vus[EMAIL]["id"]
-        promu = visite.put(f"{ADRESSE}/{moi}/role", json={"role": ADMINISTRATEUR})
+        promu = visite.put(f"{ADRESSE}/{moi}/roles", json={"roles": [ADMINISTRATEUR]})
         assert promu.status_code == 403
     apres = relire(scene, directeur)
-    assert (apres.role, apres.actif, apres.mot_de_passe is None) == (ADMINISTRATEUR, True, False)
-    assert liste(chef)["futur@exemple.ci"]["role"] == ADMINISTRATEUR
+    assert (apres.roles, apres.actif, apres.mot_de_passe is None) == ([ADMINISTRATEUR], True, False)
+    assert [r["cle"] for r in liste(chef)["futur@exemple.ci"]["roles"]] == [ADMINISTRATEUR]
+
+
+def test_les_droits_de_plusieurs_roles_s_ajoutent(scene: Scene, chef: TestClient) -> None:
+    accueil = creer(scene, "Accueil", GERER_LES_COMPTES)
+    audit = creer(scene, "Audit", LIRE_LE_JOURNAL)
+    lien = chef.post(ADRESSE, json={"email": KOFFI, "roles": [accueil, MEMBRE, accueil]})
+    assert lien.status_code == 201, lien.text
+    koffi = liste(chef)[KOFFI]
+    # Demandé deux fois, un rôle n'est donné qu'une.
+    assert [r["nom"] for r in koffi["roles"]] == ["Accueil", "Membre"]
+    with scene.ouvrir(developpement=True) as visite:
+        compte = employer(visite, lien.json()).json()["compte"]
+        assert compte["roles"] == ["Accueil", "Membre"]
+        assert GERER_LES_COMPTES in compte["droits"]
+        assert visite.get("/api/journal").status_code == 403
+
+        change = chef.put(f"{ADRESSE}/{koffi['id']}/roles", json={"roles": [MEMBRE, audit]})
+        assert change.status_code == 204, change.text
+
+        # Dès la demande suivante : un rôle reçu ouvre, un rôle retiré ferme.
+        assert visite.get("/api/journal").status_code == 200
+        assert visite.get(ADRESSE).status_code == 403
+    assert [r["nom"] for r in liste(chef)[KOFFI]["roles"]] == ["Membre", "Audit"]
+
+
+def test_un_role_donne_par_un_collegue_ne_se_perd_pas(scene: Scene, chef: TestClient) -> None:
+    koffi = scene.inscrire(KOFFI)
+    caisse = creer(scene, "Caisse")
+    adresse = f"{ADRESSE}/{koffi.id}/roles"
+    # Mariam ajoute « Caisse ». Awa, dont la page date d'avant, ajoute « Lecteur ».
+    chef.put(adresse, json={"roles": [MEMBRE, caisse], "avant": [MEMBRE]})
+    refus = chef.put(adresse, json={"roles": [MEMBRE, LECTEUR], "avant": [MEMBRE]})
+    assert refus.status_code == 409
+    assert "vient de changer" in refus.json()["detail"]
+    assert relire(scene, koffi).roles == [MEMBRE, caisse]
+    # Déjà fait : recommencer après une coupure du réseau ne se plaint pas. L'ordre ne compte pas.
+    assert chef.put(adresse, json={"roles": [caisse, MEMBRE], "avant": []}).status_code == 204
+    voulu = {"roles": [MEMBRE, caisse, LECTEUR], "avant": [caisse, MEMBRE]}
+    assert chef.put(adresse, json=voulu).status_code == 204
+    assert relire(scene, koffi).roles == [MEMBRE, caisse, LECTEUR]
+
+
+def test_un_second_role_sensible_exige_la_double_authentification(
+    scene: Scene, chef: TestClient
+) -> None:
+    koffi = scene.inscrire(KOFFI)
+    accueil = creer(scene, "Accueil", GERER_LES_COMPTES)
+    with scene.ouvrir() as visite:
+        assert connecter(visite, KOFFI).json()["manque"] == "rien"
+        chef.put(f"{ADRESSE}/{koffi.id}/roles", json={"roles": [MEMBRE, accueil]})
+        # Dès la demande suivante, sans se reconnecter.
+        assert visite.get("/api/session").json()["manque"] == "protection"
+        assert visite.get(ADRESSE).json()["type"] == "kora:protection-necessaire"
+
+
+def test_un_compte_garde_au_moins_un_role(scene: Scene, chef: TestClient) -> None:
+    koffi = scene.inscrire(KOFFI)
+    assert chef.put(f"{ADRESSE}/{koffi.id}/roles", json={"roles": []}).status_code == 422
+    assert chef.post(ADRESSE, json={"email": "x@exemple.ci", "roles": []}).status_code == 422
+    # Un seul rôle inconnu, et aucun n'est donné.
+    refus = chef.put(f"{ADRESSE}/{koffi.id}/roles", json={"roles": [LECTEUR, str(uuid7())]})
+    assert refus.status_code == 422
+    assert relire(scene, koffi).roles == [MEMBRE]
+
+
+def test_un_seul_role_trop_puissant_suffit_a_refuser(scene: Scene) -> None:
+    accueil = creer(scene, "Accueil", GERER_LES_COMPTES)
+    scene.inscrire(role=[accueil, MEMBRE])
+    koffi = scene.inscrire(KOFFI)
+    chef_aussi = scene.inscrire("chef2@exemple.ci", role=[MEMBRE, ADMINISTRATEUR])
+    with scene.ouvrir(developpement=True) as visite:
+        connecter(visite)
+        promu = visite.put(f"{ADRESSE}/{koffi.id}/roles", json={"roles": [MEMBRE, ADMINISTRATEUR]})
+        assert promu.status_code == 403
+        assert "« Administrateur »" in promu.json()["detail"]
+        retire = visite.put(f"{ADRESSE}/{chef_aussi.id}/roles", json={"roles": [MEMBRE]})
+        assert retire.status_code == 403
+    assert relire(scene, koffi).roles == [MEMBRE]
+
+
+def test_l_administrateur_a_plusieurs_roles_reste_le_dernier(
+    scene: Scene, chef: TestClient
+) -> None:
+    moi = liste(chef)[CHEF]["id"]
+    ajout = chef.put(f"{ADRESSE}/{moi}/roles", json={"roles": [LECTEUR, ADMINISTRATEUR]})
+    assert ajout.status_code == 204
+    assert chef.put(f"{ADRESSE}/{moi}/roles", json={"roles": [LECTEUR]}).status_code == 409
+    scene.inscrire("autre@exemple.ci", role=[MEMBRE, ADMINISTRATEUR])
+    assert chef.put(f"{ADRESSE}/{moi}/roles", json={"roles": [LECTEUR]}).status_code == 204
 
 
 def test_le_dernier_administrateur_reste(scene: Scene, chef: TestClient) -> None:
     moi = liste(chef)[CHEF]["id"]
     # Un administrateur invité ou désactivé ne peut pas prendre le relais.
-    chef.post(ADRESSE, json={"email": "futur@exemple.ci", "role": ADMINISTRATEUR})
+    chef.post(ADRESSE, json={"email": "futur@exemple.ci", "roles": [ADMINISTRATEUR]})
     absent = scene.inscrire("absent@exemple.ci", role=ADMINISTRATEUR)
     assert chef.put(f"{ADRESSE}/{absent.id}/actif", json={"actif": False}).status_code == 204
-    refus = chef.put(f"{ADRESSE}/{moi}/role", json={"role": MEMBRE})
+    refus = chef.put(f"{ADRESSE}/{moi}/roles", json={"roles": [MEMBRE]})
     assert refus.status_code == 409
     assert "dernier administrateur" in refus.json()["detail"]
     # Qui a tous les droits sans être administrateur ne le retire pas non plus.
@@ -395,7 +485,7 @@ def test_le_dernier_administrateur_reste(scene: Scene, chef: TestClient) -> None
         assert visite.put(f"{ADRESSE}/{moi}/actif", json={"actif": False}).status_code == 409
 
     chef.put(f"{ADRESSE}/{absent.id}/actif", json={"actif": True})
-    assert chef.put(f"{ADRESSE}/{moi}/role", json={"role": MEMBRE}).status_code == 204
+    assert chef.put(f"{ADRESSE}/{moi}/roles", json={"roles": [MEMBRE]}).status_code == 204
     assert chef.get(ADRESSE).status_code == 403
 
 
@@ -418,9 +508,9 @@ def test_un_autre_client_n_existe_pas(scene: Scene, chef: TestClient) -> None:
             assert chef.request(methode, adresse, json=corps).status_code == 404
     assert KOFFI not in liste(chef)
     assert role not in [r["cle"] for r in chef.get(f"{ADRESSE}/roles").json()]
-    assert chef.post(ADRESSE, json={"email": KOFFI, "role": role}).status_code == 422
+    assert chef.post(ADRESSE, json={"email": KOFFI, "roles": [role]}).status_code == 422
     # La même adresse s'invite ici : ce sont deux comptes.
-    assert chef.post(ADRESSE, json={"email": KOFFI, "role": MEMBRE}).status_code == 201
+    assert chef.post(ADRESSE, json={"email": KOFFI, "roles": [MEMBRE]}).status_code == 201
 
 
 def test_chercher_un_utilisateur(scene: Scene, chef: TestClient) -> None:
@@ -432,9 +522,9 @@ def test_chercher_un_utilisateur(scene: Scene, chef: TestClient) -> None:
         """
         async with base.session(scene.acme) as session:
             for numero in range(100):
-                compte = Compte(email=f"n{numero:03}@exemple.ci", cree_le=sa.func.now())
-                compte.donner_le_role(MEMBRE)
-                session.add(compte)
+                id = uuid7()
+                session.add(Compte(id=id, email=f"n{numero:03}@exemple.ci", cree_le=sa.func.now()))
+                session.add(RoleDuCompte(compte_id=id, role=MEMBRE))
 
     scene.faire(remplir)
     scene.inscrire("zoe_a@exemple.ci")
@@ -467,20 +557,20 @@ def test_le_journal_dit_qui_a_fait_quoi_sans_jeton(
     caplog.clear()
     with caplog.at_level(logging.INFO, logger="app"):
         jetons = [
-            chef.post(ADRESSE, json={"email": "x@exemple.ci", "role": MEMBRE}).json(),
+            chef.post(ADRESSE, json={"email": "x@exemple.ci", "roles": [MEMBRE]}).json(),
             chef.post(f"{ADRESSE}/{koffi.id}/lien").json(),
             chef.post(f"{ADRESSE}/{koffi.id}/depannage").json(),
         ]
-        chef.put(f"{ADRESSE}/{koffi.id}/role", json={"role": LECTEUR})
+        chef.put(f"{ADRESSE}/{koffi.id}/roles", json={"roles": [LECTEUR]})
         chef.put(f"{ADRESSE}/{koffi.id}/actif", json={"actif": False})
         # Sans changement, rien à dire.
         chef.put(f"{ADRESSE}/{koffi.id}/actif", json={"actif": False})
-        chef.put(f"{ADRESSE}/{koffi.id}/role", json={"role": LECTEUR})
+        chef.put(f"{ADRESSE}/{koffi.id}/roles", json={"roles": [LECTEUR]})
     lignes = [ligne.getMessage() for ligne in caplog.records if ligne.name == "app"]
     assert len(lignes) == 5
     assert all(ligne.startswith(f"Compte {moi}, client {scene.acme} : ") for ligne in lignes)
     assert all(f"compte {koffi.id}" in ligne for ligne in lignes[1:])
-    assert "« Membre » remplacé par « Lecteur »" in lignes[3]
+    assert "« Membre » remplacés par « Lecteur »" in lignes[3]
     for lien in jetons:
         assert lien["chemin"].partition("#")[2] not in caplog.text
     assert "exemple.ci" not in "\n".join(lignes)
@@ -506,15 +596,15 @@ async def test_deux_administrateurs_qui_se_retirent_le_role_ensemble(scene: Scen
                     recu = {"email": email, "mot_de_passe": MOT_DE_PASSE}
                     assert (await visite.post("/api/session", json=recu)).status_code == 200
                 reponses = await asyncio.gather(
-                    a.put(f"{ADRESSE}/{comptes[1].id}/role", json={"role": MEMBRE}),
-                    b.put(f"{ADRESSE}/{comptes[0].id}/role", json={"role": MEMBRE}),
+                    a.put(f"{ADRESSE}/{comptes[1].id}/roles", json={"roles": [MEMBRE]}),
+                    b.put(f"{ADRESSE}/{comptes[0].id}/roles", json={"roles": [MEMBRE]}),
                 )
             # Le second a perdu le droit entre-temps.
             assert sorted(r.status_code for r in reponses) == [204, 403]
             async with base.session(scene.acme) as session:
-                roles = (await session.scalars(sa.select(Compte.role))).all()
-                assert sorted(role or "" for role in roles) == [ADMINISTRATEUR, MEMBRE]
-                await session.execute(sa.update(Compte).values(role=ADMINISTRATEUR))
+                relus = (await session.scalars(sa.select(Compte))).all()
+                assert sorted(relu.roles for relu in relus) == [[ADMINISTRATEUR], [MEMBRE]]
+                await session.execute(sa.update(RoleDuCompte).values(role=ADMINISTRATEUR))
 
 
 @pytest.mark.anyio
@@ -538,7 +628,7 @@ async def test_un_auteur_desactive_pendant_sa_demande(scene: Scene) -> None:
             session.add(VersionDesDroits(version=1))
             await session.flush()
             demande = groupe.create_task(
-                visite.put(f"{ADRESSE}/{koffi.id}/role", json={"role": LECTEUR})
+                visite.put(f"{ADRESSE}/{koffi.id}/roles", json={"roles": [LECTEUR]})
             )
             # La demande a passé le contrôle de la route, et attend notre travail.
             async with asyncio.timeout(10):
@@ -550,7 +640,7 @@ async def test_un_auteur_desactive_pendant_sa_demande(scene: Scene) -> None:
             await session.commit()
         assert demande.result().status_code == 401
         async with base.session(scene.acme) as session:
-            assert (await session.get_one(Compte, (scene.acme, koffi.id))).role == MEMBRE
+            assert (await session.get_one(Compte, (scene.acme, koffi.id))).roles == [MEMBRE]
 
 
 def test_la_liste_supporte_un_role_cree_au_meme_instant(
@@ -577,22 +667,22 @@ def test_la_liste_supporte_un_role_cree_au_meme_instant(
         return await lister(session, recherche, nombre, page)
 
     monkeypatch.setattr(administration, "lister", lister_apres_un_autre)
-    assert liste(chef)[KOFFI]["nom_du_role"] == "Tout neuf"
+    assert [r["nom"] for r in liste(chef)[KOFFI]["roles"]] == ["Tout neuf"]
 
 
 def test_l_invitation_refaite_voit_le_mot_de_passe_choisi_au_meme_instant(
     scene: Scene, chef: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    lien = chef.post(ADRESSE, json={"email": KOFFI, "role": MEMBRE}).json()
+    lien = chef.post(ADRESSE, json={"email": KOFFI, "roles": [MEMBRE]}).json()
     inviter = gestion.inviter
 
-    async def inviter_trop_tard(session: AsyncSession, email: str, role: str) -> Any:  # noqa: ANN401
+    async def inviter_trop_tard(session: AsyncSession, email: str, roles: list[str]) -> Any:  # noqa: ANN401
         """Laisse la personne employer son lien juste avant l'invitation.
 
         Args:
             session: Session de la base, où son compte est déjà lu.
             email: Adresse invitée.
-            role: Rôle donné.
+            roles: Rôles donnés.
 
         Returns:
             Ce que « inviter » rend.
@@ -604,12 +694,12 @@ def test_l_invitation_refaite_voit_le_mot_de_passe_choisi_au_meme_instant(
                 assert employer(visite, lien).status_code == 200
 
         await asyncio.to_thread(employer_le_lien)
-        return await inviter(session, email, role)
+        return await inviter(session, email, roles)
 
     monkeypatch.setattr(gestion, "inviter", inviter_trop_tard)
-    refus = chef.post(ADRESSE, json={"email": KOFFI, "role": LECTEUR})
+    refus = chef.post(ADRESSE, json={"email": KOFFI, "roles": [LECTEUR]})
     assert refus.status_code == 409, refus.text
-    assert liste(chef)[KOFFI]["role"] == MEMBRE
+    assert [r["cle"] for r in liste(chef)[KOFFI]["roles"]] == [MEMBRE]
 
 
 def test_une_recherche_avec_un_caractere_interdit_est_refusee(chef: TestClient) -> None:

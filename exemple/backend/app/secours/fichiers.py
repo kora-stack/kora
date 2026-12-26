@@ -39,7 +39,7 @@ class _Contenu:
     """
 
     copie: Copie
-    format: Literal[1]
+    format: Literal[2]
 
 
 _CONTENU = TypeAdapter(_Contenu)
@@ -82,7 +82,7 @@ class Fichiers:
         Raises:
             OSError: Le disque est plein ou refuse l'écriture. L'ancienne reste.
         """
-        clair = _CONTENU.dump_json(_Contenu(copie, 1))
+        clair = _CONTENU.dump_json(_Contenu(copie, 2))
         chiffre = chiffrer(self._cle, clair, lie_a=copie.client.bytes)
         definitif = self._fichier(copie.client)
         provisoire = definitif.with_suffix(".provisoire")

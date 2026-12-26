@@ -8,7 +8,7 @@ import { DROITS_CHANGES } from "@/lib/api";
 import { COMPTE, CONNECTEE, essai, json, PERSONNE, plusTard, refus, visiter } from "./fausse-api";
 
 /** La même personne, à qui un administrateur vient de donner un autre rôle. */
-const PROMUE = { ...CONNECTEE, compte: { ...COMPTE, role: "Chef" } };
+const PROMUE = { ...CONNECTEE, compte: { ...COMPTE, roles: ["Chef"] } };
 
 /**
  * Montre le rôle de la personne, comme le fait une page.
@@ -16,7 +16,7 @@ const PROMUE = { ...CONNECTEE, compte: { ...COMPTE, role: "Chef" } };
  * @returns Le rôle.
  */
 function Role() {
-  return <p>Rôle : {usePersonne().compte.role}</p>;
+  return <p>Rôle : {usePersonne().compte.roles}</p>;
 }
 
 /**

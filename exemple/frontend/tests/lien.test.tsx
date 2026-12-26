@@ -317,7 +317,7 @@ describe("champ qui désigne un élément d'un autre module", () => {
   it("se lit sans se changer, pour qui ne voit pas l'autre module", async () => {
     const { champ } = await ouvrir({ valeur: ["k1", "Kouassi"] }, []);
     expect(champ.readOnly).toBe(true);
-    expect(screen.getByText("Votre rôle ne permet pas de voir « Clients ».")).toBeDefined();
+    expect(screen.getByText("Vous n'avez pas le droit de voir « Clients ».")).toBeDefined();
     fireEvent.click(champ);
     await cliquer("Enregistrer");
     await waitFor(() => {

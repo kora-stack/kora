@@ -103,6 +103,8 @@ CHAMPS = {
     "uuid_type": _IDENTIFIANT,
     "uuid_parsing": _IDENTIFIANT,
     "list_type": "Une liste est attendue.",
+    "too_short": "Choisissez-en au moins {min_length}.",
+    "too_long": "Choisissez-en au plus {max_length}.",
     "dict_type": _OBJET,
     "model_type": _OBJET,
     "model_attributes_type": _OBJET,

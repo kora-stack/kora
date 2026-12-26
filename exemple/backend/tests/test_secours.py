@@ -244,13 +244,15 @@ def test_sans_session_personne_n_entre(panne: Panne) -> None:
         assert genre(visite, "GET", "/api/stock") == (401, "kora:connexion-necessaire")
 
 
-@pytest.mark.parametrize("role", [ADMINISTRATEUR, MEMBRE, LECTEUR, "Caisse"])
+@pytest.mark.parametrize("role", [ADMINISTRATEUR, MEMBRE, LECTEUR, "Caisse", "Lecteur et caisse"])
 def test_les_droits_sont_ceux_d_avant_la_panne(panne: Panne, horloge: Horloge, role: str) -> None:
-    if role == "Caisse":
-        role = panne.scene.faire(
+    roles = [role]
+    if "aisse" in role:
+        caisse = panne.scene.faire(
             lambda base: creer_role(base, panne.scene.acme, "Caisse", "stock.vider")
         )
-    panne.scene.inscrire(role=role)
+        roles = [caisse] if role == "Caisse" else [LECTEUR, caisse]
+    panne.scene.inscrire(role=roles)
     chemins = ["/api/stock", "/api/stock/vide", "/api/utilisateurs/roles", "/api/essai"]
     with panne.connectee() as visite:
         if role == ADMINISTRATEUR:

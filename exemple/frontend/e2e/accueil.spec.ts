@@ -29,7 +29,7 @@ test.beforeEach(async ({ page }) => {
     compte: {
       email: "essai@essai.test",
       nom: "Personne d'essai",
-      role: "membre",
+      roles: ["Membre"],
       droits: [],
       double_active: false,
       double_obligatoire: false,
@@ -143,7 +143,7 @@ test("changer de page ne fait pas attendre, même si l'API tarde", async ({ page
   const compte = {
     email: "essai@essai.test",
     nom: "Personne d'essai",
-    role: "Administrateur",
+    roles: ["Administrateur"],
     droits: ["comptes.gerer"],
     double_active: true,
     double_obligatoire: false,

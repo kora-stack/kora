@@ -42,7 +42,7 @@ class Saisie(BaseModel):
     oui: bool = False
     numero: UUID | None = None
     taux: Annotated[int, Field(gt=0, lt=10)] = 1
-    liste: list[str] = []
+    liste: Annotated[list[str], Field(min_length=1, max_length=2)] = ["a"]
     objet: dict[str, str] = {}
 
 
@@ -75,6 +75,8 @@ class Saisie(BaseModel):
         ("taux", 0, "Plus de 0."),
         ("taux", 10, "Moins de 10."),
         ("liste", "a", "Une liste est attendue."),
+        ("liste", [], "Choisissez-en au moins 1."),
+        ("liste", ["a", "b", "c"], "Choisissez-en au plus 2."),
         ("objet", "a", "Un objet est attendu."),
         ("autre", 1, "Ce champ n'existe pas."),
     ],

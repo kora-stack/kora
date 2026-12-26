@@ -194,7 +194,7 @@ async def copier(session: AsyncSession) -> tuple[SessionCopiee, ...]:
             compte=ouverte.compte_id,
             email=ouverte.compte.email,
             nom=ouverte.compte.nom,
-            role=ouverte.compte.cle_du_role,
+            roles=tuple(ouverte.compte.roles),
             double_active=ouverte.compte.double_active,
             cree_le=ouverte.cree_le,
             vue_le=ouverte.vue_le,
@@ -223,7 +223,7 @@ def de_la_copie(client: UUID, version: int, copiee: SessionCopiee) -> SessionOuv
         nom=copiee.nom,
         actif=True,
     )
-    compte.donner_le_role(copiee.role)
+    set_committed_value(compte, "roles", [*copiee.roles])
     compte.double_sans_secret = copiee.double_active
     ouverte = SessionOuverte(
         id=copiee.id,

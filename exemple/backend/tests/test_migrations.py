@@ -406,17 +406,26 @@ COMPTE = """
     insert into comptes (id, email, nom, role, dernier_pas, actif, cree_le)
     values (gen_random_uuid(), 'awa@exemple.ci', '', 'membre', 0, true, now())
 """
+SANS_ROLE = COMPTE.replace("role, ", "").replace("'membre', ", "")
 
 
-def roles_des_comptes(adresses: Adresses, client: UUID) -> list[str]:
-    """Lit la colonne « role » des comptes d'un client, par adresse e-mail.
+PLUSIEURS = """
+    select coalesce(r.role, x.nom) from comptes c join roles_des_comptes r on r.compte_id = c.id
+    left join roles x on x.id = r.role_id order by c.email, r.id
+"""
+UN_SEUL = "select coalesce(c.role, x.nom) from comptes c left join roles x on x.id = c.role_id"
+
+
+def noms_des_roles(adresses: Adresses, client: UUID, requete: str) -> list[str]:
+    """Lit les rôles des comptes d'un client.
 
     Args:
         adresses: Adresses de la base de test.
         client: Le client.
+        requete: PLUSIEURS, ou UN_SEUL avant la migration 0006.
 
     Returns:
-        Les rôles.
+        La clé des rôles fournis, et le nom des autres.
     """
 
     def lire(connexion: sa.Connection) -> list[str]:
@@ -429,7 +438,7 @@ def roles_des_comptes(adresses: Adresses, client: UUID) -> list[str]:
             Les rôles.
         """
         connexion.execute(sa.text(f"select set_config('kora.tenant', '{client}', true)"))
-        return list(connexion.scalars(sa.text("select role from comptes order by email")))
+        return list(connexion.scalars(sa.text(requete)))
 
     return en_transaction(adresses, lire)
 
@@ -443,27 +452,78 @@ def test_les_comptes_gardent_leur_role_a_la_mise_a_jour(base_vide: Adresses) -> 
 
     en_proprietaire(base_vide, migrer.monter)
 
-    assert roles_des_comptes(base_vide, client) == ["membre"]
-    # Un compte prend un rôle créé, puis la mise à jour est défaite.
+    assert noms_des_roles(base_vide, client, PLUSIEURS) == ["membre"]
+    # Un rôle créé vient s'ajouter, puis la mise à jour est défaite : le premier reçu reste.
     executer(
         base_vide,
         choisir,
         "insert into roles (id, nom) values (gen_random_uuid(), 'Comptable')",
-        "update comptes set role = null, role_id = (select id from roles)",
+        "insert into roles_des_comptes (id, compte_id, role_id) select"
+        " 'ffffffff-ffff-7fff-bfff-ffffffffffff', c.id, r.id from comptes c, roles r",
     )
+    assert noms_des_roles(base_vide, client, PLUSIEURS) == ["membre", "Comptable"]
+    en_proprietaire(base_vide, lambda moteur: migrer.descendre(moteur, "0005"))
+    assert noms_des_roles(base_vide, client, UN_SEUL) == ["membre"]
+    # Remontée, puis défaite plus loin : un rôle créé devient celui qui permet le moins.
+    executer(base_vide, choisir, "update comptes set role = null, role_id = (select id from roles)")
+    en_proprietaire(base_vide, migrer.monter)
+    assert noms_des_roles(base_vide, client, PLUSIEURS) == ["Comptable"]
+    en_proprietaire(base_vide, lambda moteur: migrer.descendre(moteur, "0005"))
+    assert noms_des_roles(base_vide, client, UN_SEUL) == ["Comptable"]
     en_proprietaire(base_vide, lambda moteur: migrer.descendre(moteur, "0002"))
-    assert roles_des_comptes(base_vide, client) == ["lecteur"]
+    assert noms_des_roles(base_vide, client, "select role from comptes") == ["lecteur"]
+
+
+def test_le_premier_role_recu_reste_meme_cree_par_le_client(base_a_jour: Adresses) -> None:
+    client = creer_client(base_a_jour, "acme")
+    executer(
+        base_a_jour,
+        f"select set_config('kora.tenant', '{client}', true)",
+        SANS_ROLE,
+        "insert into roles (id, nom) values (gen_random_uuid(), 'Caisse')",
+        "insert into roles_des_comptes (id, compte_id, role_id)"
+        " select c.id, c.id, r.id from comptes c, roles r",
+        "insert into roles_des_comptes (id, compte_id, role) select"
+        " 'ffffffff-ffff-7fff-bfff-ffffffffffff', id, 'membre' from comptes",
+    )
+    en_proprietaire(base_a_jour, lambda moteur: migrer.descendre(moteur, "0005"))
+    # « Membre » en permet peut-être plus : revenir en arrière ne doit pas le lui donner seul.
+    assert noms_des_roles(base_a_jour, client, UN_SEUL) == ["Caisse"]
+
+
+def test_un_administrateur_le_reste_si_la_mise_a_jour_est_defaite(base_a_jour: Adresses) -> None:
+    client = creer_client(base_a_jour, "acme")
+    executer(
+        base_a_jour,
+        f"select set_config('kora.tenant', '{client}', true)",
+        SANS_ROLE,
+        "insert into roles_des_comptes (id, compte_id, role) select id, id, 'membre' from comptes",
+        "insert into roles_des_comptes (id, compte_id, role) select"
+        " 'ffffffff-ffff-7fff-bfff-ffffffffffff', id, 'administrateur' from comptes",
+    )
+    en_proprietaire(base_a_jour, lambda moteur: migrer.descendre(moteur, "0005"))
+    assert noms_des_roles(base_a_jour, client, UN_SEUL) == ["administrateur"]
 
 
 @pytest.mark.parametrize(
     "ordre",
     [
-        "update comptes set role = null",
-        "update comptes set role_id = (select id from roles)",
-        "update comptes set role = null, role_id = '{ailleurs}'",
+        "update roles_des_comptes set role = null",
+        "update roles_des_comptes set role_id = (select id from roles where nom = 'Comptable')",
+        "update roles_des_comptes set role = null, role_id = '{ailleurs}'",
+        "insert into roles_des_comptes (id, compte_id, role) select gen_random_uuid(), id, 'membre'"
+        " from comptes",
+        "delete from roles where nom = 'Caisse'",
         "insert into roles (id, nom) values (gen_random_uuid(), 'COMPTABLE')",
     ],
-    ids=["aucun rôle", "deux rôles", "rôle d'un autre client", "même nom"],
+    ids=[
+        "aucun rôle",
+        "deux rôles en un",
+        "rôle d'un autre client",
+        "deux fois le même",
+        "rôle encore donné",
+        "même nom",
+    ],
 )
 def test_la_base_refuse_un_role_impossible(base_a_jour: Adresses, ordre: str) -> None:
     acme, globex = (creer_client(base_a_jour, nom) for nom in ("acme", "globex"))
@@ -474,7 +534,11 @@ def test_la_base_refuse_un_role_impossible(base_a_jour: Adresses, ordre: str) ->
         "insert into roles (id, nom) values ('{}', 'Comptable')".format(ailleurs),  # noqa: S608, UP032
         f"select set_config('kora.tenant', '{acme}', true)",
         "insert into roles (id, nom) values (gen_random_uuid(), 'Comptable')",
-        COMPTE,
+        "insert into roles (id, nom) values (gen_random_uuid(), 'Caisse')",
+        SANS_ROLE,
+        "insert into roles_des_comptes (id, compte_id, role) select id, id, 'membre' from comptes",
+        "insert into roles_des_comptes (id, compte_id, role_id)"
+        " select gen_random_uuid(), c.id, r.id from comptes c, roles r where r.nom = 'Caisse'",
     )
     with pytest.raises(IntegrityError):
         executer(

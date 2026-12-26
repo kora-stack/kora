@@ -34,6 +34,7 @@ from app.base import migrer
 from app.base.connexion import Base
 from app.base.modeles import DuClient, Modele
 from app.base.tables import creer_table_du_client
+from app.comptes.gestion import donner_les_roles
 from app.comptes.modeles import Compte
 from app.droits.modeles import MEMBRE, DroitDuRole, Role, VersionDesDroits
 from app.principal import creer_api
@@ -395,7 +396,7 @@ async def creer_compte(
     email: str,
     *,
     nom: str | None = None,
-    role: str = MEMBRE,
+    role: str | list[str] = MEMBRE,
     mot_de_passe: str | None = None,
 ) -> Compte:
     """Ajoute un compte à un client.
@@ -405,7 +406,7 @@ async def creer_compte(
         client: Client du compte.
         email: Adresse e-mail, écrite telle quelle dans la base.
         nom: Nom de la personne. Par défaut, le début de l'adresse.
-        role: Clé de son rôle, fourni ou rendu par « creer_role ».
+        role: Clé de son rôle, fourni ou rendu par « creer_role ». Une liste s'il en a plusieurs.
         mot_de_passe: Empreinte du mot de passe, ou None s'il n'est pas choisi.
 
     Returns:
@@ -417,9 +418,10 @@ async def creer_compte(
         mot_de_passe=mot_de_passe,
         cree_le=horloge.maintenant(),
     )
-    compte.donner_le_role(role)
     async with base.session(client) as session:
         session.add(compte)
+        await session.flush()
+        await donner_les_roles(session, compte, [role] if isinstance(role, str) else role)
     return compte
 
 

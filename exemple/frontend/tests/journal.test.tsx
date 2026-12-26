@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Connecte } from "@/components/connecte";
 import { Journal } from "@/components/journal/journal";
+import { TABLES } from "@/components/journal/tables";
 import type { LigneDuJournal, PageDuJournal } from "@/contrats/journal";
 import { detailler, raconter, type TableDuJournal } from "@/lib/journal";
 
@@ -129,6 +130,22 @@ it("nomme un élément comme les pages de son module", () => {
   expect(raconter({ ...LIGNE, nom: "2026-01-31" }, FACTURES)).toBe("Awa a modifié « 2026-01-31 »");
   const mesure = { ...LIGNE, nom: "Pluie", fiche: "2026-01-31" };
   expect(raconter(mesure, undefined, releves)).toBe("Awa a modifié « Pluie » dans « 31/01/2026 »");
+});
+
+it("dit le rôle donné à une personne, fourni ou créé par le client", () => {
+  const [roles, comptes] = ["roles_des_comptes", "comptes"].map((nom) =>
+    TABLES.find(({ table }) => table === nom),
+  );
+  const donne = { ...LIGNE, geste: "ajoute", nom: "membre", fiche: "Koffi" } as const;
+  expect(raconter(donne, roles, comptes)).toBe("Awa a donné le rôle « Membre » à « Koffi »");
+  const cree = { ...donne, nom: "Comptable", apres: { role_id: "r" }, noms: { r: "Comptable" } };
+  expect(raconter(cree, roles, comptes)).toBe("Awa a donné le rôle « Comptable » à « Koffi »");
+  const retire = { ...cree, geste: "supprime", nom: "{fiche} $&" } as const;
+  expect(raconter(retire, roles, comptes)).toBe("Awa a retiré le rôle « {fiche} $& » à « Koffi »");
+  // Un seul champ « Rôle », et pas la personne : la phrase la nomme déjà.
+  expect(detailler({ ...cree, apres: { ...cree.apres, compte_id: "k" } }, roles)).toEqual([
+    ["Rôle", "Comptable"],
+  ]);
 });
 
 describe("detailler", () => {

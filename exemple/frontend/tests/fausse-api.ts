@@ -8,7 +8,7 @@ import type { MonCompte as Compte, SessionCourante } from "@/contrats/comptes";
 export const COMPTE: Compte = {
   email: "awa@exemple.ci",
   nom: "Awa",
-  role: "Membre",
+  roles: ["Membre"],
   droits: [],
   double_active: false,
   double_obligatoire: false,

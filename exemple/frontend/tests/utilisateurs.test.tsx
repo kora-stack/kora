@@ -13,8 +13,7 @@ const KOFFI: Utilisateur = {
   id: "0198-koffi",
   email: "koffi@exemple.ci",
   nom: "Koffi",
-  role: "membre",
-  nom_du_role: "Membre",
+  roles: [{ cle: "membre", nom: "Membre" }],
   etat: "actif",
   double_active: true,
   moi: false,
@@ -80,26 +79,35 @@ describe("Utilisateurs", () => {
       refus(422, "Un champ ne convient pas.", {
         erreurs: [{ champ: "body.email", message: "Cette adresse n'est pas correcte." }],
       }),
+      refus(422, "Un champ ne convient pas.", {
+        erreurs: [{ champ: "body.roles", message: "Choisissez-en au moins 1." }],
+      }),
       json(LIEN),
     ];
     afficher();
     await screen.findByText("1 personne");
     await cliquer("Inviter une personne");
     // Aucun rôle choisi d'avance : donner celui d'administrateur doit être voulu.
-    expect(screen.getByLabelText<HTMLSelectElement>("Rôle", { selector: "dialog *" }).value).toBe(
-      "",
-    );
+    const fenetre = within(await screen.findByRole("dialog"));
+    expect(fenetre.queryAllByRole("checkbox", { checked: true })).toEqual([]);
     remplir("Adresse e-mail", "koffi@exemple");
-    const role = screen.getByLabelText<HTMLSelectElement>("Rôle", { selector: "dialog *" });
-    role.value = "lecteur";
     await cliquer("Créer le lien");
     expect(await screen.findByText("Cette adresse n'est pas correcte.")).toBeDefined();
     remplir("Adresse e-mail", "koffi@exemple.ci");
     await cliquer("Créer le lien");
+    // Le refus se lit avec les cases, et le curseur y va.
+    expect(await fenetre.findByText("Choisissez-en au moins 1.")).toBeDefined();
+    expect(document.activeElement).toBe(fenetre.getByRole("checkbox", { name: "Membre" }));
+    fenetre.getByRole("checkbox", { name: "Membre" }).click();
+    fenetre.getByRole("checkbox", { name: "Lecteur" }).click();
+    await cliquer("Créer le lien");
 
     const champ = await screen.findByLabelText<HTMLInputElement>("Lien à envoyer");
     expect(champ.value).toBe("http://essai.test/activer/#jeton-secret");
-    expect(gestes().at(-1)?.[1]).toEqual({ email: "koffi@exemple.ci", role: "lecteur" });
+    expect(gestes().at(-1)?.[1]).toEqual({
+      email: "koffi@exemple.ci",
+      roles: ["membre", "lecteur"],
+    });
     await cliquer("Copier le lien");
     expect(await screen.findByText("Lien copié.")).toBeDefined();
     expect(copier).toHaveBeenCalledWith("http://essai.test/activer/#jeton-secret");
@@ -176,27 +184,33 @@ describe("Utilisateurs", () => {
       json({ manque: "rien", compte: COMPTE, secours: false }),
     ];
     essai.reponses[LISTE] = liste([MOI]);
-    essai.reponses[`PUT /api/utilisateurs/${MOI.id}/role`] = vide;
+    essai.reponses[`PUT /api/utilisateurs/${MOI.id}/roles`] = vide;
     afficher();
     await screen.findByText("Awa (vous)");
     // Son propre compte ne se désactive pas ici.
     expect(screen.queryByRole("button", { name: "Désactiver" })).toBeNull();
-    screen.getByLabelText<HTMLSelectElement>("Rôle").value = "lecteur";
-    await cliquer("Changer le rôle");
+    screen.getByRole("checkbox", { name: "Membre" }).click();
+    screen.getByRole("checkbox", { name: "Lecteur" }).click();
+    await cliquer("Changer les rôles");
     expect((await screen.findByRole("note")).textContent).toMatch("ne donne pas accès");
-    expect(gestes()).toEqual([[`PUT /api/utilisateurs/${MOI.id}/role`, { role: "lecteur" }]]);
+    expect(gestes()).toEqual([
+      [`PUT /api/utilisateurs/${MOI.id}/roles`, { roles: ["lecteur"], avant: ["membre"] }],
+    ]);
   });
 
-  it("remontre le vrai rôle après un refus, et l'erreur près de la personne", async () => {
+  it("remontre les vrais rôles après un refus, et l'erreur près de la personne", async () => {
     essai.reponses[LISTE] = liste([{ ...KOFFI, etat: "bloque" }]);
-    essai.reponses[`PUT /api/utilisateurs/${KOFFI.id}/role`] = refus(409, "C'est le dernier.");
+    essai.reponses[`PUT /api/utilisateurs/${KOFFI.id}/roles`] = refus(409, "C'est le dernier.");
     essai.reponses[`POST /api/utilisateurs/${KOFFI.id}/lien`] = [refus(503, "Panne."), json(LIEN)];
     afficher();
     const ligne = within((await screen.findByText("Koffi")).closest("li") as HTMLElement);
-    ligne.getByLabelText<HTMLSelectElement>("Rôle").value = "lecteur";
-    await cliquer("Changer le rôle");
+    ligne.getByRole("checkbox", { name: "Lecteur" }).click();
+    await cliquer("Changer les rôles");
     expect((await ligne.findByRole("alert")).textContent).toBe("C'est le dernier.");
-    expect(ligne.getByLabelText<HTMLSelectElement>("Rôle").value).toBe("membre");
+    expect(ligne.getAllByRole<HTMLInputElement>("checkbox").map((c) => c.checked)).toEqual([
+      true,
+      false,
+    ]);
 
     await cliquer("Nouveau lien");
     expect(await ligne.findByText("Panne.")).toBeDefined();
@@ -217,6 +231,37 @@ describe("Utilisateurs", () => {
     expect((await screen.findByRole("note")).textContent).toMatch("« Membre »");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(essai.departs).toEqual([]);
+  });
+
+  it("montre tous les rôles d'une personne", async () => {
+    const roles = [...KOFFI.roles, { cle: "lecteur", nom: "Lecteur" }];
+    essai.reponses[LISTE] = liste([{ ...KOFFI, roles }]);
+    afficher();
+    expect(await screen.findByText(/^Membre, Lecteur · Actif/)).toBeDefined();
+    expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
+  });
+
+  it("garde un rôle trop neuf pour la liste des rôles", async () => {
+    essai.reponses[LISTE] = liste([
+      { ...KOFFI, roles: [...KOFFI.roles, { cle: "neuf", nom: "Caisse" }] },
+    ]);
+    essai.reponses[`PUT /api/utilisateurs/${KOFFI.id}/roles`] = vide;
+    afficher();
+    (await screen.findByRole("checkbox", { name: "Lecteur" })).click();
+    await cliquer("Changer les rôles");
+    const attendu = { roles: ["membre", "lecteur", "neuf"], avant: ["membre", "neuf"] };
+    await waitFor(() => {
+      expect(gestes().at(-1)?.[1]).toEqual(attendu);
+    });
+  });
+
+  it("dit tous les rôles à qui n'a pas accès", async () => {
+    const compte = { ...COMPTE, roles: ["Membre", "Caissière"] };
+    essai.reponses["GET /api/session"] = json({ manque: "rien", compte, secours: false });
+    afficher();
+    expect((await screen.findByRole("note")).textContent).toMatch(
+      "Vos rôles, « Membre », « Caissière », ne donnent pas accès",
+    );
   });
 
   it("ne propose rien sur une personne plus puissante", async () => {

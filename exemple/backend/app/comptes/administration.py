@@ -25,10 +25,10 @@ from app import horloge
 from app.base.listes import lire_page
 from app.comptes import connexion, gestion, liens, limites, sessions
 from app.comptes.acces import DroitManquantError
-from app.comptes.modeles import Compte, Lien, SessionOuverte, normaliser_email
+from app.comptes.modeles import Compte, Lien, RoleDuCompte, SessionOuverte, normaliser_email
 from app.comptes.trace import tracer
 from app.droits.modeles import ADMINISTRATEUR
-from app.droits.politique import Politique, Politiques
+from app.droits.politique import Politique, Politiques, Roles
 from app.erreurs import ProblemeError
 
 
@@ -77,19 +77,19 @@ class Auteur:
         Returns:
             Vrai si aucun ne lui manque.
         """
-        return self.droits.droits(self.compte.cle_du_role) >= set(droits)
+        return self.droits.droits(self.compte.roles) >= set(droits)
 
-    def domine(self, role: str) -> bool:
-        """Dit si la personne peut donner un rôle, ou agir sur ceux qui l'ont.
+    def domine(self, roles: Roles) -> bool:
+        """Dit si la personne peut donner des rôles, ou agir sur qui les a.
 
         Args:
-            role: Clé du rôle.
+            roles: Clés des rôles.
 
         Returns:
-            Vrai s'il ne donne aucun droit qui lui manque. Faux pour un rôle inconnu : on
+            Vrai si aucun ne donne un droit qui lui manque. Faux s'il y a un rôle inconnu : on
             ne sait pas ce qu'il donne.
         """
-        return role in self.droits.cles() and self.a_tous(self.droits.droits(role))
+        return set(roles) <= set(self.droits.cles()) and self.a_tous(self.droits.droits(roles))
 
     def exiger_sur(self, compte: Compte) -> None:
         """Refuse un geste sur un compte plus puissant.
@@ -100,27 +100,30 @@ class Auteur:
         Raises:
             ProblemeError: Il a des droits que la personne n'a pas : réponse 403.
         """
-        if not self.domine(compte.cle_du_role):
+        if not self.domine(compte.roles):
             raise ProblemeError(
                 403, "Cette personne a des droits que vous n'avez pas : vous ne pouvez pas agir."
             )
 
-    def exiger_le_role(self, role: str) -> None:
+    def exiger_les_roles(self, roles: Roles) -> None:
         """Refuse de donner un rôle inconnu, ou trop puissant.
 
         Args:
-            role: Clé du rôle demandé.
+            roles: Clés des rôles demandés.
 
         Raises:
-            ChampRefuseError: Ce rôle n'existe pas, ou plus : réponse 422.
-            ProblemeError: Il donne un droit que la personne n'a pas : réponse 403.
+            ChampRefuseError: L'un d'eux n'existe pas, ou plus : réponse 422.
+            ProblemeError: L'un d'eux donne un droit que la personne n'a pas : réponse 403.
         """
-        if role not in self.droits.cles():
-            raise connexion.ChampRefuseError("role", "Ce rôle n'existe pas, ou plus.")
-        if not self.domine(role):
-            raise ProblemeError(
-                403, "Ce rôle donne des droits que vous n'avez pas : vous ne pouvez pas le donner."
-            )
+        if not set(roles) <= set(self.droits.cles()):
+            raise connexion.ChampRefuseError("roles", "Un de ces rôles n'existe pas, ou plus.")
+        for role in roles:
+            if not self.domine([role]):
+                raise ProblemeError(
+                    403,
+                    f"Le rôle « {self.droits.nom(role)} » donne des droits que vous n'avez pas : "
+                    "vous ne pouvez pas le donner.",
+                )
 
     def noter(self, fait: str) -> None:
         """Écrit un geste au journal technique, avec son auteur, une fois le geste enregistré.
@@ -164,13 +167,13 @@ async def ouvrir(
 
     Raises:
         SessionFermeeError: Sa session a été fermée entre-temps, ou son compte désactivé.
-        DroitManquantError: Son rôle ne donne plus ce droit.
+        DroitManquantError: Ses rôles ne donnent plus ce droit.
     """
     await session.commit()
     await gestion.reserver_les_droits(session)
     droits = await politiques.lire(session, moi.tenant_id)
     compte = await connexion.garder(session, moi)
-    if not droits.permet(compte.cle_du_role, droit):
+    if not droits.permet(compte.roles, droit):
         raise DroitManquantError(droits, droit)
     return Auteur(session, compte, droits)
 
@@ -229,23 +232,23 @@ async def lister(
     return await lire_page(session, comptes, nombre, page)
 
 
-async def inviter(auteur: Auteur, email: str, role: str) -> LienCree:
+async def inviter(auteur: Auteur, email: str, roles: list[str]) -> LienCree:
     """Invite une personne, ou refait l'invitation dont elle ne s'est pas servie.
 
     Args:
         auteur: Personne qui invite.
         email: Adresse e-mail saisie.
-        role: Clé du rôle à donner.
+        roles: Clés des rôles à donner.
 
     Returns:
         Le lien à lui envoyer.
 
     Raises:
-        ChampRefuseError: L'adresse ou le rôle ne convient pas : réponse 422.
-        ProblemeError: La personne a déjà un compte : réponse 409. Ou elle, ou le rôle, a
+        ChampRefuseError: L'adresse ou un rôle ne convient pas : réponse 422.
+        ProblemeError: La personne a déjà un compte : réponse 409. Ou elle, ou un des rôles, a
             des droits que l'auteur n'a pas : réponse 403.
     """
-    auteur.exiger_le_role(role)
+    auteur.exiger_les_roles(roles)
     connexion.exiger_du_texte("email", email)
     present = await auteur.session.scalar(
         sa.select(Compte).where(Compte.email == normaliser_email(email))
@@ -254,7 +257,7 @@ async def inviter(auteur: Auteur, email: str, role: str) -> LienCree:
         # Avant tout : son invitation refaite donnerait un lien vers son compte.
         auteur.exiger_sur(present)
     try:
-        compte, jeton = await gestion.inviter(auteur.session, email, role)
+        compte, jeton = await gestion.inviter(auteur.session, email, roles)
     except gestion.EmailRefuseError as refus:
         raise connexion.ChampRefuseError("email", str(refus)) from refus
     except gestion.DejaInscritError as refus:
@@ -267,31 +270,43 @@ async def inviter(auteur: Auteur, email: str, role: str) -> LienCree:
         raise ProblemeError(
             409, "Cette personne a un compte désactivé : réactivez-le plutôt."
         ) from refus
-    auteur.noter(f"compte {compte.id} invité, rôle « {auteur.droits.nom(role)} »")
+    auteur.noter(f"compte {compte.id} invité, rôles « {auteur.droits.noms(compte.roles)} »")
     return _lien(compte, jeton)
 
 
-async def changer_le_role(auteur: Auteur, compte: UUID, role: str) -> Compte:
-    """Donne un autre rôle à une personne. Il vaut dès sa demande suivante.
+async def changer_les_roles(
+    auteur: Auteur, compte: UUID, roles: list[str], montres: list[str] | None = None
+) -> Compte:
+    """Change les rôles d'une personne. Cela vaut dès sa demande suivante.
 
     Args:
-        auteur: Personne qui agit. Elle peut changer son propre rôle.
+        auteur: Personne qui agit. Elle peut changer ses propres rôles.
         compte: Compte visé.
-        role: Clé du nouveau rôle.
+        roles: Clés de tous les rôles qu'il doit avoir, au moins un.
+        montres: Clés des rôles qu'il avait quand la personne a choisi. None : ne pas comparer.
 
     Returns:
         Le compte modifié.
+
+    Raises:
+        ProblemeError: Quelqu'un d'autre a changé ses rôles entre-temps : réponse 409.
     """
-    auteur.exiger_le_role(role)
+    auteur.exiger_les_roles(roles)
     vise = await cible(auteur, compte)
-    avant = vise.cle_du_role
-    if avant != role:
-        if avant == ADMINISTRATEUR:
+    avant = vise.roles
+    if set(avant) != set(roles):
+        if montres is not None and set(montres) != set(avant):
+            raise ProblemeError(
+                409,
+                "Quelqu'un vient de changer les rôles de cette personne. "
+                "Vérifiez-les, puis recommencez.",
+            )
+        if ADMINISTRATEUR in avant and ADMINISTRATEUR not in roles:
             await _garder_un_administrateur(auteur, vise)
-        vise.donner_le_role(role)
+        await gestion.donner_les_roles(auteur.session, vise, roles)
         auteur.noter(
-            f"compte {vise.id}, rôle « {auteur.droits.nom(avant)} » remplacé par "
-            f"« {auteur.droits.nom(role)} »"
+            f"compte {vise.id}, rôles « {auteur.droits.noms(avant)} » remplacés par "
+            f"« {auteur.droits.noms(vise.roles)} »"
         )
     return vise
 
@@ -300,7 +315,7 @@ async def activer(auteur: Auteur, compte: UUID, *, actif: bool) -> Compte:
     """Désactive un compte, ou le réactive.
 
     Un compte désactivé est déconnecté partout, tout de suite, et son lien en attente ne
-    sert plus. Réactivé, il retrouve son mot de passe, son téléphone et son rôle.
+    sert plus. Réactivé, il retrouve son mot de passe, son téléphone et ses rôles.
 
     Args:
         auteur: Personne qui agit.
@@ -320,7 +335,7 @@ async def activer(auteur: Auteur, compte: UUID, *, actif: bool) -> Compte:
     if not actif:
         if vise.id == auteur.compte.id:
             raise ProblemeError(409, "Vous ne pouvez pas désactiver votre propre compte.")
-        if vise.cle_du_role == ADMINISTRATEUR:
+        if ADMINISTRATEUR in vise.roles:
             await _garder_un_administrateur(auteur, vise)
         await sessions.fermer_toutes(auteur.session, vise.id)
         await auteur.session.execute(
@@ -404,7 +419,9 @@ async def _garder_un_administrateur(auteur: Auteur, compte: Compte) -> None:
     autre = await auteur.session.scalar(
         sa.select(Compte.id)
         .where(
-            Compte.role == ADMINISTRATEUR,
+            sa.exists().where(
+                RoleDuCompte.compte_id == Compte.id, RoleDuCompte.role == ADMINISTRATEUR
+            ),
             Compte.actif,
             Compte.mot_de_passe.is_not(None),
             Compte.id != compte.id,

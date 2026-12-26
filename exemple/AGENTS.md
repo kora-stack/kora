@@ -105,7 +105,7 @@ MODULE = Module("Factures", DROITS, routeur)
 
 - `lecture=True` le donne au rôle Lecteur, `membre=True` au rôle Membre. L'administrateur les a tous. Un rôle créé par le client ne reçoit jamais seul un nouveau droit : le client le coche.
 - `sensible=True` exige la double authentification de tout rôle qui le contient.
-- Demande un droit, jamais un rôle : `if compte.role == "administrateur"` ignore les rôles créés par le client.
+- Demande un droit, jamais un rôle : `if "administrateur" in compte.roles` ignore les rôles créés par le client.
 - Dans une page, `usePersonne().peut("factures.regler")` cache un bouton, et `<Reserve droit="…">` une page. L'API demande toujours le même droit.
 - Les droits passent par Casbin, avec des règles qui portent le client. Seul `backend/app/droits/politique.py` l'importe. Une condition sur une fiche (« seulement les siennes ») n'est pas encore fournie : écris-la dans la requête.
 - Sans PostgreSQL, l'application démarre et sert les personnes déjà connectées en lecture seule, d'après la copie de secours (`backend/app/secours/`). Une route avec `SessionDuClient` répond alors 503 ; une route de lecture qui n'a pas besoin de la base continue. N'écris jamais la copie toi-même : elle suit la base.

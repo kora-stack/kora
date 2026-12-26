@@ -41,7 +41,7 @@ Sans domaine, donc en HTTP, un mot de passe passe en clair sur le réseau : la p
 
 ## Droits
 
-- Trois rôles sont fournis : administrateur (tout), membre et lecteur. Chaque client crée les siens sur `/roles/`, et ils ne valent que chez lui.
+- Trois rôles sont fournis : administrateur (tout), membre et lecteur. Chaque client crée les siens sur `/roles/`, et ils ne valent que chez lui. Une personne en a un ou plusieurs : leurs droits s'ajoutent.
 - Chaque module déclare ses droits, que les rôles réunissent. Casbin décide, à chaque demande, avec des règles qui portent le client.
 - Un droit retiré ne sert plus dès la demande suivante, même si la personne est connectée.
 - Gérer les utilisateurs (`comptes.gerer`) et les rôles (`roles.gerer`) sont deux droits sensibles. Chaque geste redemande le mot de passe s'il date de plus de 15 minutes, et s'écrit au journal avec son auteur.
@@ -59,7 +59,7 @@ Si PostgreSQL s'arrête, l'application continue en lecture seule, d'après une c
 - Rien ne s'enregistre et personne ne se connecte. Une seule exception : se déconnecter marche, et tient au retour de la base.
 - Tout ce que la copie ne connaît pas est refusé. Un droit retiré juste avant la panne l'est aussi dans la copie, une seconde après ; une minute après s'il l'a été par une commande du serveur.
 - Les sessions finissent comme d'habitude, après 8 heures sans activité ou 7 jours. Une copie de plus de 7 jours ne sert plus.
-- La copie de chaque client est chiffrée avec une clé tirée de `KORA_SECRET`, et refusée si un seul octet a changé. Elle contient le nom, l'adresse e-mail et le rôle des seules personnes connectées, et l'empreinte de leur session. Ni mot de passe, ni secret de téléphone, ni donnée d'un module.
+- La copie de chaque client est chiffrée avec une clé tirée de `KORA_SECRET`, et refusée si un seul octet a changé. Elle contient le nom, l'adresse e-mail et les rôles des seules personnes connectées, et l'empreinte de leur session. Ni mot de passe, ni secret de téléphone, ni donnée d'un module.
 - La clé est sur le même serveur : la copie ne protège pas d'une personne qui en a déjà pris le contrôle.
 
 Une route qui n'a pas besoin de la base, comme la lecture d'une machine, sert encore pendant la panne : donnez-lui `droit("…")` sans `SessionDuClient`. Avec `SessionDuClient`, elle répond 503 et la page explique pourquoi.

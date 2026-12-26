@@ -5,16 +5,19 @@ la personne choisit le sien.
 """
 
 import unicodedata
+from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app import horloge
 from app.comptes import double, liens, limites, sessions
-from app.comptes.modeles import Compte, normaliser_email
+from app.comptes.modeles import Compte, RoleDuCompte, normaliser_email
 from app.comptes.trace import tracer
 from app.droits.modeles import ADMINISTRATEUR, ROLES, Role, VersionDesDroits
+from app.droits.politique import Roles
 
 
 class GestionRefuseeError(Exception):
@@ -57,14 +60,52 @@ async def reserver_les_droits(session: AsyncSession) -> None:
     )
 
 
-async def inviter(session: AsyncSession, email: str, role: str | None = None) -> tuple[Compte, str]:
+async def donner_les_roles(session: AsyncSession, compte: Compte, roles: Roles) -> None:
+    """Change les rôles d'un compte.
+
+    Args:
+        session: Session de la base, ouverte sur le client du compte.
+        compte: Le compte, déjà dans la base. « compte.roles » donne ensuite les nouveaux.
+        roles: Clés de tous les rôles qu'il doit avoir ; un autre est retiré. Ils existent chez
+            le client : l'appelant l'a vérifié.
+
+    Raises:
+        ValueError: Il n'y a aucun rôle : la personne ne pourrait plus rien faire.
+    """
+    if not roles:
+        raise ValueError("un compte a toujours au moins un rôle")
+    du_compte = RoleDuCompte.compte_id == compte.id
+    # Ceux qui restent ne sont pas réécrits : le journal d'audit dirait qu'ils ont changé.
+    await session.execute(sa.delete(RoleDuCompte).where(du_compte, RoleDuCompte.cle.not_in(roles)))
+    gardes = list(
+        await session.scalars(
+            sa.select(RoleDuCompte.cle).where(du_compte).order_by(RoleDuCompte.id)
+        )
+    )
+    ajoutes = [cle for cle in dict.fromkeys(roles) if cle not in gardes]
+    for cle in ajoutes:
+        fourni = cle in ROLES
+        session.add(
+            RoleDuCompte(
+                compte_id=compte.id,
+                role=cle if fourni else None,
+                role_id=None if fourni else UUID(cle),
+            )
+        )
+    await session.flush()
+    set_committed_value(compte, "roles", gardes + ajoutes)
+
+
+async def inviter(
+    session: AsyncSession, email: str, roles: Roles | None = None
+) -> tuple[Compte, str]:
     """Crée un compte et son lien, ou refait le lien d'une personne qui ne s'en est pas servie.
 
     Args:
         session: Session de la base, ouverte sur le client de la personne.
         email: Adresse e-mail de la personne.
-        role: Clé d'un rôle du client, comme « trouver_le_role » la rend. None :
-            administrateur pour un compte neuf, et le rôle déjà donné sinon.
+        roles: Clés de rôles du client, comme « trouver_le_role » les rend. None :
+            administrateur pour un compte neuf, et les rôles déjà donnés sinon.
 
     Returns:
         Le compte et le jeton du lien.
@@ -77,18 +118,10 @@ async def inviter(session: AsyncSession, email: str, role: str | None = None) ->
     email = normaliser_email(email)
     if not _ressemble_a_un_email(email):
         raise EmailRefuseError(f"« {email} » n'est pas une adresse e-mail.")
-    # Sert seulement à ranger le rôle dans la bonne colonne.
-    neuf = Compte(email=email)
-    neuf.donner_le_role(role or ADMINISTRATEUR)
     # Sans effet si le compte existe : deux invitations simultanées n'en font qu'un.
     await session.execute(
         insert(Compte)
-        .values(
-            email=email,
-            role=neuf.role,
-            role_id=neuf.role_id,
-            cree_le=horloge.maintenant(),
-        )
+        .values(email=email, cree_le=horloge.maintenant())
         .on_conflict_do_nothing(index_elements=[Compte.tenant_id, Compte.email])
     )
     compte = await _trouver(session, email)
@@ -97,8 +130,8 @@ async def inviter(session: AsyncSession, email: str, role: str | None = None) ->
             f"{email} a déjà un compte et un mot de passe. Si la personne ne peut plus se "
             "connecter, dépannez son compte avec « kora-wrapper compte depanner »."
         )
-    if role is not None:
-        compte.donner_le_role(role)
+    if roles is not None or not compte.roles:
+        await donner_les_roles(session, compte, roles or [ADMINISTRATEUR])
     # Des essais ont pu être comptés contre cette adresse avant que le compte existe.
     await limites.debloquer(session, email)
     await tracer(session, compte, "Lien d'invitation créé")
@@ -175,19 +208,20 @@ async def trouver_le_role(session: AsyncSession, nom: str) -> str:
     return str(role)
 
 
-async def nommer_le_role(session: AsyncSession, compte: Compte) -> str:
-    """Donne le nom du rôle d'un compte, tel que « trouver_le_role » l'accepte.
+async def nommer_les_roles(session: AsyncSession, compte: Compte) -> str:
+    """Donne les noms des rôles d'un compte, tels que « trouver_le_role » les accepte.
 
     Args:
         session: Session de la base.
         compte: Le compte.
 
     Returns:
-        La clé d'un rôle fourni, ou le nom d'un rôle du client.
+        La clé des rôles fournis et le nom de ceux du client, séparés par une virgule.
     """
-    if compte.role is not None:
-        return compte.role
-    return await session.scalar(sa.select(Role.nom).where(Role.id == compte.role_id)) or ""
+    crees = [UUID(cle) for cle in compte.roles if cle not in ROLES]
+    lus = await session.execute(sa.select(Role.id, Role.nom).where(Role.id.in_(crees)))
+    noms = {str(id): nom for id, nom in lus}
+    return ", ".join(noms.get(cle, cle) for cle in compte.roles)
 
 
 def chemin(jeton: str) -> str:

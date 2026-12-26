@@ -34,7 +34,7 @@ type Nommer = Callable[[AsyncSession, Collection[UUID]], Awaitable[Mapping[UUID,
 """« nommer » d'un module : les noms de ses éléments, par identifiant."""
 
 ABSENT = "Cet élément n'existe pas, ou plus. Choisissez-en un autre."
-INTERDIT = "Votre rôle ne permet pas de voir ces éléments : vous ne pouvez pas en choisir un."
+INTERDIT = "Vous n'avez pas le droit de voir ces éléments : vous ne pouvez pas en choisir un."
 
 
 @dataclass(frozen=True, slots=True)

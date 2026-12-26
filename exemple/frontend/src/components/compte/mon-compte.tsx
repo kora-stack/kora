@@ -28,7 +28,9 @@ export function MonCompte() {
       <BarreDuCompte />
       <AvertissementHttp />
       {protectionManquante ? (
-        <Alerte>Votre rôle exige la double authentification. Activez-la pour continuer.</Alerte>
+        <Alerte>
+          Un de vos rôles exige la double authentification. Activez-la pour continuer.
+        </Alerte>
       ) : (
         <Link href="/" className="text-sm underline underline-offset-4">
           Retour à l&apos;application
@@ -39,7 +41,7 @@ export function MonCompte() {
           <CardHeader>
             <CardTitle className="wrap-anywhere">{compte.nom}</CardTitle>
             <p className="text-sm wrap-anywhere">
-              {compte.email}, {compte.role}
+              {compte.email}, {compte.roles.join(", ")}
             </p>
           </CardHeader>
           <CardContent>

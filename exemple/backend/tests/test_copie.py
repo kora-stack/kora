@@ -10,7 +10,7 @@ import pytest
 
 from app import secret
 from app.comptes import jetons
-from app.droits.modeles import MEMBRE
+from app.droits.modeles import LECTEUR, MEMBRE
 from app.droits.politique import RoleCree
 from app.secours.copie import ALERTE, LIMITE, Copie, CopieRefuseeError, SessionCopiee
 from app.secours.fichiers import USAGE, Fichiers
@@ -56,7 +56,7 @@ def copie(horloge: Horloge) -> Copie:
                 compte=UUID(int=6),
                 email="awa@exemple.ci",
                 nom="Awa Koné",
-                role=MEMBRE,
+                roles=(MEMBRE, LECTEUR),
                 double_active=False,
                 cree_le=horloge.heure,
                 vue_le=horloge.heure,

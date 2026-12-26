@@ -41,6 +41,11 @@ export interface TableDuJournal {
    * « tenir_le_journal ». Sans elle, « 31/01/2026 » se lirait « 2026-01-31 ».
    */
   nom?: string;
+  /**
+   * Phrase d'un geste, pour une table de détail dont « a ajouté … dans … » se lit mal. {nom} et
+   * {fiche} y sont remplacés : « a donné le rôle {nom} à {fiche} ».
+   */
+  phrases?: Partial<Record<keyof typeof VERBES, string>>;
   /** Ses colonnes. « null » en cache une, si une personne n'a rien à y lire. */
   champs: Readonly<Record<string, ChampDuJournal | null>>;
 }
@@ -94,7 +99,7 @@ function montrer(
 /**
  * Donne ce qu'une ligne du journal a changé, champ par champ, prêt à lire.
  *
- * Deux colonnes du même libellé ne font qu'un champ : un compte garde son rôle dans l'une ou dans
+ * Deux colonnes du même libellé ne font qu'un champ : un rôle donné est dans l'une ou dans
  * l'autre. Une colonne que le module ne connaît plus garde son nom de colonne.
  *
  * @param ligne - La ligne, telle que l'API la donne.
@@ -180,7 +185,13 @@ export function raconter(
   const nom = ligne.nom && nommer(ligne.nom, table);
   const qui = ligne.auteur ?? "L'application";
   const quoi = nom ? `« ${nom} »` : "un élément sans nom";
-  const ou = fiche === null ? "" : ` dans « ${nommer(fiche, tableDeLaFiche)} »`;
+  const deQui = fiche === null ? "" : `« ${nommer(fiche, tableDeLaFiche)} »`;
+  const ou = deQui && ` dans ${deQui}`;
   if (geste === "fait") return `${qui}${soi ? "" : `, ${quoi}${ou}`} : ${fait ?? ""}`;
+  const phrase = deQui && table?.phrases?.[geste];
+  if (phrase) {
+    // En une fois, et par une fonction : un nom peut contenir « {fiche} » ou « $& ».
+    return `${qui} ${phrase.replace(/\{(nom|fiche)\}/g, (_, mot) => (mot === "nom" ? quoi : deQui))}`;
+  }
   return `${qui} ${VERBES[geste]} ${soi ? "son propre compte" : `${quoi}${ou}`}`;
 }

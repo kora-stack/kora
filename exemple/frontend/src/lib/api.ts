@@ -44,7 +44,7 @@ export class ErreurApi extends Error {
 const CONNEXION = "kora:connexion-necessaire";
 /** Celui qui demande d'activer d'abord la double authentification. */
 const PROTECTION = "kora:protection-necessaire";
-/** Celui qui dit que le rôle de la personne ne permet pas ce geste. */
+/** Celui qui dit qu'aucun rôle de la personne ne permet ce geste. */
 const DROIT = "kora:droit-necessaire";
 
 /**

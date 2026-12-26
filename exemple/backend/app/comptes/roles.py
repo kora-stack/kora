@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.comptes.administration import Auteur
 from app.comptes.connexion import ChampRefuseError, exiger_du_texte
-from app.comptes.modeles import Compte
+from app.comptes.modeles import RoleDuCompte
 from app.droits.catalogue import Catalogue
 from app.droits.modeles import NOM_MAXIMAL, ROLES, DroitDuRole, Role, VersionDesDroits
 from app.erreurs import ProblemeError
@@ -26,11 +26,12 @@ async def compter(session: AsyncSession) -> dict[str, int]:
         session: Session de la base.
 
     Returns:
-        Le nombre de comptes, actifs ou non, par clé de rôle. Un rôle sans personne n'y
-        est pas.
+        Le nombre de comptes, actifs ou non, par clé de rôle. Une personne compte dans
+        chacun de ses rôles ; un rôle sans personne n'y est pas.
     """
-    cle = sa.func.coalesce(Compte.role, sa.cast(Compte.role_id, sa.Text))
-    lignes = await session.execute(sa.select(cle, sa.func.count()).group_by(cle))
+    lignes = await session.execute(
+        sa.select(RoleDuCompte.cle, sa.func.count()).group_by(RoleDuCompte.cle)
+    )
     return dict(lignes.all())
 
 
@@ -94,9 +95,9 @@ async def supprimer(auteur: Auteur, cle: str) -> None:
     if nombre := (await compter(auteur.session)).get(str(role.id)):
         raise ProblemeError(
             409,
-            "Une personne a encore ce rôle. Donnez-lui-en un autre d'abord."
+            "Une personne a encore ce rôle. Retirez-le-lui d'abord."
             if nombre == 1
-            else f"{nombre} personnes ont encore ce rôle. Donnez-leur-en un autre d'abord.",
+            else f"{nombre} personnes ont encore ce rôle. Retirez-le-leur d'abord.",
         )
     # Ses droits partent avec lui (« on delete cascade »).
     await auteur.session.execute(sa.delete(Role).where(Role.id == role.id))
@@ -129,7 +130,7 @@ async def _trouver(auteur: Auteur, cle: str) -> Role:
     if role is None:
         raise ProblemeError(404, "Ce rôle n'existe pas, ou plus.")
     # Jamais la clé reçue : elle peut s'écrire de plusieurs façons, que la politique ignore.
-    if not auteur.domine(str(role.id)):
+    if not auteur.domine([str(role.id)]):
         raise ProblemeError(
             403, "Ce rôle donne des droits que vous n'avez pas : vous ne pouvez pas le modifier."
         )

@@ -156,7 +156,7 @@ async def _politique(requete: Request, donnees: DonneesDuClient, moi: Moi) -> Po
 
 LesDroits = Annotated[Politique, Depends(_politique)]
 """À mettre dans les arguments d'une route qui décide elle-même d'après un droit :
-« droits.permet(moi.compte.cle_du_role, "factures.annuler") »."""
+« droits.permet(moi.compte.roles, "factures.annuler") »."""
 
 
 async def _peut(moi: Moi, droits: LesDroits) -> Callable[[str], bool]:
@@ -169,7 +169,7 @@ async def _peut(moi: Moi, droits: LesDroits) -> Callable[[str], bool]:
     Returns:
         Une fonction, qui reçoit le nom d'un droit.
     """
-    return lambda nom: droits.permet(moi.compte.cle_du_role, nom)
+    return lambda nom: droits.permet(moi.compte.roles, nom)
 
 
 Peut = Annotated[Callable[[str], bool], Depends(_peut)]
@@ -186,10 +186,10 @@ def double_exigee(droits: Politique, compte: Compte, reglages: Reglages) -> bool
         reglages: Réglages de l'application.
 
     Returns:
-        Vrai si son rôle donne un droit sensible, sauf sous « kora dev », où elle
+        Vrai si un de ses rôles donne un droit sensible, sauf sous « kora dev », où elle
         gênerait.
     """
-    return droits.sensible(compte.cle_du_role) and not reglages.developpement
+    return droits.sensible(compte.roles) and not reglages.developpement
 
 
 class Acces:
@@ -223,7 +223,7 @@ class _Publique(Acces):
 
 @dataclass(frozen=True, slots=True)
 class _Reserve(Acces):
-    """Accès réservé aux personnes connectées dont le rôle a un droit.
+    """Accès réservé aux personnes connectées dont un rôle a un droit.
 
     Attributes:
         nom: Nom du droit.
@@ -273,14 +273,14 @@ class _Reserve(Acces):
             raise ProblemeError(
                 403, "Activez d'abord la double authentification.", genre=PROTECTION
             )
-        if not droits.permet(moi.compte.cle_du_role, self.nom):
+        if not droits.permet(moi.compte.roles, self.nom):
             raise DroitManquantError(droits, self.nom)
         if self.preuve and not sessions.preuve_recente(moi):
             raise ProblemeError(403, "Redonnez votre mot de passe pour continuer.", genre=PREUVE)
 
 
 class DroitManquantError(ProblemeError):
-    """Le rôle de la personne n'a pas un droit : réponse 403, qui le nomme."""
+    """Aucun rôle de la personne n'a un droit : réponse 403, qui le nomme."""
 
     def __init__(self, droits: Politique, nom: str) -> None:
         """Prépare le refus.
@@ -291,7 +291,7 @@ class DroitManquantError(ProblemeError):
         """
         super().__init__(
             403,
-            f"Votre rôle ne donne pas ce droit : {droits.phrase(nom)} ({nom}).",
+            f"Vos rôles ne donnent pas ce droit : {droits.phrase(nom)} ({nom}).",
             genre=DROIT,
         )
 
@@ -309,7 +309,7 @@ def publique() -> Any:  # noqa: ANN401
 def connecte(
     *, sans_protection: bool = False, preuve: bool = False, sans_base: bool = False
 ) -> Any:  # noqa: ANN401
-    """Réserve une route aux personnes connectées, quel que soit leur rôle.
+    """Réserve une route aux personnes connectées, quels que soient leurs rôles.
 
     À mettre dans « dependencies ». Convient à ce qui ne concerne que la personne
     elle-même ; pour le reste, préférer « droit ».

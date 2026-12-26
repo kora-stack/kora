@@ -81,6 +81,7 @@ describe("peser", () => {
       '<script src="/a.js" async=""></script><script src="/a.js"></script>' +
       '<script src="/vieux.js" noModule=""></script><script>1</script>' +
       '<img src="/photo.png"/><img src="data:image/png;base64,AA"/>' +
+      '<img loading="lazy" src="/autre.js"/>' +
       '<link rel="canonical" href="/autre.js"/><script src="https://ailleurs.test/b.js"></script>';
     await ecrire("index.html", page);
     await ecrire("s.css", LONG);

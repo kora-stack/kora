@@ -94,13 +94,14 @@ function attribut(balise: string, nom: string): string | undefined {
  *
  * @param html - La page, telle que Next.js l'a écrite.
  * @returns Leurs adresses, chacune une fois. Une image nommée dans un style, ou chargée plus
- * tard par un script, n'y est pas.
+ * tard par un script, n'y est pas. Une photo différée non plus : elle attend d'approcher de l'écran.
  */
 function charges(html: string): Set<string> {
   const adresses = new Set<string>();
   for (const [balise, nom = ""] of html.matchAll(/<(script|link|img)\s[^>]*>/gi)) {
     // Destiné aux navigateurs anciens : ceux d'aujourd'hui ne le chargent pas.
     if (/\snomodule\b/i.test(balise)) continue;
+    if (attribut(balise, "loading")?.toLowerCase() === "lazy") continue;
     const lien = nom.toLowerCase() === "link";
     if (lien && !LIENS_CHARGES.has(attribut(balise, "rel")?.toLowerCase() ?? "")) continue;
     const adresse = attribut(balise, lien ? "href" : "src")?.replace(/[?#].*$/, "");

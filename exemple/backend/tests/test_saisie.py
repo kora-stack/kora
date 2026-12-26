@@ -50,6 +50,39 @@ def test_un_caractere_de_controle_est_refuse(saisi: str) -> None:
 @pytest.mark.parametrize(
     ("saisi", "garde"),
     [
+        ("  un\ndeux ", "un\ndeux"),
+        ("un\r\n\r\ndeux\rtrois", "un\n\ndeux\ntrois"),
+        ("a\tb", "a\tb"),
+        ("e\u0301te\u0301", "été"),
+    ],
+)
+def test_un_texte_long_garde_ses_lignes(saisi: str, garde: str) -> None:
+    controle = Controle()
+    assert controle.texte_long("remarque", saisi) == garde
+    assert controle.texte_long_facultatif("remarque", saisi) == garde
+    controle.finir()
+
+
+def test_un_texte_long_vide_ou_interdit_est_refuse() -> None:
+    controle = Controle()
+    assert controle.texte_long_facultatif("suite", None) is None
+    assert controle.texte_long_facultatif("suite", " \r\n\u200b\n") is None
+    controle.finir()
+    controle.texte_long("remarque", "\n \n")
+    controle.texte_long("motif", "a\x00\nb")
+    controle.texte_long_facultatif("suite", "a\x7f")
+    with pytest.raises(SaisieRefuseeError) as refus:
+        controle.finir()
+    assert refus.value.refus == {
+        "remarque": "Ce champ est obligatoire.",
+        "motif": INTERDIT,
+        "suite": INTERDIT,
+    }
+
+
+@pytest.mark.parametrize(
+    ("saisi", "garde"),
+    [
         ("1250.5", "1250.50"),
         ("1250.500", "1250.50"),
         ("-3", "-3.00"),

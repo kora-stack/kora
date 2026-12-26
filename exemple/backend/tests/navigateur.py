@@ -365,7 +365,8 @@ def _ecrire(champ: Locator, valeur: str) -> None:
         valeur: Sa valeur, écrite comme à l'écran.
 
     Raises:
-        AssertionError: Une case à cocher reçoit autre chose que « oui » ou « non ».
+        AssertionError: Une case à cocher reçoit autre chose que « oui » ou « non », ou une
+            liste, un choix qu'elle ne propose pas.
     """
     __tracebackhide__ = True
     match champ.evaluate("(champ) => champ.type"):
@@ -374,6 +375,10 @@ def _ecrire(champ: Locator, valeur: str) -> None:
                 raise AssertionError(f"« {valeur} » : une case vaut « oui » ou « non »")
             champ.set_checked(valeur == "oui")
         case "select-one":
+            proposes = champ.locator("option").all_inner_texts()
+            if valeur not in proposes:
+                liste = ", ".join(f"« {propose} »" for propose in proposes)
+                raise AssertionError(f"« {valeur} » n'est pas dans la liste, qui propose : {liste}")
             champ.select_option(label=valeur)
         case "date":
             # Le navigateur écrit une date comme le pays le veut, et la reçoit en année-mois-jour.

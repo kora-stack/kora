@@ -282,6 +282,34 @@ describe("Ligne", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("ne montre que le début d'un texte long, puis tout à la demande", async () => {
+    const texte = "un\ndeux\ntrois\nquatre";
+    render(<Ligne nom="F-1" details={[["Remarque", texte, "long"]]} />);
+    const montre = () => screen.getByText(/quatre/);
+    expect(montre().textContent).toBe(texte);
+    expect(montre().className).toContain("line-clamp-3");
+    await cliquer("Lire la suite : Remarque");
+    expect(montre().className).not.toContain("line-clamp-3");
+    const bouton = screen.getByRole("button", { name: "Réduire : Remarque" });
+    expect(bouton.getAttribute("aria-expanded")).toBe("true");
+    await cliquer("Réduire : Remarque");
+    expect(montre().className).toContain("line-clamp-3");
+  });
+
+  it("ne propose pas de lire la suite d'un texte long qui tient", () => {
+    render(
+      <Ligne
+        nom="F-1"
+        details={[
+          ["Remarque", "un\ndeux\ntrois", "long"],
+          ["Suite", null, "long"],
+        ]}
+      />,
+    );
+    expect(screen.getAllByRole("term").map((terme) => terme.textContent)).toEqual(["Remarque :"]);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("dit pourquoi l'élément ne s'ouvre pas", async () => {
     const supprimer = vi.fn();
     const modifier = () => Promise.reject(new ErreurApi("Il n'existe plus."));

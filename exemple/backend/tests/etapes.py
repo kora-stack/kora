@@ -208,12 +208,13 @@ def choisir[T](mot: str, connus: Mapping[str, T], *, conseil: str = "") -> T:
     return connus[mot]
 
 
-def lire(texte: str, exemple: object) -> object:
+def lire(texte: str, exemple: object, noms: Mapping[str, str] | None = None) -> object:
     """Lit une valeur écrite comme à l'écran, et la rend comme la page l'envoie.
 
     Args:
         texte: La valeur du scénario, comme « 1 250,50 », « 31/01/2026 » ou « oui ».
         exemple: Une bonne valeur du même champ, qui dit son genre.
+        noms: Pour un choix, le code de chaque valeur, par son nom à l'écran.
 
     Returns:
         La valeur à envoyer. Un champ laissé vide vaut None. Ce qui ne se lit pas part tel
@@ -221,6 +222,8 @@ def lire(texte: str, exemple: object) -> object:
     """
     if texte == "":
         return None
+    if noms is not None:
+        return noms.get(texte, texte)
     if isinstance(exemple, bool):
         return {"oui": True, "non": False}.get(texte, texte)
     # L'écran sépare les milliers par une espace.
@@ -240,7 +243,10 @@ def lire(texte: str, exemple: object) -> object:
 
 
 def remplir(
-    choix: str | None, champs: Mapping[str, str], exemple: Mapping[str, object]
+    choix: str | None,
+    champs: Mapping[str, str],
+    exemple: Mapping[str, object],
+    valeurs_des_choix: Mapping[str, Mapping[str, str]] | None = None,
 ) -> dict[str, object]:
     """Traduit la fin de phrase DONT.
 
@@ -248,6 +254,8 @@ def remplir(
         choix: La fin de phrase, ou None si la phrase ne choisit aucun champ.
         champs: Nom dans le code de chaque champ, par son nom à l'écran.
         exemple: Une saisie acceptée.
+        valeurs_des_choix: Pour chaque champ qui est un choix, le code de ses valeurs, par leur
+            nom à l'écran.
 
     Returns:
         Les champs à changer dans la saisie.
@@ -255,7 +263,8 @@ def remplir(
     valeurs: dict[str, object] = {}
     for libelle, valeur in re.findall(UN_CHAMP, choix or ""):
         champ = choisir(libelle, champs)
-        valeurs[champ] = lire(valeur.strip(), exemple[champ])
+        noms = (valeurs_des_choix or {}).get(champ)
+        valeurs[champ] = lire(valeur.strip(), exemple[champ], noms)
     return valeurs
 
 

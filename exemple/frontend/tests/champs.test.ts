@@ -62,6 +62,32 @@ describe("lireSaisie", () => {
     ).toEqual({ client: null, quantite: null, montant: null, echeance: null, payee: false });
   });
 
+  it("lit un choix par son code, et le vide comme null s'il est facultatif", () => {
+    const STATUT = { brouillon: "Brouillon", v_2024: "2024" } as const;
+    const lue = lireSaisie(
+      { statut: "v_2024", motif: "", suite: "brouillon" },
+      { statut: STATUT, motif: [STATUT, "?"], suite: [STATUT, "?"] },
+    );
+    expect(lue).toEqual({ statut: "v_2024", motif: null, suite: "brouillon" });
+    // Le type est celui du contrat : une liste qui en oublie une valeur ne se compile pas.
+    const statut: "brouillon" | "v_2024" = lue.statut;
+    const motif: "brouillon" | "v_2024" | null = lue.motif;
+    expect([statut, motif]).toEqual(["v_2024", null]);
+  });
+
+  it("refuse un choix vide, ou une valeur qui n'est pas dans la liste", () => {
+    const STATUT = { brouillon: "Brouillon" };
+    const forme = { statut: STATUT, motif: STATUT, suite: [STATUT, "?"] } as const;
+    // « constructor » existe dans tout objet, sans être dans la liste.
+    expect(
+      refuses(() => lireSaisie({ statut: "", motif: "retiree", suite: "constructor" }, forme)),
+    ).toEqual({
+      "body.statut": "Ce champ est obligatoire.",
+      "body.motif": "Choisissez dans la liste.",
+      "body.suite": "Choisissez dans la liste.",
+    });
+  });
+
   it.each([
     ["0", "0"],
     ["-12,50", "-12.50"],

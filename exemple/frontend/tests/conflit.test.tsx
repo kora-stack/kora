@@ -84,6 +84,8 @@ describe("useModification", () => {
     essai.reponses[`PUT ${ADRESSE}?version=2`] = json(LU);
     await cliquer("Enregistrer");
     await screen.findByText(/Quelqu'un a modifié/);
+    // Sinon, deux textes qui ne diffèrent que par leurs lignes paraîtraient égaux.
+    expect(screen.getByText("À jeun").className).toContain("whitespace-pre-wrap");
     expect(coche("Patient")).toBe("actuelle");
     expect(coche("Salle")).toBe("mienne");
     expect(coche("Note")).toBe("mienne");

@@ -359,6 +359,45 @@ export function Champ({
 }
 
 /**
+ * Champ de plusieurs lignes d'un {@link Formulaire}. Il grandit avec le texte.
+ *
+ * @param props - Tout ce qu'accepte `<textarea>`, et les réglages ci-dessous.
+ * @param props.nom - Nom de la valeur, celui du contrat de l'API.
+ * @param props.libelle - Texte au-dessus du champ.
+ * @param props.aide - Précision sous le champ.
+ * @param props.className - Classes à ajouter au champ.
+ * @returns Le champ.
+ * @example
+ * ```tsx
+ * <ChampLong nom="remarque" libelle="Remarque" maxLength={10000} />
+ * ```
+ */
+export function ChampLong({
+  nom,
+  libelle,
+  aide,
+  className,
+  ...props
+}: Omit<ComponentProps<"textarea">, "name" | "id"> & {
+  nom: string;
+  libelle: string;
+  aide?: string;
+}) {
+  return (
+    <Entourage nom={nom} libelle={libelle} aide={aide}>
+      {(attaches) => (
+        <textarea
+          {...attaches}
+          rows={4}
+          className={cn(ASPECT, "field-sizing-content h-auto max-h-80 min-h-24 py-2", className)}
+          {...props}
+        />
+      )}
+    </Entourage>
+  );
+}
+
+/**
  * Liste déroulante d'un {@link Formulaire}, pour choisir une valeur parmi quelques-unes.
  *
  * @param props - Tout ce qu'accepte `<select>`, et les réglages ci-dessous.

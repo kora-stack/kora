@@ -108,6 +108,37 @@ class Controle:
         # « Cf » : des caractères que rien ne montre, comme l'espace de largeur nulle.
         return propre if genres - {"Cf", "Zs"} else None
 
+    def texte_long(self, champ: str, valeur: str) -> str:
+        """Nettoie un texte obligatoire, sur plusieurs lignes.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi.
+
+        Returns:
+            Le texte, sans les espaces du début et de la fin. Ses lignes sont gardées.
+        """
+        propre = self.texte_long_facultatif(champ, valeur)
+        if propre is None:
+            self.refuser(champ, "Ce champ est obligatoire.")
+        return propre or ""
+
+    def texte_long_facultatif(self, champ: str, valeur: str | None) -> str | None:
+        """Nettoie un texte qui peut manquer, sur plusieurs lignes.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi.
+
+        Returns:
+            Le texte, avec ses lignes, ou None s'il n'a rien de visible.
+        """
+        # Windows finit une ligne par deux caractères : l'écran et la base n'en veulent qu'un.
+        lignes = normaliser(valeur or "").replace("\r\n", "\n").replace("\r", "\n")
+        # La tabulation vient d'un texte collé. Le reste est contrôlé comme sur une ligne.
+        une_ligne = self.texte_facultatif(champ, lignes.replace("\n", " ").replace("\t", " "))
+        return None if une_ligne is None else lignes
+
     @overload
     def argent(self, champ: str, valeur: Decimal) -> Decimal: ...
     @overload

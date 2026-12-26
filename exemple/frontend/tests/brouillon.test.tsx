@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useBrouillon } from "@/components/brouillon";
 import { Connecte } from "@/components/connecte";
-import { Champ, Choix, Coche, Formulaire } from "@/components/ui/formulaire";
+import { Champ, ChampLong, Choix, Coche, Formulaire } from "@/components/ui/formulaire";
 import { envoyer } from "@/lib/api";
 
 import { cliquer, COMPTE, CONNECTEE, essai, json, remplir } from "./fausse-api";
@@ -42,6 +42,7 @@ function RendezVous({ element }: { element?: typeof LU }) {
           ["b", "B"],
         ]}
       />
+      <ChampLong nom="remarque" libelle="Remarque" aide="Sur plusieurs lignes." />
       <Coche nom="urgent" libelle="Urgent" />
     </Formulaire>
   );
@@ -89,6 +90,7 @@ describe("useBrouillon", () => {
     remplir("Secret", "bissap");
     remplir("Code", "123456");
     remplir("Salle", "b");
+    remplir("Remarque", "Toux\nFièvre");
     fireEvent.click(screen.getByLabelText("Urgent"));
     quitter();
     expect(JSON.stringify(sessionStorage)).not.toMatch(/bissap|123456/);
@@ -101,6 +103,7 @@ describe("useBrouillon", () => {
       "",
       "b",
     ]);
+    expect(valeur("Remarque")).toBe("Toux\nFièvre");
     expect(screen.getByLabelText<HTMLInputElement>("Urgent").checked).toBe(true);
   });
 

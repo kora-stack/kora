@@ -20,6 +20,19 @@ interface Genres {
   "oui-non": boolean;
 }
 
+/** Valeurs d'un choix, et leur nom à l'écran : `choix.ts` d'un module en contient. */
+type Noms = Readonly<Record<string, string>>;
+
+/** Ce que l'on attend d'un champ : son genre, ou la liste où il se choisit. */
+type Attendu = keyof Genres | Noms | readonly [Noms, "?"];
+
+/** Ce que rend la lecture d'un champ. */
+type Lu<Champ extends Attendu> = Champ extends keyof Genres
+  ? Genres[Champ]
+  : Champ extends readonly [infer Liste, "?"]
+    ? keyof Liste | null
+    : keyof Champ;
+
 /** Une valeur lue, ou la raison de la refuser. */
 type Lecture = { valeur: string | number | boolean | null } | { raison: string };
 
@@ -31,7 +44,8 @@ type Lecture = { valeur: string | number | boolean | null } | { raison: string }
  * @typeParam Forme - Les champs attendus.
  * @param valeurs - Ce que la personne a rempli.
  * @param forme - Le genre de chaque champ. « argent? » : la somme peut rester vide, et
- * vaut alors null.
+ * vaut alors null. Pour un choix, la liste de ses valeurs, ou `[LISTE, "?"]` s'il peut
+ * rester vide.
  * @returns Les valeurs, prêtes à être envoyées à l'API.
  * @throws {@link ErreurApi} si des champs ne conviennent pas. Elle les nomme tous, comme
  * l'API le ferait.
@@ -40,14 +54,16 @@ type Lecture = { valeur: string | number | boolean | null } | { raison: string }
  * const saisie: FactureSaisie = lireSaisie(valeurs, { numero: "texte", montant: "argent" });
  * ```
  */
-export function lireSaisie<Forme extends Record<string, keyof Genres>>(
+export function lireSaisie<const Forme extends Record<string, Attendu>>(
   valeurs: Record<string, string>,
   forme: Forme,
-): { [Champ in keyof Forme]: Genres[Forme[Champ]] } {
+): { -readonly [Champ in keyof Forme]: Lu<Forme[Champ]> } {
   const erreurs: ErreurDeChamp[] = [];
   const lues: Record<string, unknown> = {};
-  for (const [champ, genre] of Object.entries(forme)) {
-    const lecture = lireChamp(valeurs[champ] ?? "", genre);
+  for (const [champ, attendu] of Object.entries<Attendu>(forme)) {
+    const texte = valeurs[champ] ?? "";
+    const lecture =
+      typeof attendu === "string" ? lireChamp(texte, attendu) : lireChoix(texte, attendu);
     if ("raison" in lecture) erreurs.push({ champ: `body.${champ}`, message: lecture.raison });
     else lues[champ] = lecture.valeur;
   }
@@ -55,7 +71,25 @@ export function lireSaisie<Forme extends Record<string, keyof Genres>>(
     const detail = "Un ou plusieurs champs ne conviennent pas.";
     throw new ErreurApi(detail, { type: "about:blank", title: "", status: 422, detail, erreurs });
   }
-  return lues as { [Champ in keyof Forme]: Genres[Forme[Champ]] };
+  return lues as { -readonly [Champ in keyof Forme]: Lu<Forme[Champ]> };
+}
+
+/**
+ * Lit un champ qui se choisit dans une liste.
+ *
+ * @param texte - Ce que la personne a choisi. Vide : rien.
+ * @param attendu - La liste, seule ou avec « ? ».
+ * @returns La valeur, ou la raison de la refuser.
+ */
+function lireChoix(texte: string, attendu: Noms | readonly [Noms, "?"]): Lecture {
+  const [noms, facultatif] = Array.isArray(attendu)
+    ? [(attendu as readonly [Noms, "?"])[0], true]
+    : [attendu as Noms, false];
+  if (texte === "") {
+    return facultatif ? { valeur: null } : { raison: "Ce champ est obligatoire." };
+  }
+  // Un brouillon peut garder une valeur retirée de la liste depuis.
+  return Object.hasOwn(noms, texte) ? { valeur: texte } : { raison: "Choisissez dans la liste." };
 }
 
 /**

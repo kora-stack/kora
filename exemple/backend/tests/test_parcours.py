@@ -36,6 +36,8 @@ def test_une_personne_en_remplace_une_autre(ecran: Ecran) -> None:
 
 def test_un_echec_dit_ce_qui_est_a_l_ecran(ecran: Ecran, monkeypatch: pytest.MonkeyPatch) -> None:
     ecran.entrer(MEMBRE)
+    # Sur un poste occupé, la page peut finir de s'afficher après la connexion.
+    ecran.attendre("Se déconnecter")
     monkeypatch.setattr(navigateur, "ATTENTE", 200)
     with pytest.raises(AssertionError, match=r"aucun bouton de ce nom\. À l'écran : .*« Se déco"):
         ecran.cliquer("Se déconnecte")
@@ -49,6 +51,11 @@ def test_un_echec_dit_ce_qui_est_a_l_ecran(ecran: Ecran, monkeypatch: pytest.Mon
         ecran.ne_plus_voir("Accueil")
     with pytest.raises(AssertionError, match="aucune recherche sur cette page"):
         ecran.chercher("F-1")
+    ecran.page.evaluate("""document.querySelector("main").innerHTML =
+        "<label for=s>Statut</label><select id=s><option>Brouillon<option>Réglée</select>" """)
+    ecran.remplir({"Statut": "Réglée"})
+    with pytest.raises(AssertionError, match="propose : « Brouillon », « Réglée »"):
+        ecran.remplir({"Statut": "Payée"})
     ecran.page.evaluate("""document.querySelector("main").innerHTML =
         "<dl><div><dt>Quantité :</dt> <dd>12</dd></div></dl>" """)
     ecran.lire({"Quantité": "12"})

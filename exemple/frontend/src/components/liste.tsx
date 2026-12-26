@@ -10,6 +10,7 @@ import { Champ } from "@/components/ui/formulaire";
 import { useGeste } from "@/components/ui/geste";
 import { montrerEntier } from "@/lib/champs";
 import { ErreurApi, lire } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 /** Temps laissé pour finir de taper avant de chercher, en millisecondes. */
 const ATTENTE = 250;
@@ -290,7 +291,8 @@ export function useFenetres<Element>() {
  * @param props - Propriétés de la ligne.
  * @param props.nom - Ce qui nomme l'élément.
  * @param props.details - Ses autres champs : le libellé, puis la valeur prête à lire. Une
- * valeur null n'est pas montrée.
+ * valeur null n'est pas montrée. « long » pour un texte de plusieurs lignes : il vient après les
+ * autres, et seul son début se voit.
  * @param props.modifier - Ouvre l'élément pour le changer. Absent : pas de bouton, pour
  * qui n'en a pas le droit. Son `ErreurApi` s'affiche sur la ligne.
  * @param props.supprimer - Demande à le supprimer. Absent : pas de bouton.
@@ -307,7 +309,7 @@ export function Ligne({
   supprimer,
 }: {
   nom: string;
-  details: (readonly [libelle: string, valeur: string | null])[];
+  details: (readonly [libelle: string, valeur: string | null, taille?: "long"])[];
   modifier?: (() => Promise<void>) | undefined;
   supprimer?: (() => void) | undefined;
 }) {
@@ -319,14 +321,17 @@ export function Ligne({
           <span className="font-medium wrap-anywhere">{nom}</span>
           <dl className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
             {details.map(
-              ([libelle, valeur]) =>
-                valeur !== null && (
+              ([libelle, valeur, taille]) =>
+                valeur !== null &&
+                (taille === "long" ? (
+                  <TexteLong key={libelle} libelle={libelle} texte={valeur} />
+                ) : (
                   // À la suite, comme une phrase : un libellé long passe à la ligne sur un téléphone.
                   <div key={libelle} className="min-w-0 wrap-anywhere">
                     <dt className="inline">{libelle} :</dt>{" "}
                     <dd className="inline text-foreground">{valeur}</dd>
                   </div>
-                ),
+                )),
             )}
           </dl>
         </div>
@@ -353,5 +358,47 @@ export function Ligne({
       </div>
       {erreur && <Alerte genre="erreur">{erreur}</Alerte>}
     </li>
+  );
+}
+
+/** Au-delà, un texte ne tient pas en trois lignes sur un téléphone. */
+const APERCU = 120;
+
+/**
+ * Texte de plusieurs lignes dans une {@link Ligne} : son début, puis tout si la personne le demande.
+ *
+ * @param props - Propriétés du texte.
+ * @param props.libelle - Nom du champ.
+ * @param props.texte - Le texte.
+ * @returns Le texte.
+ */
+function TexteLong({ libelle, texte }: { libelle: string; texte: string }) {
+  const [ouvert, setOuvert] = useState(false);
+  const depasse = texte.length > APERCU || texte.split("\n").length > 3;
+  return (
+    // « order-last » : au milieu des autres, il les séparerait.
+    <div className="order-last min-w-0 basis-full wrap-anywhere">
+      <dt>{libelle} :</dt>
+      <dd
+        className={cn("whitespace-pre-wrap text-foreground", depasse && !ouvert && "line-clamp-3")}
+      >
+        {texte}
+      </dd>
+      {depasse && (
+        <dd>
+          <button
+            type="button"
+            className="py-1 underline underline-offset-4"
+            aria-expanded={ouvert}
+            aria-label={`${ouvert ? "Réduire" : "Lire la suite"} : ${libelle}`}
+            onClick={() => {
+              setOuvert(!ouvert);
+            }}
+          >
+            {ouvert ? "Réduire" : "Lire la suite"}
+          </button>
+        </dd>
+      )}
+    </div>
   );
 }

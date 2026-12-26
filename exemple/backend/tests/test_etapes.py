@@ -47,6 +47,20 @@ def test_une_valeur_s_ecrit_comme_a_l_ecran(texte: str, exemple: object, attendu
 
 
 @pytest.mark.parametrize(
+    ("texte", "attendue"),
+    [("Réglée", "reglee"), ("1", "v_1"), ("oui", "oui"), ("Perdue", "Perdue"), ("", None)],
+)
+def test_un_choix_s_ecrit_par_son_nom_a_l_ecran(texte: str, attendue: object) -> None:
+    # Un nom inconnu part tel quel : à l'API de le refuser.
+    noms = {"Réglée": "reglee", "1": "v_1"}
+    assert lire(texte, "brouillon", noms) == attendue
+    champs = {"Statut": "statut", "Numéro": "numero"}
+    saisie = {"statut": "brouillon", "numero": "F-1"}
+    fin = f" dont « Statut » vaut « {texte} » et « Numéro » vaut « 1 »"
+    assert remplir(fin, champs, saisie, {"statut": noms}) == {"statut": attendue, "numero": "1"}
+
+
+@pytest.mark.parametrize(
     ("fin", "champs"),
     [
         ("", {}),

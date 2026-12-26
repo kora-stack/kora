@@ -233,7 +233,8 @@ function Choix({
           />
           <span className="min-w-0 wrap-anywhere">
             <span className="block text-muted-foreground">{origine}</span>
-            {texte}
+            {/* Deux textes longs peuvent ne différer que par leurs lignes. */}
+            <span className="block whitespace-pre-wrap">{texte}</span>
           </span>
         </label>
       ))}

@@ -8,6 +8,8 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- Dans un projet neuf, `kora test` attaque toutes les routes, celles de vos modules comprises : sans session, sans droit, depuis un autre site, avec des valeurs piégées.
+- Dans un projet neuf, chaque réponse reçue par un test est comparée au contrat.
 - `kora module add` écrit aussi des scénarios en français, dans `scenarios.feature` : ce que le module promet, avec les mots du métier. `kora test` vérifie chaque phrase.
 - `kora verifier` lance tous les contrôles d'un projet, compile ses pages et lance tous ses tests, puis dit quoi corriger, avec le fichier et la ligne. `--rapide` s'arrête avant la compilation et les tests, `--fix` corrige avec votre accord, `--json` sert à un assistant IA.
 - `kora doctor` et `kora verifier` disent quel fichier de Kora a été modifié dans un projet, et `--fix` remet l'original avec votre accord. `kora new` écrit la liste de ces fichiers dans `kora-socle.json`.
@@ -45,6 +47,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- Deux modules dont l'élément porte le même nom, comme « une fiche », ne font plus échouer les tests du projet. Dans un nouveau module, les opérations s'appellent `ajouterDansFactures`, et non plus `ajouterFacture`.
 - Ctrl+C pendant `kora test` n'affiche plus une longue erreur de Python.
 - Ctrl+C arrête `kora test` même si un test avale le signal.
 - Les bases de test ne restent plus sur votre serveur PostgreSQL quand le compte de `DATABASE_URL` n'est pas superutilisateur, ni sur un poste Windows lent.

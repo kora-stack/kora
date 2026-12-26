@@ -32,6 +32,9 @@ from tests.donnees import (
 )
 from tests.scene import Scene
 
+pytest_plugins = ["tests.etapes"]
+"""Phrases communes aux scénarios : tout fichier « test_scenarios.py » les connaît."""
+
 
 def choisir_la_base() -> None:
     """Donne sa base à cet ouvrier, si les tests se lancent à plusieurs.

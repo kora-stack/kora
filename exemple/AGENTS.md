@@ -107,6 +107,7 @@ MODULE = Module("Factures", DROITS, routeur)
 ## Tests
 
 - Cycle spec, plan, tests, puis code. Pas de code sans test.
+- Une demande du métier a son scénario, en français et avec ses mots, dans `backend/tests/modules/<nom>/scenarios.feature`. Les phrases communes sont dans `backend/tests/etapes.py`, que tu ne changes pas ; celles du module dans `test_scenarios.py`.
 - Couverture minimale : 70 % par module, des deux côtés. `kora test` et `pnpm test` échouent en dessous et nomment le module. Ajoute alors des tests : ne baisse jamais le seuil.
 - Tests unitaires sans base ni réseau (services externes derrière des interfaces, doublures en test). Tests d'intégration sur un vrai PostgreSQL, jamais simulé.
 - Environnements jetables : bases, stockage et temps réel créés pour le test puis détruits. Fixtures et factories par tenant, graine fixe, jamais de données réelles de clients.

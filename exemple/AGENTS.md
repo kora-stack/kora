@@ -35,6 +35,7 @@ Le projet contient une application de départ : `backend/` (API FastAPI), `front
 - La fiche d'un élément s'ouvre par `/clients/fiche?id=…`, jamais par une adresse à segment variable. Un identifiant ne se devine pas : UUIDv7, jamais un numéro qui se suit.
 - Les erreurs de l'API suivent la RFC 9457, dans la forme de `contrats/commun.yaml`. Une réponse ne montre jamais un détail technique.
 - Générateurs d'abord : la structure d'un module vient de `kora module add`, jamais d'un fichier écrit à la main. Tu n'as pas de terminal pour répondre à ses questions, donc donne tout par options : `kora module add --non-interactif --nom Factures --element "une facture" --champ "Numéro:texte" --champ "Échéance:date:facultatif"`. Types : texte, entier, argent, date, oui-non. Lis ensuite `docs/modules/<nom>.md`, qui dit où changer quoi.
+- Les fichiers de Kora ne se modifient pas : `kora-socle.json` en donne la liste. C'est le code qui protège toute l'application. Le métier va dans `modules/`, un réglage dans `backend/app/reglages.py`, l'apparence dans `frontend/src/app/` et `frontend/src/components/ui/`. Si une demande semble exiger d'en changer un, dis-le et demande.
 - Aucun port en dur : le port vient de la configuration, et l'application n'écoute que sur 127.0.0.1.
 - Racine propre : `README.md` comme seule porte d'entrée, le reste dans `docs/` (sauf les fichiers d'outillage comme `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.github/` et `.env.example`).
 

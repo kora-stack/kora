@@ -8,6 +8,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- La recherche ne tient plus compte des accents ni des majuscules : « therese » trouve « Thérèse », et « kone awa » trouve « Awa Koné ». Un nouveau module, les pages « Utilisateurs », « Équipes » et « Journal » le font d'office. PostgreSQL garde lui-même le texte à chercher, dans la colonne `kora_recherche`. Un module déjà créé garde sa recherche : dans une migration, `chercher_dans`, puis `contient` dans sa requête, lui donnent la nouvelle.
 - `kora carte` ouvre un dessin de l'application dans le navigateur : ses modules et ce qu'ils se demandent, ses tables et leurs liens, le chemin d'une demande de la page à la table avec ce qui est fermé à un rôle, une recherche, et la fiche de chaque boîte. Recharger la page refait la carte. Elle n'est servie que sur cette machine, se lit au clavier, et a une vue en texte. `--texte` écrit la carte dans le terminal ; `--sans-navigateur` donne seulement l'adresse.
 - `kora carte --texte` montre comment l'application est faite : pour chaque module, à qui il demande, qui lui demande, ce qu'il écoute, ses tables et ses pages. `--module factures` donne ses routes, ses droits, ses champs ; `--json` donne tout, avec le fichier et la ligne de chaque route et de chaque table. Ce qui est à corriger vient en premier : un module qui entre dans un autre sans passer par `public.py`, une page qui appelle une route absente, une route sans accès et, si `kora dev` tourne, une table qui ne sépare pas les clients. Un projet déjà créé la reçoit par `kora upgrade`.
 - Un champ réservé à un droit : `kora module add` et `kora module champ` acceptent `--champ "Marge:argent:reserve"`. Sans ce droit, le champ n'est pas dans la page, l'API le rend vide, le journal dit qu'il a changé sans donner sa valeur, et PostgreSQL refuse qu'on le remplisse. Corriger le reste ne l'efface pas : la page n'envoie que ce qu'elle montre, et un champ réservé absent de la saisie garde sa valeur. Dans le contrat, c'est `x-droit` ; dans une migration, `reserver`.
@@ -38,6 +39,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- `kora test` mesure de nouveau chaque liste avec 10 000 éléments. Depuis que les droits peuvent se limiter aux éléments d'une personne, il ne trouvait plus de quoi remplir les listes des modules, et l'écrivait seulement sous « Listes non mesurées ». Un projet déjà créé reçoit la correction par `kora upgrade`.
 - Page « Installer Kora » et README public : les commandes pour Linux s'arrêtent à la première erreur, et disent de ne pas prendre « Source code », que GitHub ajoute à chaque version. Celles du README téléchargent aussi les fichiers.
 - `kora-wrapper compte inviter --role ""` est refusé. Il donnait le rôle d'administrateur : un script dont la variable était vide pouvait donc en créer un sans le vouloir.
 - Ctrl+C arrête `kora module champ` pendant la question « Écrire le reste ? ». Il fallait y répondre.

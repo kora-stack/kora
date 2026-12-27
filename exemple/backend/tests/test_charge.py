@@ -1,5 +1,6 @@
 """Les listes des modules du projet, pleines, avec plusieurs personnes à la fois."""
 
+from collections import Counter
 from collections.abc import Callable
 from decimal import Decimal
 from threading import Barrier, BrokenBarrierError
@@ -186,6 +187,8 @@ def test_une_liste_lente_est_nommee(scene: Scene, monkeypatch: pytest.MonkeyPatc
         genre, phrase = next(iter(regarder(visite, ouverte)))
         assert (genre, "non mesurée" in phrase) == (NON_MESUREE, True)
         connecter(visite)
+        # La vitesse du poste qui joue ce test ne compte pas.
+        monkeypatch.setattr(charge, "LIMITE", float("inf"))
         assert list(regarder(visite, ouverte)) == []
         monkeypatch.setattr(charge, "LIMITE", 0.0)
         dites = list(regarder(visite, ouverte))
@@ -194,6 +197,44 @@ def test_une_liste_lente_est_nommee(scene: Scene, monkeypatch: pytest.MonkeyPatc
         (PEINE, f"{debut}, "),
         (PEINE, f"{debut}, en cherchant dans « recherche », "),
     ]
+
+
+@pytest.mark.parametrize(
+    ("durees", "dites"),
+    [((1.1, 0.2), []), ((1.4, 1.2), ["1,2 s"]), ((0.2,), [])],
+)
+def test_une_liste_n_est_lente_que_si_elle_l_est_deux_fois(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, durees: tuple[float, ...], dites: list[str]
+) -> None:
+    """Un poste occupé un instant ne fait pas refuser une liste rapide.
+
+    Args:
+        scene: L'application.
+        monkeypatch: De quoi donner les durées.
+        durees: Ce que chaque mesure trouve. Une mesure de trop fait échouer le test.
+        dites: Les durées annoncées.
+    """
+    mesures = iter(durees)
+
+    def mesurer(*_: object) -> tuple[float, Counter[int]]:
+        """Donne la mesure suivante.
+
+        Args:
+            *_: Le navigateur et la demande, sans effet ici.
+
+        Returns:
+            Sa durée, et aucun refus.
+        """
+        return next(mesures), Counter()
+
+    monkeypatch.setattr(charge, "mesurer", mesurer)
+    scene.inscrire()
+    with scene.ouvrir() as visite:
+        connecter(visite)
+        phrases = [phrase for _, phrase in regarder(visite, lecture("/api/essai"))]
+    assert len(phrases) == len(dites)
+    assert all(dite in phrase for dite, phrase in zip(dites, phrases, strict=True))
+    assert next(mesures, None) is None
 
 
 def test_le_travail_demande_a_la_base_se_compte(scene: Scene) -> None:

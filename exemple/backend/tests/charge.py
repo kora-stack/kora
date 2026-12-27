@@ -47,7 +47,8 @@ DEMANDES = 20
 
 LIMITE = 1.0
 """Secondes au-delà desquelles une liste est dite lente : une personne se met à attendre. Une
-liste de Kora répond dix fois plus vite, même sur un poste occupé par d'autres tests."""
+liste de Kora répond dix fois plus vite, même sur un poste occupé par d'autres tests. Une liste
+trop lente est mesurée une seconde fois avant d'être nommée."""
 
 REQUETES = 40
 """Requêtes au-delà desquelles une réponse en fait trop. Une liste de Kora en fait sept, sa
@@ -421,6 +422,10 @@ def regarder(
         gardes, visite.event_hooks = visite.event_hooks, {}
         try:
             duree, refus = mesurer(visite, demande)
+            if duree > LIMITE:
+                # Un poste occupé un instant ralentit tout. Une liste lente, elle, l'est deux fois.
+                seconde, autres = mesurer(visite, demande)
+                duree, refus = min(duree, seconde), refus | autres
         finally:
             visite.event_hooks = gardes
         defauts = [

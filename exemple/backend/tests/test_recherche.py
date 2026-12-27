@@ -220,6 +220,25 @@ async def test_un_champ_de_plus_et_un_champ_de_moins(patients: Adresses) -> None
         assert lire(patients, acme, f"select kora_recherche from {TABLE}") == [("awa",)]  # noqa: S608
 
 
+@pytest.mark.anyio
+async def test_le_nom_reste_en_tete_quand_un_champ_s_ajoute(patients: Adresses) -> None:
+    acme = creer_client(patients, "acme")
+
+    def reprendre() -> None:
+        """Cherche d'abord dans le dernier champ de la table, puis dans les autres."""
+        ne_plus_chercher_dans(TABLE, "nom", "ville")
+        # PostgreSQL écrit aussi ce mot dans le calcul de la colonne : « ''::text ».
+        op.alter_column(TABLE, "note", new_column_name="text")
+        chercher_dans(TABLE, "text", "nom")
+        chercher_dans(TABLE, "ville")
+
+    async with ouverte(patients.application) as base, base.session(acme) as session:
+        session.add(Patient(nom="N", ville="V", note="T"))
+    jouer(patients, reprendre)
+    # La recherche rapide lit le nom d'un élément sur la première ligne.
+    assert lire(patients, acme, f"select kora_recherche from {TABLE}") == [("t\nn\nv",)]  # noqa: S608
+
+
 def test_retirer_une_colonne_ou_l_on_cherchait(patients: Adresses) -> None:
     def retirer() -> None:
         """Retire un champ, comme le « downgrade » de la migration qui l'a ajouté."""

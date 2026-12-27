@@ -23,7 +23,7 @@ Ce document décrit l'architecture retenue à la création du projet. Chaque dé
 | Dossier d'un module | Contenu |
 | --- | --- |
 | `backend/app/modules/<nom>/` | L'API. `__init__.py` donne `MODULE` (`backend/app/module.py`) : le titre, les droits et les routes. |
-| `frontend/src/modules/<nom>/` | Les pages. `menu.ts` donne `MENU` (`frontend/src/lib/menu.ts`) : l'adresse, le titre et le droit de la page. `tuile.ts` donne `TUILE` (`frontend/src/lib/tuile.ts`) : ce que l'accueil en montre. |
+| `frontend/src/modules/<nom>/` | Les pages. `menu.ts` donne `MENU` (`frontend/src/lib/menu.ts`) : l'adresse, le titre et le droit de la page. `tuile.ts` donne `TUILE` (`frontend/src/lib/tuile.ts`) : ce que l'accueil en montre. Ce que Ctrl+K en trouve est dans `backend/app/modules/<nom>/__init__.py`, à `recherche`. |
 
 `kora gen` inscrit chaque module dans `backend/app/modules/registre.py` et `frontend/src/modules/registre.ts`, que l'application lit. Ces deux fichiers ne se modifient pas à la main.
 

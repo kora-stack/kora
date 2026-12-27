@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Connecte } from "@/components/connecte";
@@ -380,6 +380,27 @@ describe("useFenetres", () => {
     expect(screen.getByRole("note").textContent).toBe("saisie nouveau");
   });
 
+  it("montre toute la liste après un ajout, pas après une modification ou un abandon", async () => {
+    const seul = "?voir=0198c0de-0000-7000-8000-000000000001";
+    for (const [ouverte, annonce, attendu] of [
+      [{ genre: "saisie" }, undefined, seul],
+      [{ genre: "saisie", element: "un" }, "C'est enregistré.", seul],
+      [{ genre: "saisie" }, "C'est enregistré.", ""],
+    ] as const) {
+      visiter("/essais/");
+      const fenetres = await avecFenetres();
+      history.replaceState(null, "", `/essais/${seul}`);
+      act(() => {
+        fenetres().ouvrir(ouverte);
+      });
+      act(() => {
+        fenetres().fermer(annonce);
+      });
+      expect(location.search).toBe(attendu);
+      cleanup();
+    }
+  });
+
   it("ignore cette demande sans le droit d'ajouter", async () => {
     visiter("/essais/?ajouter");
     await avecFenetres({ ajouter: false });
@@ -541,6 +562,87 @@ describe("Ligne", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Il n'existe plus.");
     await cliquer("Supprimer F-1");
     expect(supprimer).toHaveBeenCalledOnce();
+  });
+});
+
+describe("un élément choisi dans la recherche rapide", () => {
+  const ID = "0198c0de-0000-7000-8000-000000000001";
+  const SEUL = `GET /api/essais/${ID}`;
+  const PHRASE = "Seul l'élément choisi est montré.";
+
+  it("est montré seul, avec le curseur, puis laisse place à la liste entière", async () => {
+    essai.reponses[SEUL] = json("Thérèse");
+    essai.reponses[PREMIERE] = page(["Koffi", "Thérèse"]);
+    visiter(`/essais/?voir=${ID}`);
+    render(liste());
+    expect(await screen.findByText(PHRASE)).toBeDefined();
+    expect(screen.getAllByRole("listitem").map((ligne) => ligne.textContent)).toEqual(["Thérèse"]);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("status"));
+    });
+    expect(demandes()).toEqual([SEUL]);
+    await cliquer("Voir toute la liste");
+    expect(await screen.findByText("2 éléments")).toBeDefined();
+    expect(document.activeElement).toBe(screen.getByRole("status"));
+    expect(screen.queryByRole("button", { name: "Voir toute la liste" })).toBeNull();
+    // Recharger la page montre la liste.
+    expect(location.search).toBe("");
+  });
+
+  it("laisse place à la liste dès que l'on y cherche", async () => {
+    essai.reponses[SEUL] = json("Thérèse");
+    essai.reponses[`${PREMIERE}&recherche=ko`] = page(["Koffi"]);
+    visiter(`/essais/?voir=${ID}`);
+    render(liste());
+    await screen.findByText(PHRASE);
+    remplir("Chercher un nom", "ko");
+    expect(await screen.findByText("Koffi")).toBeDefined();
+    expect(demandes()).toEqual([SEUL, `${PREMIERE}&recherche=ko`]);
+  });
+
+  it("remplace ce que l'on cherchait, et ne laisse rien d'autre à l'écran", async () => {
+    const AUTRE = ID.replace(/1$/, "2");
+    essai.reponses[PREMIERE] = page(["Koffi", "Thérèse"]);
+    essai.reponses[`${PREMIERE}&recherche=ko`] = page(["Koffi"]);
+    essai.reponses[SEUL] = json("Thérèse");
+    essai.reponses[`GET /api/essais/${AUTRE}`] = refus(404, "Il n'existe plus.");
+    const { rerender } = render(liste());
+    await screen.findByText("2 éléments");
+    remplir("Chercher un nom", "ko");
+    await screen.findByText("1 élément");
+    visiter(`/essais/?voir=${ID}`);
+    rerender(liste());
+    expect(await screen.findByText(PHRASE)).toBeDefined();
+    expect(screen.getByLabelText<HTMLInputElement>("Chercher un nom").value).toBe("");
+    // Un autre, supprimé depuis : Thérèse ne doit pas passer pour lui.
+    visiter(`/essais/?voir=${AUTRE}`);
+    rerender(liste());
+    expect((await screen.findByRole("alert")).textContent).toBe("Il n'existe plus.");
+    expect(screen.queryByText("Thérèse")).toBeNull();
+    await cliquer("Voir toute la liste");
+    expect(await screen.findByText("2 éléments")).toBeDefined();
+  });
+
+  it("ramène à la liste une fois supprimé", async () => {
+    essai.reponses[SEUL] = [json("Thérèse"), refus(404, "Il n'existe plus.")];
+    essai.reponses[PREMIERE] = page(["Koffi"]);
+    visiter(`/essais/?voir=${ID}`);
+    const { rerender } = render(liste());
+    await screen.findByText(PHRASE);
+    rerender(liste(1));
+    expect(await screen.findByText("Koffi")).toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("dit qu'il n'existe plus, avec de quoi voir les autres", async () => {
+    essai.reponses[SEUL] = refus(404, "Il n'existe plus.");
+    essai.reponses[PREMIERE] = page(["Koffi"]);
+    visiter(`/essais/?voir=${ID}`);
+    render(liste());
+    expect((await screen.findByRole("alert")).textContent).toBe("Il n'existe plus.");
+    await cliquer("Voir toute la liste");
+    expect(await screen.findByText("Koffi")).toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

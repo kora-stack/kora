@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from starlette.types import ASGIApp
 
-from app import erreurs, systeme
+from app import erreurs, recherche_rapide, systeme
 from app.audit import droits as droits_du_journal
 from app.audit import routes as routes_du_journal
 from app.base.connexion import Base, OuvrirSession
@@ -44,8 +44,8 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
         L'API seule, dont les erreurs ont déjà la forme commune.
 
     Raises:
-        DroitMalDeclareError: Un module déclare mal un droit ; l'application ne démarre
-            pas.
+        DroitMalDeclareError: Un module déclare mal un droit, ou sa recherche rapide en demande
+            un qui n'existe pas ; l'application ne démarre pas.
     """
     base = Base(reglages.base)
     catalogue = Catalogue()
@@ -107,6 +107,7 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     for module in branches:
         declarer(api, module.titre, module.droits)
         api.include_router(module.routeur)
+    recherche_rapide.installer(api, branches)
     base.portees = [droit.nom for droit in catalogue.values() if droit.portee]
     base.reserves = {droit.nom: droit.champ for droit in catalogue.values() if droit.champ}
     return api

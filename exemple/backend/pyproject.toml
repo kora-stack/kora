@@ -106,6 +106,7 @@ source_modules = [
     "app.principal",
     "app.projet",
     "app.rechargement",
+    "app.recherche_rapide",
     "app.reglages",
     "app.saisie",
     "app.secours",

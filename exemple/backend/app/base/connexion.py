@@ -33,6 +33,7 @@ from app.base import isolation, migrer
 from app.base.evenements import ABONNEMENTS, Abonnement
 from app.base.isolation import IsolationIncompleteError
 from app.base.portees import HorsDePorteeError, refus_du_champ
+from app.base.recherche import RESERVES
 from app.base.tables import COMPTE, HORS_DE_PORTEE, LIMITES, REGLAGE
 from app.saisie import SaisieRefuseeError
 
@@ -443,6 +444,7 @@ class Base:
         async with self._sessions() as session:
             attacher(session, client)
             session.info[ABONNEMENTS] = self.abonnements
+            session.info[RESERVES] = frozenset(self.reserves.values())
             with self._surveiller():
                 # Ouvre la connexion tout de suite : la suite n'échoue plus pour cela.
                 await session.connection()

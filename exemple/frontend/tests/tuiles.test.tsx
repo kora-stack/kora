@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Connecte } from "@/components/connecte";
@@ -191,6 +191,10 @@ describe("Tuiles", () => {
     );
     essai.reponses[ACHATS] = debut(1, "A-1");
     await afficher(["achats.lire", "ventes.lire"]);
+    // Une tuile affichée n'est surveillée qu'un instant après.
+    await waitFor(() => {
+      expect(vues).toHaveLength(2);
+    });
     expect(demandes()).toEqual([]);
     act(() => {
       vues[0]?.();

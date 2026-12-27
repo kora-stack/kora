@@ -353,7 +353,7 @@ export function ChampLien<Element extends { id: string }>({
                     aria-selected={rang === actif}
                     aria-label={nommer(element)}
                     aria-describedby={precision ? `${base}-${String(rang)}-precision` : undefined}
-                    className="cursor-pointer rounded-sm px-2 py-2 wrap-anywhere hover:bg-muted aria-selected:bg-muted"
+                    className="cursor-pointer rounded-sm px-2 py-2 wrap-anywhere -outline-offset-1 outline-muted-foreground hover:bg-accent aria-selected:bg-accent aria-selected:outline"
                     onClick={() => {
                       choisir(element);
                     }}

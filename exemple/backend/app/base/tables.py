@@ -16,6 +16,8 @@ Example:
             op.drop_table("factures")
 """
 
+import re
+
 import sqlalchemy as sa
 from alembic import op
 
@@ -275,7 +277,7 @@ $$
 
 # « pg_depend » et non une liste gardée à part : renommer une colonne la rendrait fausse.
 _CHERCHEES = sa.text("""
-    select distinct a.attnum, a.attname::text
+    select distinct a.attname::text, quote_ident(a.attname), pg_get_expr(d.adbin, d.adrelid)
     from pg_attribute g
     join pg_attrdef d on d.adrelid = g.attrelid and d.adnum = g.attnum
     join pg_depend p on p.refclassid = 'pg_class'::regclass and p.refobjid = g.attrelid
@@ -284,7 +286,6 @@ _CHERCHEES = sa.text("""
             or p.classid = 'pg_class'::regclass and p.objid = g.attrelid and p.objsubid = g.attnum)
     join pg_attribute a on a.attrelid = g.attrelid and a.attnum = p.refobjsubid
     where g.attrelid = to_regclass(:table) and g.attname = :recherche and not g.attisdropped
-    order by 1
 """)
 
 _RESERVES = sa.text("""
@@ -602,10 +603,16 @@ def _cherchees(table: str) -> list[str]:
         table: Nom de la table.
 
     Returns:
-        Leurs noms, dans l'ordre de la table. Aucun si elle n'a pas de recherche.
+        Leurs noms, dans l'ordre donné à « chercher_dans » : le premier est celui qui nomme une
+        ligne. Aucun si elle n'a pas de recherche.
     """
     lues = op.get_bind().execute(_CHERCHEES, {"table": citer(table), "recherche": RECHERCHE})
-    return [nom for _, nom in lues]
+    places: dict[str, int] = {}
+    for nom, cite, calcul in lues:
+        # « nom » n'est ni le début de « nom_usuel », ni le type de « ''::text ».
+        place = re.search(rf'(?<![\w":]){re.escape(cite)}(?![\w"])', calcul)
+        places[nom] = place.start() if place else len(calcul)
+    return sorted(places, key=lambda nom: places[nom])
 
 
 def _refuser_un_champ_reserve(reserves: set[str], cherches: list[str]) -> None:

@@ -1,0 +1,77 @@
+# Contrat de la recherche rapide, ouverte par Ctrl+K sur toutes les pages.
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+#
+# Ce que chaque module y met se décide dans son __init__.py (backend/app/recherche_rapide.py).
+openapi: 3.1.0
+info:
+  title: Recherche rapide
+  description: Des éléments de tous les modules que la personne peut lire, trouvés en une demande.
+  version: 0.1.0
+paths:
+  /api/recherche-rapide:
+    get:
+      operationId: chercherPartout
+      summary: Cherche dans tous les modules que la personne peut lire.
+      parameters:
+        - name: recherche
+          in: query
+          required: true
+          description: Mots à trouver, dans n'importe quel ordre. Accents et majuscules ne comptent pas.
+          schema: { type: string, minLength: 2, maxLength: 200 }
+      responses:
+        "200":
+          description: Ce qui a été trouvé, par module.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Resultats" }
+        default:
+          description: Erreur.
+          content:
+            application/problem+json:
+              schema: { $ref: "./commun.yaml#/components/schemas/Probleme" }
+components:
+  schemas:
+    Resultats:
+      type: object
+      required: [modules, cherches, absents]
+      additionalProperties: false
+      properties:
+        modules:
+          description: Les modules où quelque chose a été trouvé, dans l'ordre du menu.
+          type: array
+          items: { $ref: "#/components/schemas/ResultatsDuModule" }
+        cherches:
+          description: Noms des modules où l'on a cherché, même sans rien y trouver.
+          type: array
+          items: { type: string }
+        absents:
+          description: Noms des modules qui n'ont pas pu répondre, à cause d'une erreur ou d'une lenteur.
+          type: array
+          items: { type: string }
+    ResultatsDuModule:
+      type: object
+      required: [titre, adresse, elements, suite]
+      additionalProperties: false
+      properties:
+        titre: { type: string, description: Nom du module. }
+        adresse:
+          description: Page où un élément s'ouvre, comme « /clients/ ».
+          type: string
+        elements:
+          description: Trois éléments au plus. Ceux dont le nom contient les mots viennent d'abord.
+          type: array
+          items: { $ref: "#/components/schemas/ElementTrouve" }
+        suite:
+          description: Vrai s'il y en a d'autres, à chercher dans la page du module.
+          type: boolean
+    ElementTrouve:
+      type: object
+      required: [id, nom, detail]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        nom: { type: string }
+        detail:
+          description: De quoi distinguer deux éléments de même nom, comme une ville.
+          type: [string, "null"]

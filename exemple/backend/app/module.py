@@ -6,7 +6,24 @@ from dataclasses import dataclass, replace
 from fastapi import APIRouter
 
 from app.base.evenements import Abonnement
+from app.base.recherche import Chercher
 from app.droits.catalogue import Droit
+
+
+@dataclass(frozen=True, slots=True)
+class Recherche:
+    """Ce qu'un module montre dans la recherche rapide, celle de Ctrl+K.
+
+    Attributes:
+        adresse: Page où un élément s'ouvre, comme « /clients/ ». La recherche y mène avec
+            « ?voir= » et l'identifiant de l'élément, que la liste de la page comprend.
+        droit: Droit qu'il faut avoir, comme « clients.lire ». Sans lui, rien n'est cherché ici.
+        chercher: Trouve les éléments. « app.base.recherche.trouver » l'écrit en une ligne.
+    """
+
+    adresse: str
+    droit: str
+    chercher: Chercher
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +39,7 @@ class Module:
         routeur: Ses routes. Chacune dit qui peut s'en servir (app/comptes/acces.py),
             sinon l'application ne démarre pas.
         abonnements: Ce qu'il écoute chez les autres modules (app/base/evenements.py).
+        recherche: Ce qu'il montre dans la recherche rapide. None : seule sa page s'y trouve.
 
     Example:
         Le fichier app/modules/factures/__init__.py::
@@ -37,6 +55,7 @@ class Module:
     droits: tuple[Droit, ...]
     routeur: APIRouter
     abonnements: tuple[Abonnement, ...] = ()
+    recherche: Recherche | None = None
 
 
 def reunir(modules: Iterable[Module]) -> tuple[Abonnement, ...]:

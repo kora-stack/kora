@@ -2,7 +2,15 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 
 import { usePersonne } from "@/components/connecte";
@@ -15,6 +23,7 @@ import { ErreurApi, lire } from "@/lib/api";
 import { montrerEntier, montrerSuivi } from "@/lib/champs";
 import { JOURNAL } from "@/lib/navigation";
 import { ecrirePlace, HABITUEL, lireLaPage, lirePlace, NOMBRES } from "@/lib/place";
+import { lireVoir, VOIR } from "@/lib/recherche";
 import { AJOUTER } from "@/lib/tuile";
 import { cn } from "@/lib/utils";
 
@@ -34,6 +43,8 @@ interface Lue<Element> extends Page<Element> {
   numero: number;
   nombre: number;
   lecture: number;
+  /** Identifiant de l'élément montré seul. Absent : c'est la liste. */
+  seul?: string | undefined;
 }
 
 /**
@@ -43,6 +54,9 @@ interface Lue<Element> extends Page<Element> {
  * base arrêtée repart. L'adresse retient la page et le nombre de lignes, mais pas la recherche :
  * on y tape souvent le nom d'une personne, et une adresse reste dans l'historique et dans les
  * journaux du serveur. À placer sous `Connecte`.
+ *
+ * La recherche rapide mène à la page avec `?voir=` et un identifiant : la liste ne montre alors que
+ * cet élément, lu par `GET adresse/identifiant`, et un bouton ramène à la liste entière.
  *
  * @typeParam Element - Ce que la liste contient, d'après le contrat.
  * @param props - Propriétés de la liste.
@@ -57,7 +71,8 @@ interface Lue<Element> extends Page<Element> {
  * @param props.etat - Reçoit la phrase qui dit ce que la liste contient, pour y placer le
  * curseur. {@link useFenetres} donne ces trois dernières propriétés.
  * @param props.unite - Ce que la liste compte, au singulier puis au pluriel.
- * @param props.nom - Nom de la liste dans l'adresse. À donner s'il y en a deux sur la page.
+ * @param props.nom - Nom de la liste dans l'adresse. À donner s'il y en a deux sur la page :
+ * `?voir=` ne vaut que pour celle qui n'en a pas.
  * @param props.avec - Autre lecture à faire en même temps que chaque page. Sa panne est montrée
  * comme celle de la liste. À garder d'un affichage à l'autre, avec `useCallback`.
  * @param props.children - Reçoit un élément et rend sa ligne : {@link Ligne}, ou tout autre
@@ -100,22 +115,35 @@ export function Liste<Element>({
 }) {
   const { secours } = usePersonne();
   const [recherche, setRecherche] = useState("");
+  const [lue, setLue] = useState<Lue<Element>>();
+  const [panne, setPanne] = useState<string>();
   // Nul hors de Next, dans un test. Un lien du menu vers cette même page change l'adresse sans
   // rien réafficher d'autre : la liste la suit.
   const adresseVue = (useSearchParams() as URLSearchParams | null)?.toString() ?? "";
   const [suivie, setSuivie] = useState(adresseVue);
   const [place, setPlace] = useState(() => lirePlace(adresseVue, nom));
+  // Élément à montrer seul, choisi dans la recherche rapide.
+  const [seul, setSeul] = useState(() => (nom ? undefined : lireVoir(adresseVue)));
   if (adresseVue !== suivie) {
     setSuivie(adresseVue);
     setPlace(lirePlace(adresseVue, nom));
+    const voulu = nom ? undefined : lireVoir(adresseVue);
+    if (voulu && voulu !== seul) {
+      // Ce qui était à l'écran passerait pour l'élément choisi, s'il n'existe plus.
+      setLue(undefined);
+      setPanne(undefined);
+      // « Voir toute la liste » ne montrerait que ce que la personne y cherchait avant.
+      setRecherche("");
+    }
+    setSeul(voulu);
   }
+  const phrase = useRef<HTMLParagraphElement>(null);
+  useImperativeHandle(etat, () => phrase.current as HTMLParagraphElement);
   // Page des résultats d'une recherche. L'adresse garde celle de la liste entière, où la personne
   // revient en effaçant sa recherche.
   const [trouvee, setTrouvee] = useState(1);
   const { nombre } = place;
   const page = recherche ? trouvee : place.page;
-  const [lue, setLue] = useState<Lue<Element>>();
-  const [panne, setPanne] = useState<string>();
   const [essais, setEssais] = useState(0);
   // Lecture dont l'annonce n'a plus lieu d'être : la personne est passée à autre chose.
   const [tue, setTue] = useState<number>();
@@ -137,6 +165,13 @@ export function Liste<Element>({
     [recherche, nombre, nom],
   );
 
+  /** Revient à la liste entière. */
+  const toutVoir = useCallback(() => {
+    if (!seul) return;
+    setSeul(undefined);
+    oublier(VOIR);
+  }, [seul]);
+
   /**
    * Change le nombre de lignes. La première ligne à l'écran y reste.
    *
@@ -151,6 +186,40 @@ export function Liste<Element>({
   }
 
   useEffect(() => {
+    // Le lien qui a mené ici n'existe plus : le curseur va à ce qu'il montre.
+    if (lue?.seul) phrase.current?.focus();
+  }, [lue?.seul]);
+
+  useEffect(() => {
+    if (!seul) return;
+    const abandon = new AbortController();
+    /** Demande l'élément à montrer seul. */
+    async function demander() {
+      try {
+        const [element] = await Promise.all([
+          lire<Element>(`${adresse}/${seul ?? ""}`, abandon.signal),
+          avec?.(abandon.signal),
+        ]);
+        if (abandon.signal.aborted) return;
+        setPanne(undefined);
+        const seule = { total: 1, pages: 1, elements: [element], recherche: "", numero: 1 };
+        setLue({ ...seule, nombre: HABITUEL, lecture: lectures, seul });
+      } catch (refus) {
+        if (!(refus instanceof ErreurApi)) throw refus;
+        if (abandon.signal.aborted) return;
+        // La personne vient de le supprimer : la liste entière le dira.
+        if (refus.probleme?.status === 404 && lectures > 0) toutVoir();
+        else setPanne(refus.message);
+      }
+    }
+    void demander();
+    return () => {
+      abandon.abort();
+    };
+  }, [adresse, seul, avec, lectures, essais, secours, toutVoir]);
+
+  useEffect(() => {
+    if (seul) return;
     const abandon = new AbortController();
     /** Demande la page. Si elle s'est vidée depuis, passe à la dernière qui reste. */
     async function chercher() {
@@ -178,7 +247,7 @@ export function Liste<Element>({
       abandon.abort();
     };
     // « secours » : la liste revient seule avec la base.
-  }, [adresse, recherche, page, nombre, aller, avec, lectures, essais, secours]);
+  }, [adresse, recherche, page, nombre, aller, avec, lectures, essais, secours, seul]);
 
   /**
    * Dit ce que la liste contient.
@@ -189,6 +258,7 @@ export function Liste<Element>({
    */
   function compter(affichee: Lue<Element>): string {
     const { total, pages, numero } = affichee;
+    if (affichee.seul) return "Seul l'élément choisi est montré.";
     if (total > 0) {
       // Dit aussi la page : un lecteur d'écran l'annonce quand elle change.
       const ou = pages > 1 ? `, page ${montrerEntier(numero)} sur ${montrerEntier(pages)}` : "";
@@ -212,6 +282,7 @@ export function Liste<Element>({
               value={recherche}
               onChange={(evenement) => {
                 setRecherche(evenement.target.value);
+                toutVoir();
                 setTrouvee(1);
                 setTue(lectures);
               }}
@@ -221,7 +292,7 @@ export function Liste<Element>({
         {actions}
       </div>
       <p
-        ref={etat}
+        ref={phrase}
         tabIndex={-1}
         role="status"
         className="text-sm text-muted-foreground outline-none"
@@ -243,6 +314,20 @@ export function Liste<Element>({
             Réessayer
           </Button>
         </div>
+      )}
+      {seul && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="self-start"
+          onClick={() => {
+            toutVoir();
+            // Le bouton disparaît : le curseur ne se perd pas.
+            phrase.current?.focus();
+          }}
+        >
+          Voir toute la liste
+        </Button>
       )}
       {lue && lue.elements.length > 0 && (
         <ul
@@ -392,13 +477,14 @@ export type Ouverte<Element> =
   { genre: "saisie"; element?: Element } | { genre: "suppression"; element: Element };
 
 /**
- * Retire de l'adresse ce qui demandait une saisie : recharger la page ne la rouvre pas.
+ * Retire de l'adresse une demande qui a servi : recharger la page ne la refait pas.
  *
+ * @param mot - Mot de l'adresse qui la portait.
  * @param recherche - Partie « ?… » de l'adresse.
  */
-function oublierLaDemande(recherche: string) {
+function oublier(mot: string, recherche = location.search) {
   const valeurs = new URLSearchParams(recherche);
-  valeurs.delete(AJOUTER);
+  valeurs.delete(mot);
   const suite = valeurs.toString();
   history.replaceState(null, "", location.pathname + (suite && `?${suite}`) + location.hash);
 }
@@ -454,7 +540,7 @@ export function useFenetres<Element>({ ajouter = false }: { ajouter?: boolean } 
   const etat = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
-    if (demandee) oublierLaDemande(adresse);
+    if (demandee) oublier(AJOUTER, adresse);
   }, [demandee, adresse]);
 
   /**
@@ -487,6 +573,8 @@ export function useFenetres<Element>({ ajouter = false }: { ajouter?: boolean } 
    * @param annonce - Ce qui vient d'être fait.
    */
   function finir(annonce?: string) {
+    // Ajouté pendant qu'un autre élément est montré seul, il ne se verrait pas.
+    if (annonce && ouverte?.genre === "saisie" && !ouverte.element) oublier(VOIR);
     setOuverte((actuelle) => (actuelle === ouverte ? undefined : actuelle));
     setFait(annonce);
     setLectures((nombre) => nombre + 1);

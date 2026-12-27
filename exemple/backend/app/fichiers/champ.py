@@ -20,8 +20,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import horloge
+from app.base.portees import REFUSE, permet
+from app.base.recherche import RESERVES
 from app.base.tables import COMPTE
-from app.contrats.commun import FichierJoint
+from app.contrats.commun import FichierJoint, GenreAccepte, ReglesDeFichier
 from app.fichiers.genres import PAR_MIME, TOUS, Genre
 from app.fichiers.modeles import LigneFichier
 from app.fichiers.tables import Joint
@@ -63,6 +65,21 @@ class Champ:
         """Retient que l'application reçoit des fichiers : son antivirus est alors surveillé."""
         DECLARES.add(self.nom)
 
+    def regles(self) -> ReglesDeFichier:
+        """Donne ses limites à la page, qui refuse un fichier trop grand avant de l'envoyer.
+
+        Returns:
+            Les limites, dans la forme du contrat.
+        """
+        return ReglesDeFichier(
+            taille=self.taille,
+            nombre=self.nombre,
+            genres=[
+                GenreAccepte(nom=genre.nom, mime=genre.mime, extensions=list(genre.extensions))
+                for genre in self.genres
+            ],
+        )
+
 
 async def joindre(
     session: AsyncSession,
@@ -74,7 +91,11 @@ async def joindre(
     """Met les fichiers d'un élément dans l'état que la saisie demande.
 
     À appeler une fois l'élément écrit : sa ligne, ainsi prise, empêche deux personnes de changer
-    ses fichiers en même temps. Un champ absent de la saisie garde les siens.
+    ses fichiers en même temps. Un champ absent de la saisie, ou « null », garde les siens : c'est
+    ce que renvoie la page d'une personne qui ne peut pas les voir. Une liste vide les retire.
+
+    Un champ réservé refuse toute liste de qui n'a pas son droit, même si elle ne change rien :
+    l'accepter dirait quels fichiers il contient.
 
     Args:
         session: Session de la base.
@@ -84,15 +105,21 @@ async def joindre(
         element: L'élément.
 
     Raises:
-        SaisieRefuseeError: Un champ a trop de fichiers, ou un fichier que la personne ne vient pas
-            d'envoyer pour lui. Elle nomme chaque champ.
+        SaisieRefuseeError: Un champ a trop de fichiers, un fichier que la personne ne vient pas
+            d'envoyer pour lui, ou il est réservé à un droit qu'elle n'a pas. Elle nomme chaque
+            champ.
     """
     refus: dict[str, str] = {}
     for nom, champ in champs.items():
-        if nom not in saisie.model_fields_set:
+        demandes: list[UUID] | None = getattr(saisie, nom)
+        if nom not in saisie.model_fields_set or demandes is None:
+            continue
+        reserve = session.info[RESERVES].get(champ.nom)
+        if reserve and not await permet(session, reserve):
+            refus[nom] = REFUSE
             continue
         # Le même fichier deux fois ne compte qu'une fois.
-        voulus: list[UUID] = list(dict.fromkeys(getattr(saisie, nom) or ()))
+        voulus = list(dict.fromkeys(demandes))
         if len(voulus) > champ.nombre:
             refus[nom] = f"{champ.nombre} fichier{'s' * (champ.nombre > 1)} au plus."
             continue

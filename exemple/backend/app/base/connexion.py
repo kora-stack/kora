@@ -444,7 +444,7 @@ class Base:
         async with self._sessions() as session:
             attacher(session, client)
             session.info[ABONNEMENTS] = self.abonnements
-            session.info[RESERVES] = frozenset(self.reserves.values())
+            session.info[RESERVES] = {champ: droit for droit, champ in self.reserves.items()}
             with self._surveiller():
                 # Ouvre la connexion tout de suite : la suite n'échoue plus pour cela.
                 await session.connection()

@@ -28,6 +28,9 @@ from app.contrats.journal import (
     PersonnesDuJournal,
 )
 from app.droits.modeles import DroitDuRole, Equipe, MembreDeLEquipe, Role
+from app.fichiers.champ import DECLARES
+from app.fichiers.modeles import LigneFichier
+from app.fichiers.tables import PREFIXE
 
 COMPTES = Compte.__tablename__
 
@@ -259,8 +262,18 @@ def _cacher(ligne: LigneDuJournal, reserves: Collection[str]) -> LigneDuJournal:
         reserves: Champs à cacher, comme « factures.marge ».
 
     Returns:
-        La même ligne, où ces champs sont rangés avec ceux dont la valeur est cachée.
+        La même ligne, où ces champs sont rangés avec ceux dont la valeur est cachée. Le nom d'un
+        fichier réservé n'y est pas non plus.
     """
+    if _est_un_fichier_reserve(ligne, reserves):
+        dits = {
+            cote: {c: v for c, v in valeurs.items() if c == "champ"}
+            for cote, valeurs in (("avant", ligne.avant), ("apres", ligne.apres))
+        }
+        return ligne.model_copy(
+            # « noms » dirait celui du fichier que la ligne désigne.
+            update={**dits, "nom": "fichier réservé", "caches": [], "noms": {}}
+        )
     caches = {
         colonne
         for colonne in (*ligne.avant, *ligne.apres)
@@ -275,6 +288,29 @@ def _cacher(ligne: LigneDuJournal, reserves: Collection[str]) -> LigneDuJournal:
             "caches": sorted({*ligne.caches, *caches}),
         }
     )
+
+
+def _est_un_fichier_reserve(ligne: LigneDuJournal, reserves: Collection[str]) -> bool:
+    """Dit si une ligne nomme un fichier que la personne ne peut pas voir.
+
+    Args:
+        ligne: La ligne.
+        reserves: Champs à cacher.
+
+    Returns:
+        Vrai si c'est le cas, ou si on ne peut pas en être sûr : une ligne qui dit qu'un fichier est
+        parti ne dit pas de quel champ.
+    """
+    caches = DECLARES & set(reserves)
+    champ = ligne.apres.get("champ") or ligne.avant.get("champ")
+    if ligne.source == LigneFichier.__tablename__:
+        return champ in caches if champ else bool(caches)
+    if not ligne.source.startswith(PREFIXE):
+        return False
+    table = ligne.source.removeprefix(PREFIXE)
+    if champ:
+        return f"{table}.{champ}" in caches
+    return any(cache.startswith(f"{table}.") for cache in caches)
 
 
 def _nom(trace: Trace, qui: Mapping[UUID, str], phrases: Mapping[str, str]) -> str | None:

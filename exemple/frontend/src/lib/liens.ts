@@ -1,5 +1,5 @@
 /**
- * Noms des éléments désignés par un champ, comme le client d'une facture.
+ * Noms des éléments désignés par un champ, comme le client d'une facture ou ses fichiers.
  *
  * L'API reçoit un identifiant, et la personne lit un nom. Une saisie qui n'est pas encore
  * enregistrée n'a que l'identifiant : ce fichier se souvient du nom qui était à l'écran.
@@ -43,4 +43,23 @@ export function retenirNom(id: string, nom: string) {
 export function nommerLien(id: string, connu?: string | null): string {
   if (connu) retenirNom(id, connu);
   return NOMS.get(id) ?? "(inconnu)";
+}
+
+/**
+ * Donne les noms des fichiers d'un champ, pour comparer deux saisies.
+ *
+ * @param ids - Leurs identifiants. `null` ou absent : la personne ne peut pas les voir.
+ * @param connus - Les fichiers, si l'API vient de les donner.
+ * @returns Les noms, ou « (vide) ».
+ * @example
+ * ```ts
+ * nommerFichiers(facture.scan, facture.joints.scan); // « page 1.pdf, page 2.pdf »
+ * ```
+ */
+export function nommerFichiers(
+  ids: readonly string[] | null | undefined,
+  connus?: readonly { id: string; nom: string }[] | null,
+): string {
+  for (const { id, nom } of connus ?? []) retenirNom(id, nom);
+  return ids?.map((id) => nommerLien(id)).join(", ") || "(vide)";
 }

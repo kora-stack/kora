@@ -52,6 +52,8 @@ export function Fenetre({
       aria-labelledby={id}
       className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border bg-card p-5 text-card-foreground backdrop:bg-black/50"
       onCancel={(evenement) => {
+        // Le choix d'un fichier, dans la fenêtre, le dit aussi quand on le ferme sans rien prendre.
+        if (evenement.target !== evenement.currentTarget) return;
         // La touche Échap. Le navigateur fermerait la fenêtre, puis ne le dirait qu'un
         // instant après : une fenêtre rouverte entre les deux serait refermée.
         evenement.preventDefault();

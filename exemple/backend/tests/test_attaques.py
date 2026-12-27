@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
@@ -21,6 +21,7 @@ from app.droits.politique import CONNECTE, PUBLIQUE
 from app.modules.registre import MODULES
 from tests.attaques import (
     CORBEILLE,
+    FICHIERS,
     LIEN,
     PEU_PROFONDE,
     envoyer,
@@ -31,6 +32,7 @@ from tests.attaques import (
 )
 from tests.conformite import Operation, operations, valider
 from tests.donnees import creer_role
+from tests.fichiers import JPEG
 from tests.scene import EMAIL, Scene, connecter
 
 INDISCRETIONS = ("Traceback", "sqlalchemy", "asyncpg", 'File "', str(Path(__file__).parents[1]))
@@ -212,6 +214,74 @@ def test_un_lien_vers_soi_meme_ne_tourne_pas_sans_fin(monkeypatch: pytest.Monkey
     assert existants(TestClient(api), routes[1])["id"] == "d1"
 
 
+def test_un_champ_de_fichiers_recoit_un_vrai_fichier(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Avec un identifiant inventé, tout serait refusé avant le code que les pièges visent.
+    adresse = "/api/fiches/fichiers/scan"
+    champ = {"type": "array", "items": {"type": "string", "format": "uuid"}, FICHIERS: adresse}
+    forme = {"properties": {"scan": champ}}
+    json_recu = {"requestBody": {"content": {"application/json": {"schema": forme}}}}
+    octets = {
+        "requestBody": {"content": {"*/*": {"schema": {"type": "string", "format": "binary"}}}}
+    }
+    routes = [
+        Operation("commun.yaml", "POST", "/api/fiches", json_recu),
+        envoi := Operation("commun.yaml", "POST", adresse, octets),
+        ouverture := Operation(
+            "commun.yaml", "GET", "/api/fiches/{id}/fichiers/scan/{fichier}", {}
+        ),
+    ]
+    monkeypatch.setattr("tests.attaques.operations", lambda: routes)
+    api, recus = FastAPI(), list[object]()
+
+    @api.get(adresse)
+    def donner_les_regles() -> dict[str, Any]:
+        """Dit que ce champ n'accepte que des photos.
+
+        Returns:
+            Ses limites.
+        """
+        return {"genres": [{"mime": "image/jpeg"}]}
+
+    @api.post(adresse)
+    async def recevoir(requete: Request) -> dict[str, str]:
+        """Reçoit un fichier.
+
+        Args:
+            requete: La demande.
+
+        Returns:
+            Son identifiant.
+        """
+        recus.append((await requete.body(), requete.headers["x-nom-du-fichier"]))
+        return {"id": "f1"}
+
+    @api.post("/api/fiches")
+    async def ajouter(requete: Request) -> dict[str, str]:
+        """Ajoute une fiche.
+
+        Args:
+            requete: La demande.
+
+        Returns:
+            Son identifiant.
+        """
+        recus.append(await requete.json())
+        return {"id": "e1"}
+
+    visite = TestClient(api)
+    assert existants(visite, ouverture) == {
+        f"{FICHIERS} {adresse}": "f1",
+        "id": "e1",
+        "fichier": "f1",
+    }
+    assert recus == [(JPEG, "essai.jpg"), {"scan": ["f1"]}]
+    # Sans rien savoir, la liste est vide : la demande reste juste.
+    assert ordinaire(routes[0]).corps == b'{"scan": []}'
+    juste = ordinaire(envoi, existants(visite, envoi))
+    assert (juste.corps, juste.genre) == (JPEG, "image/jpeg")
+    assert "fichier page web" in {demande.piege for demande in pieges(envoi)}
+
+
 def test_une_demande_ordinaire_vise_un_element_qui_existe(scene: Scene, visite: TestClient) -> None:
     scene.inscrire(role=ADMINISTRATEUR)
     connecter(visite)
@@ -317,6 +387,10 @@ def test_une_valeur_piegee_est_refusee_ou_sans_effet(
             PEU_PROFONDE,
             f"{operation.methode} {operation.chemin} refuse l'exemple du contrat : {juste.text}",
         )
+    elif connues and operation.methode != "GET":
+        # Comme plus bas. Un fichier ne se joint qu'une fois : sans un autre, la première demande de
+        # la suite serait refusée, et rien ne le dirait.
+        connues.update(existants(visite, operation))
     for demande in chain([ordinaire(operation, connues)], pieges(operation, connues)):
         reponse = envoyer(visite, demande)
         if reponse.status_code == 401:

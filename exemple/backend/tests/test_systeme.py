@@ -14,7 +14,7 @@ from pydantic import Field
 from app.contrats.systeme import Etat, EtatDeLaBase
 from app.principal import creer_api
 from app.reglages import Reglages
-from tests.conformite import CONTRATS, METHODES
+from tests.conformite import CONTRATS, METHODES, lire_les_contrats
 from tests.donnees import SECRET
 
 # Ces textes expliquent le contrat sans rien imposer au code, comme toute note « x-… ».
@@ -127,7 +127,11 @@ def routes(document: dict[str, Any]) -> dict[str, Any]:
         schema = contenu["content"].get("application/json", {}).get("schema")
         if schema is None:
             return None
-        nom = schema.get("$ref", "").rpartition("/")[2]
+        fichier, _, nom = schema.get("$ref", "").partition("#/components/schemas/")
+        if fichier:
+            # Une forme commune à plusieurs contrats, comme « ./commun.yaml#/… ».
+            communes = lire_les_contrats()[fichier.removeprefix("./")]
+            return depouiller(communes["components"]["schemas"][nom])
         return depouiller(formes[nom] if nom else schema)
 
     resultat: dict[str, Any] = {}
@@ -186,6 +190,14 @@ def test_une_forme_commune_se_compare_par_son_nom() -> None:
     # Reçue et rendue, FastAPI l'écrit deux fois.
     for sens in ("Input", "Output"):
         assert depouiller({"$ref": f"#/components/schemas/Suivi-{sens}"}) == suivi
+
+
+def test_une_reponse_peut_etre_une_forme_commune() -> None:
+    commune = {"$ref": "./commun.yaml#/components/schemas/ReglesDeFichier"}
+    contenu = {"content": {"application/json": {"schema": commune}}}
+    route = {"operationId": "a", "responses": {"200": contenu}}
+    (_, _, reussites) = routes({"paths": {"/a": {"get": route}}})["get /a"]
+    assert reussites["200"]["required"] == ["genres", "nombre", "taille"]
 
 
 def test_une_note_du_contrat_n_impose_rien_au_code() -> None:

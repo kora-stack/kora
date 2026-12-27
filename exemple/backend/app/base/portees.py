@@ -21,7 +21,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.base.tables import LIMITES, RESERVE, SANS_LIMITE
+from app.base.tables import COMPTE, LIMITES, RESERVE, SANS_LIMITE
 from app.forme import tous_les_champs
 from app.saisie import SaisieRefuseeError
 
@@ -40,6 +40,9 @@ type Limites = Mapping[str, Portee]
 
 Le droit d'un champ réservé y est aussi, avec « toutes », quand la personne l'a. Absent, il est
 refusé (app.base.tables.reserver)."""
+
+REFUSE = "Vos rôles ne permettent pas de changer ce champ."
+"""Ce que lit une personne qui change un champ réservé à un droit qu'elle n'a pas."""
 
 _REGLER = sa.text("select set_config(:reglage, :valeur, true)")
 
@@ -118,6 +121,27 @@ async def sans_limite(session: AsyncSession) -> AsyncGenerator[None]:
             await session.execute(_REGLER, {"reglage": LIMITES, "valeur": avant or ""})
 
 
+async def permet(session: AsyncSession, droit: str) -> bool:
+    """Dit si la session peut toucher un champ réservé à un droit.
+
+    PostgreSQL refuse déjà de le changer. À demander quand la réponse, même sans rien changer,
+    apprendrait quelque chose à la personne.
+
+    Args:
+        session: Session de la base.
+        droit: Droit qui réserve le champ, comme « baux.contrat ».
+
+    Returns:
+        Vrai si la personne a ce droit, dans « sans_limite », ou si l'application agit seule.
+    """
+    if COMPTE not in session.info:
+        return True
+    # Lu dans la base, et non dans « session.info » : « sans_limite » ne change que là.
+    texte = await session.scalar(sa.select(sa.func.current_setting(LIMITES, True)))
+    limites = json.loads(texte or "{}")
+    return TOUTES in (limites.get(droit), limites.get("*"))
+
+
 def refus_du_champ(erreur: SQLAlchemyError) -> SaisieRefuseeError | None:
     """Reconnaît le refus de « kora_reserver » (app/base/tables.py).
 
@@ -131,5 +155,4 @@ def refus_du_champ(erreur: SQLAlchemyError) -> SaisieRefuseeError | None:
     origine = erreur.__cause__ and erreur.__cause__.__cause__
     if getattr(origine, "sqlstate", None) != RESERVE:
         return None
-    colonne = str(getattr(origine, "detail", ""))
-    return SaisieRefuseeError({colonne: "Vos rôles ne permettent pas de remplir ce champ."})
+    return SaisieRefuseeError({str(getattr(origine, "detail", "")): REFUSE})

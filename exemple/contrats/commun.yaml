@@ -9,6 +9,31 @@ info:
 # Aucune route ici, seulement des formes.
 paths: {}
 components:
+  parameters:
+    NomDuFichier:
+      name: X-Nom-Du-Fichier
+      in: header
+      description: Nom du fichier, codé comme dans une adresse. Un en-tête n'admet pas les accents.
+      schema: { type: string, maxLength: 2000, default: "" }
+    Fichier:
+      name: fichier
+      in: path
+      required: true
+      description: Identifiant du fichier.
+      schema: { type: string, format: uuid }
+  requestBodies:
+    Fichier:
+      description: Le contenu du fichier, tel quel. Son genre est lu dedans, et non dans « content-type ».
+      required: true
+      content:
+        "*/*":
+          schema: { type: string, format: binary }
+  responses:
+    Fichier:
+      description: Le contenu du fichier.
+      content:
+        "*/*":
+          schema: { type: string, format: binary }
   schemas:
     Probleme:
       description: Erreur rendue par l'API, au format RFC 9457.
@@ -116,6 +141,38 @@ components:
             - type: string
               enum: [moi, equipe, autre]
             - type: "null"
+    ReglesDeFichier:
+      description: Ce qu'un champ accepte, à demander avant d'envoyer un fichier.
+      type: object
+      required: [taille, nombre, genres]
+      additionalProperties: false
+      properties:
+        taille:
+          description: Octets acceptés pour chaque fichier.
+          type: integer
+        nombre:
+          description: Fichiers acceptés dans ce champ.
+          type: integer
+        genres:
+          description: Genres acceptés.
+          type: array
+          items: { $ref: "#/components/schemas/GenreAccepte" }
+    GenreAccepte:
+      description: Un genre de fichier.
+      type: object
+      required: [nom, mime, extensions]
+      additionalProperties: false
+      properties:
+        nom:
+          description: Son nom pour une personne, comme « image JPEG ».
+          type: string
+        mime:
+          description: Son nom pour un navigateur.
+          type: string
+        extensions:
+          description: Fins de nom qui lui vont, comme « .jpg ».
+          type: array
+          items: { type: string }
     FichierJoint:
       description: Un fichier joint à un élément, sans son contenu.
       type: object

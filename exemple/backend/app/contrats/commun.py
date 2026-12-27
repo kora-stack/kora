@@ -105,6 +105,28 @@ class Suivi(Forme):
     """
 
 
+class GenreAccepte(Forme):
+    """
+    Un genre de fichier.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    nom: str
+    """
+    Son nom pour une personne, comme « image JPEG ».
+    """
+    mime: str
+    """
+    Son nom pour un navigateur.
+    """
+    extensions: list[str]
+    """
+    Fins de nom qui lui vont, comme « .jpg ».
+    """
+
+
 class FichierJoint(Forme):
     """
     Un fichier joint à un élément, sans son contenu.
@@ -166,4 +188,26 @@ class Probleme(Forme):
     erreurs: list[ErreurDeChamp] | None = None
     """
     Champs refusés, un par élément.
+    """
+
+
+class ReglesDeFichier(Forme):
+    """
+    Ce qu'un champ accepte, à demander avant d'envoyer un fichier.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    taille: int
+    """
+    Octets acceptés pour chaque fichier.
+    """
+    nombre: int
+    """
+    Fichiers acceptés dans ce champ.
+    """
+    genres: list[GenreAccepte]
+    """
+    Genres acceptés.
     """

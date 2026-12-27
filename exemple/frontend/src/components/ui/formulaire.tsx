@@ -167,7 +167,9 @@ export function Formulaire({
     setErreur(undefined);
     brouillon?.repartir();
     // Le bouton cliqué disparaît : le curseur se perdrait avec lui.
-    formulaire.current?.querySelector<HTMLElement>("input, select, textarea")?.focus();
+    formulaire.current
+      ?.querySelector<HTMLElement>("input:not([hidden], [type=hidden]), select, textarea")
+      ?.focus();
   }
 
   // Après l'affichage : le champ refusé n'est marqué qu'à ce moment.

@@ -5,9 +5,10 @@ import { cn } from "@/lib/utils";
 
 /**
  * Classes communes à tous les boutons, puis celles de chaque aspect et de chaque
- * taille. Un nouvel aspect s'ajoute dans « variant ».
+ * taille. Un nouvel aspect s'ajoute dans « variant ». À part, elles donnent l'allure d'un bouton à
+ * ce qui n'en est pas un, comme le texte qui ouvre le choix d'un fichier.
  */
-const buttonVariants = cva(
+export const buttonVariants = cva(
   "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50",
   {
     variants: {

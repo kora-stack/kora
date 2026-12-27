@@ -30,7 +30,8 @@ function Essai() {
             setOuverte(false);
           }}
         >
-          Contenu
+          <p>Contenu</p>
+          <input type="file" aria-label="Scan" />
         </Fenetre>
       )}
     </>
@@ -51,5 +52,13 @@ describe("Fenetre", () => {
     fireEvent.click(screen.getByText("Ouvrir"));
     fireEvent(premiere, new Event("close"));
     expect(screen.getByText("Contenu")).toBeDefined();
+  });
+
+  it("reste ouverte quand on ferme le choix d'un fichier sans rien prendre", () => {
+    render(<Essai />);
+    fireEvent.click(screen.getByText("Ouvrir"));
+    // Le navigateur envoie « cancel » au champ, et il remonte jusqu'à la fenêtre.
+    fireEvent(screen.getByLabelText("Scan"), new Event("cancel", { bubbles: true }));
+    expect(screen.queryByText("Contenu")).not.toBeNull();
   });
 });

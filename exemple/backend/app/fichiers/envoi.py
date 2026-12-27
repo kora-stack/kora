@@ -7,7 +7,9 @@ Example:
         async def envoyer_le_scan(envoi: EnvoiDeFichier) -> FichierJoint:
             return await envoi.recevoir(depot.FICHIERS["scan"])
 
-        @routeur.get("/{id}/fichiers/scan/{fichier}", dependencies=[droit(LIRE)])
+        @routeur.get(
+            "/{id}/fichiers/scan/{fichier}", response_class=Response, dependencies=[droit(LIRE)]
+        )
         async def ouvrir_le_scan(
             session: SessionDuClient, id: UUID, fichier: UUID, lecture: LectureDeFichier
         ) -> Response:

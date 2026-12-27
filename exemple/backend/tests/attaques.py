@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 
 from tests.conformite import Operation, operations, suivre
+from tests.fichiers import fichier_d_essai
 
 TEXTES = {
     "SQL qui rend tout vrai": "' or '1'='1",
@@ -67,6 +68,28 @@ LIEN = "x-lien"
 """Mot qu'un contrat ajoute à un champ qui désigne un élément d'un autre module. Il donne
 l'adresse de cette liste, comme « x-lien: /api/clients »."""
 
+FICHIERS = "x-fichiers"
+"""Mot qu'un contrat ajoute à un champ qui reçoit des fichiers. Il donne l'adresse où ils
+s'envoient, comme « x-fichiers: /api/factures/fichiers/scan »."""
+
+GENRE = "genre de"
+"""Devant l'adresse d'un envoi, le genre de fichier que son champ accepte."""
+
+NOM_DU_FICHIER = "X-Nom-Du-Fichier"
+"""En-tête où la page écrit le nom du fichier qu'elle envoie."""
+
+CONTENUS = {
+    "vide": b"",
+    "coupé": b"%PDF",
+    "page web": b"<!doctype html><script>alert(1)</script>",
+    "dessin qui porte un programme": b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>',
+    "programme": b"MZ\x90\0" + b"\0" * 60,
+    "archive abîmée": b"PK\x03\x04" + b"\xff" * 60,
+    "photo sans fin": b"\xff\xd8\xff\xe1\xff\xff",
+    "octets quelconques": bytes(range(256)) * 8,
+}
+"""Fichiers qui ne sont pas ce que leur champ attend."""
+
 CODES_DE_CONTROLE = {"octets illisibles": "%ff%fe", "remontée": "..%2f..%2f"}
 """Morceaux d'adresse déjà codés, que le navigateur n'écrirait pas lui-même."""
 
@@ -81,6 +104,7 @@ class Demande:
         parametres: Ce qui suit le « ? ».
         entetes: En-têtes que la route attend.
         corps: Ce qui est envoyé, déjà écrit, ou None.
+        genre: Genre annoncé de « corps ».
         piege: Ce que la demande a d'anormal, pour le message d'un échec.
     """
 
@@ -89,6 +113,7 @@ class Demande:
     parametres: Mapping[str, str | list[str]] = field(default_factory=dict[str, str | list[str]])
     entetes: Mapping[str, str] = field(default_factory=dict[str, str])
     corps: bytes | None = None
+    genre: str = "application/json"
     piege: str = "rien"
 
     def arguments(self) -> dict[str, Any]:
@@ -97,7 +122,7 @@ class Demande:
         Returns:
             Les arguments de « TestClient.request ».
         """
-        genre = {} if self.corps is None else {"content-type": "application/json"}
+        genre = {} if self.corps is None else {"content-type": self.genre}
         return {
             "method": self.methode,
             "url": self.chemin,
@@ -272,6 +297,11 @@ def ordinaire(operation: Operation, connues: Mapping[str, str] | None = None) ->
             case _:
                 # Le seul cookie de l'application est celui de la session.
                 pass
+    if _recoit_un_fichier(operation):
+        genre = (connues or {}).get(f"{GENRE} {operation.chemin}", "application/pdf")
+        nom, contenu = fichier_d_essai(genre)
+        entetes[NOM_DU_FICHIER] = nom
+        return Demande(operation.methode, chemin, parametres, entetes, contenu, genre)
     corps = _corps(operation, connues)
     ecrit = None if corps is RIEN else json.dumps(corps).encode()
     return Demande(operation.methode, chemin, parametres, entetes, ecrit)
@@ -306,6 +336,8 @@ def pieges(operation: Operation, connues: Mapping[str, str] | None = None) -> It
                 bonne = ordinaire(operation, connues)
                 entetes = {**bonne.entetes, nom: texte}
                 yield replace(bonne, entetes=entetes, piege=f"{piege}, dans « {nom} »")
+    for piege, ecrit in CONTENUS.items() if _recoit_un_fichier(operation) else ():
+        yield replace(ordinaire(operation, connues), corps=ecrit, piege=f"fichier {piege}")
     corps = _corps(operation, connues)
     if corps is RIEN:
         return
@@ -437,38 +469,57 @@ def _corps(operation: Operation, connues: Mapping[str, str] | None = None) -> An
         return RIEN
     montre = _montre(contrat, contenu)
     if isinstance(montre, dict):
-        for champ, liste in _liens(operation).items():
+        for champ, liste in _designes(operation, LIEN).items():
             if champ in montre and (element := (connues or {}).get(f"{LIEN} {liste}")):
                 montre[champ] = element
+        for champ, adresse in _designes(operation, FICHIERS).items():
+            # Un fichier inventé serait refusé, et la demande avec lui.
+            envoye = (connues or {}).get(f"{FICHIERS} {adresse}")
+            montre[champ] = [envoye] if envoye else []
     return cast("Any", montre)
 
 
-def _liens(operation: Operation) -> dict[str, str]:
-    """Cherche les champs qui désignent un élément d'un autre module.
+def _recoit_un_fichier(operation: Operation) -> bool:
+    """Dit si une route reçoit le contenu d'un fichier.
 
     Args:
         operation: La route.
 
     Returns:
-        L'adresse de la liste où se trouve l'élément, par nom de champ.
+        Vrai si le contrat y décrit des octets, et non du JSON.
+    """
+    if "requestBody" not in operation.description:
+        return False
+    contrat, corps = suivre(operation.contrat, operation.description["requestBody"])
+    formes = [suivre(contrat, c.get("schema", {}))[1] for c in corps.get("content", {}).values()]
+    return any(forme.get("format") == "binary" for forme in formes)
+
+
+def _designes(operation: Operation, mot: str) -> dict[str, str]:
+    """Cherche les champs qui désignent autre chose : un élément d'un autre module, des fichiers.
+
+    Args:
+        operation: La route.
+        mot: LIEN ou FICHIERS.
+
+    Returns:
+        L'adresse où se trouve ce qui est désigné, par nom de champ.
     """
     if "requestBody" not in operation.description:
         return {}
     contrat, corps = suivre(operation.contrat, operation.description["requestBody"])
     forme = corps.get("content", {}).get("application/json", {}).get("schema")
     champs: Mapping[str, Any] = suivre(contrat, forme)[1].get("properties", {}) if forme else {}
-    liens: dict[str, str] = {}
-    for nom, champ in champs.items():
-        # Une forme peut être « true », qui accepte tout.
-        if champ is not True and LIEN in champ:
-            liens[nom] = champ[LIEN]
-    return liens
+    # Une forme peut être « true », qui accepte tout.
+    return {nom: c[mot] for nom, c in champs.items() if c is not True and mot in c}
 
 
 def _relier(
     visite: TestClient, operation: Operation, connues: dict[str, str], vues: frozenset[str]
 ) -> None:
-    """Ajoute les éléments qu'une route désigne : sans eux, elle refuserait sa demande ordinaire.
+    """Ajoute les éléments et les fichiers qu'une route désigne.
+
+    Sans eux, elle refuserait sa demande ordinaire, ou n'aurait pas de fichier à traiter.
 
     Args:
         visite: Un navigateur où un administrateur est connecté.
@@ -476,11 +527,35 @@ def _relier(
         connues: Reçoit leurs identifiants. Ceux qui y sont déjà ne sont pas refaits.
         vues: Listes où l'on est déjà en train d'ajouter. Un lien qui y ramène reste vide.
     """
-    for liste in set(_liens(operation).values()):
+    if _recoit_un_fichier(operation):
+        connues[f"{GENRE} {operation.chemin}"] = _lire_le_genre(visite, operation.chemin)
+    for adresse in _designes(operation, FICHIERS).values():
+        if f"{FICHIERS} {adresse}" not in connues:
+            genre = _lire_le_genre(visite, adresse)
+            nom, contenu = fichier_d_essai(genre)
+            entetes = {"content-type": genre, NOM_DU_FICHIER: nom}
+            envoye = visite.post(adresse, content=contenu, headers=entetes)
+            if envoye.is_success:
+                connues[f"{FICHIERS} {adresse}"] = envoye.json()["id"]
+    for liste in set(_designes(operation, LIEN).values()):
         if f"{LIEN} {liste}" not in connues and liste not in vues:
             element = replace(operation, chemin=liste + "/{id}", description={})
             if (id := existants(visite, element, vues | {liste}).get("id")) is not None:
                 connues[f"{LIEN} {liste}"] = id
+
+
+def _lire_le_genre(visite: TestClient, adresse: str) -> str:
+    """Demande à un champ quel genre de fichier lui envoyer.
+
+    Args:
+        visite: Un navigateur où un administrateur est connecté.
+        adresse: Adresse où ses fichiers s'envoient. « GET » y donne ses limites.
+
+    Returns:
+        Le premier genre qu'il accepte.
+    """
+    lues = visite.get(adresse)
+    return lues.json()["genres"][0]["mime"] if lues.is_success else "application/pdf"
 
 
 def envoyer(visite: TestClient, demande: Demande, **entetes: str) -> Response:
@@ -531,6 +606,11 @@ def existants(
             reponse = envoyer(visite, ordinaire(ici["POST"], connues))
             rendu = reponse.json() if reponse.is_success and reponse.content else None
         nom = morceaux[rang]
+        # « …/{id}/fichiers/scan/{fichier} » : l'élément vient d'être ajouté avec ce fichier.
+        envoi = re.sub(r"/\{\w+\}", "", debut)
+        if envoye := connues.get(f"{FICHIERS} {envoi}"):
+            connues[nom] = envoye
+            continue
         candidats = [rendu, *(e for e in lister(visite, ici, connues) if e not in avant), *avant]
         for candidat in candidats:
             valeurs = cast("dict[str, Any]", candidat) if isinstance(candidat, dict) else {}

@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 RESERVES = "kora_reserves"
-"""Où la session garde, dans son « info », les champs réservés à un droit : « factures.avis »."""
+"""Où la session garde, dans son « info », le droit de chaque champ réservé, comme
+« factures.avis »."""
 
 type Texte = sa.ColumnElement[str] | InstrumentedAttribute[str] | InstrumentedAttribute[str | None]
 """Un champ de texte d'un modèle, ou ce que rend « sans_accent »."""

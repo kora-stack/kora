@@ -12,7 +12,7 @@
     "poids": "node outils/compresser.ts --verifier",
     "types": "node outils/types-contrats.ts",
     "types:verifier": "node outils/types-contrats.ts --verifier",
-    "typecheck": "next typegen && tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit --project tsconfig.verifier.json",
     "lint": "eslint --max-warnings=0 .",
     "format": "prettier --write .",
     "format:verifier": "prettier --check .",

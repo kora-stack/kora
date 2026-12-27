@@ -232,12 +232,16 @@ class _Reserve(Acces):
         sans_protection: Vrai si la double authentification exigée peut manquer encore.
         preuve: Vrai si le mot de passe doit avoir été donné récemment.
         sans_base: Vrai si la route sait écrire pendant une panne de la base.
+        ou: Autre droit, qui suffit aussi.
+        avec: Autre droit, qu'il faut en plus.
     """
 
     nom: str
     sans_protection: bool
     preuve: bool
     sans_base: bool = False
+    ou: str | None = None
+    avec: str | None = None
 
     async def __call__(
         self, requete: Request, donnees: DonneesDuClient, moi: Moi, droits: LesDroits
@@ -275,8 +279,10 @@ class _Reserve(Acces):
             raise ProblemeError(
                 403, "Activez d'abord la double authentification.", genre=PROTECTION
             )
-        if not droits.permet(moi.compte.roles, self.nom):
+        if not any(droits.permet(moi.compte.roles, nom) for nom in (self.nom, self.ou) if nom):
             raise DroitManquantError(droits, self.nom)
+        if self.avec and not droits.permet(moi.compte.roles, self.avec):
+            raise DroitManquantError(droits, self.avec)
         if self.preuve and not sessions.preuve_recente(moi):
             raise ProblemeError(403, "Redonnez votre mot de passe pour continuer.", genre=PREUVE)
         ouvrir_les_champs(droits.droits(moi.compte.roles))
@@ -337,18 +343,22 @@ def connecte(
     )
 
 
-def droit(nom: str, *, preuve: bool = False) -> Any:  # noqa: ANN401
+def droit(nom: str, *, ou: str | None = None, avec: str | None = None, preuve: bool = False) -> Any:  # noqa: ANN401
     """Réserve une route à qui a un droit. À mettre dans « dependencies ».
 
     Args:
         nom: Nom d'un droit déclaré avec « app.droits.catalogue.declarer ». Un nom
             inconnu empêche l'application de démarrer.
+        ou: Autre droit, qui suffit aussi. Envoyer un fichier sert à ajouter une facture comme à
+            la modifier.
+        avec: Autre droit, qu'il faut en plus. Ouvrir le contrat signé d'un bail demande de voir les
+            baux, et de voir ce champ.
         preuve: Vrai pour un geste sensible, comme pour « connecte ».
 
     Returns:
         La dépendance.
     """
-    return Depends(_Reserve(nom, sans_protection=False, preuve=preuve))
+    return Depends(_Reserve(nom, sans_protection=False, preuve=preuve, ou=ou, avec=avec))
 
 
 def verifier(api: FastAPI) -> None:
@@ -380,7 +390,12 @@ def verifier(api: FastAPI) -> None:
                 "  ou « dependencies=[publique()] » si elle est ouverte à tous.\n"
                 "  Les trois viennent de app.comptes.acces ; il en faut un, et un seul."
             )
-        if (nom := demandes[0].nom) not in connus:
+        noms: list[str | None] = [demandes[0].nom]
+        if isinstance(demandes[0], _Reserve):
+            noms += [demandes[0].ou, demandes[0].avec]
+        for nom in noms:
+            if nom is None or nom in connus:
+                continue
             raise AccesNonDitError(
                 f"La route {_nommer(route)} demande le droit « {nom} », qu'aucun module ne "
                 "déclare.\n"

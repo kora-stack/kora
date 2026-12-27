@@ -459,7 +459,7 @@ def limiter(table: str, *, lire: str, modifier: str, supprimer: str) -> None:
     op.execute(_LIMITER)
     # Le « select » autour de la fonction : PostgreSQL l'appelle une fois, et non pour chaque ligne.
     auteurs, effaceurs = (
-        f"(select public.kora_auteurs({_texte(droit)}))" for droit in (lire, supprimer)
+        f"(select public.kora_auteurs({texte_sql(droit)}))" for droit in (lire, supprimer)
     )
     condition = f"({auteurs} is null or ajoute_par = any ({auteurs}::uuid[]))"
     colonnes = {colonne["name"] for colonne in sa.inspect(op.get_bind()).get_columns(table)}
@@ -473,7 +473,7 @@ def limiter(table: str, *, lire: str, modifier: str, supprimer: str) -> None:
     op.execute(f"create policy portee on {nom} as restrictive for select using ({condition})")
     op.execute(
         f"create trigger kora_limiter before update or delete on {nom} for each row "
-        f"execute function public.kora_limiter({_texte(modifier)}, {_texte(supprimer)})"
+        f"execute function public.kora_limiter({texte_sql(modifier)}, {texte_sql(supprimer)})"
     )
 
 
@@ -527,7 +527,7 @@ def reserver(table: str, colonne: str, *, droit: str) -> None:
     op.execute(
         f"create trigger {citer(f'kora_reserver_{colonne}')} "
         f"before insert or update of {citer(colonne)} on {citer(table)} for each row "
-        f"execute function public.kora_reserver({_texte(droit)}, {_texte(colonne)})"
+        f"execute function public.kora_reserver({texte_sql(droit)}, {texte_sql(colonne)})"
     )
 
 
@@ -742,7 +742,7 @@ def citer(nom: str) -> str:
     return '"' + nom.replace('"', '""') + '"'
 
 
-def _texte(valeur: str) -> str:
+def texte_sql(valeur: str) -> str:
     """Met un texte entre apostrophes, pour l'écrire dans un ordre SQL.
 
     Args:

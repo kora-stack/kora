@@ -223,17 +223,18 @@ def base_a_jour(base_vide: Adresses) -> Adresses:
 
 
 @pytest.fixture
-def scene(base_a_jour: Adresses, front: Path) -> Scene:
+def scene(base_a_jour: Adresses, front: Path, tmp_path: Path) -> Scene:
     """Prépare l'application et ses deux clients.
 
     Args:
         base_a_jour: Adresses de la base.
         front: Front compilé.
+        tmp_path: Dossier temporaire du test.
 
     Returns:
         La scène.
     """
-    return Scene(base_a_jour, front)
+    return Scene(base_a_jour, front, tmp_path / "application")
 
 
 @pytest.fixture

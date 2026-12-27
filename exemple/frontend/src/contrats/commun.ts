@@ -101,6 +101,42 @@ export type Suivi = {
 };
 
 /**
+ * Ce qu'un champ accepte, à demander avant d'envoyer un fichier.
+ */
+export type ReglesDeFichier = {
+    /**
+     * Octets acceptés pour chaque fichier.
+     */
+    taille: number;
+    /**
+     * Fichiers acceptés dans ce champ.
+     */
+    nombre: number;
+    /**
+     * Genres acceptés.
+     */
+    genres: Array<GenreAccepte>;
+};
+
+/**
+ * Un genre de fichier.
+ */
+export type GenreAccepte = {
+    /**
+     * Son nom pour une personne, comme « image JPEG ».
+     */
+    nom: string;
+    /**
+     * Son nom pour un navigateur.
+     */
+    mime: string;
+    /**
+     * Fins de nom qui lui vont, comme « .jpg ».
+     */
+    extensions: Array<string>;
+};
+
+/**
  * Un fichier joint à un élément, sans son contenu.
  */
 export type FichierJoint = {
@@ -125,3 +161,18 @@ export type FichierJoint = {
      */
     montrable: boolean;
 };
+
+/**
+ * Nom du fichier, codé comme dans une adresse. Un en-tête n'admet pas les accents.
+ */
+export type NomDuFichier = string;
+
+/**
+ * Identifiant du fichier.
+ */
+export type Fichier = string;
+
+/**
+ * Le contenu du fichier, tel quel. Son genre est lu dedans, et non dans « content-type ».
+ */
+export type Fichier2 = Blob | File;

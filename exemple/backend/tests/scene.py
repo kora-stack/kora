@@ -49,14 +49,16 @@ class Scene:
 
     api: FastAPI
 
-    def __init__(self, adresses: Adresses, front: Path) -> None:
+    def __init__(self, adresses: Adresses, front: Path, donnees: Path) -> None:
         """Prépare la scène.
 
         Args:
             adresses: Adresses d'une base à jour.
             front: Front compilé.
+            donnees: Dossier où ranger les fichiers que les modules reçoivent.
         """
         self.adresses = adresses
+        self._donnees = donnees
         self.acme, self.globex = (creer_client(adresses, nom) for nom in ("acme", "globex"))
         self.reglages = Reglages(
             hote="127.0.0.1",
@@ -96,7 +98,12 @@ class Scene:
         Yields:
             Le navigateur.
         """
-        reglages = replace(self.reglages, **changements)
+        reglages = self.reglages
+        if modules and reglages.donnees is None:
+            # L'application livrée en a toujours un. Les tests du socle, eux, le donnent s'ils
+            # l'éprouvent : elle y garde aussi de quoi tenir sans la base.
+            reglages = replace(reglages, donnees=self._donnees)
+        reglages = replace(reglages, **changements)
         api = self.api = creer_api(reglages, modules=modules)
         cast("Base", api.state.base).abonnements = reunir(abonnes)
         api.add_api_route("/api/essai", lambda: "ouvert", dependencies=[connecte()])

@@ -55,11 +55,16 @@ _PORTEES = sa.text(r"""
     from pg_trigger where tgname = 'kora_limiter'
 """)
 
-# Ce que « app.base.tables.reserver » a posé : la table, puis le droit et la colonne.
+# Ce que « app.base.tables.reserver » a posé : la table, puis le droit et la colonne. Et
+# ce qu'a posé « app.fichiers.tables.reserver_les_fichiers », sur la table des fichiers de celle-ci.
 _RESERVES = sa.text(r"""
-    select relname, string_to_array(encode(tgargs, 'escape'), '\000')
+    select case when tgfoid = to_regproc('public.kora_reserver_les_fichiers')
+        then substr(relname, length('fichiers_de_') + 1) else relname end,
+        string_to_array(encode(tgargs, 'escape'), '\000')
     from pg_trigger join pg_class on pg_class.oid = tgrelid
-    where tgfoid = to_regproc('public.kora_reserver')
+    where tgfoid in (
+        to_regproc('public.kora_reserver'), to_regproc('public.kora_reserver_les_fichiers')
+    )
 """)
 
 
@@ -216,6 +221,7 @@ def exiger_les_reserves(manquants: list[str]) -> None:
             "Ces droits réservent un champ, mais la base laisserait n'importe qui le remplir :\n"
             + "\n".join(f"  - {droit}" for droit in manquants)
             + "\nAppelez « reserver » pour ce champ, dans une migration (app/base/tables.py), ou "
+            "« reserver_les_fichiers » s'il reçoit des fichiers (app/fichiers/tables.py), ou "
             "retirez « champ » de ces droits."
         )
 

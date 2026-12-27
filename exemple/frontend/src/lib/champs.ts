@@ -6,6 +6,7 @@
  */
 import type { ErreurDeChamp, Suivi } from "@/contrats/commun";
 import { ErreurApi } from "@/lib/api";
+import { lireFichiers, nomDeLEnvoi, PAS_PARTI } from "@/lib/fichiers";
 import { nomDuLien, retenirNom } from "@/lib/liens";
 
 /** Ce que devient chaque genre de champ. Avec « ? », il peut rester vide. */
@@ -21,6 +22,7 @@ interface Genres {
   "oui-non": boolean;
   lien: string;
   "lien?": string | null;
+  fichiers: string[];
 }
 
 /** Valeurs d'un choix, et leur nom à l'écran : `choix.ts` d'un module en contient. */
@@ -37,7 +39,7 @@ type Lu<Champ extends Attendu> = Champ extends keyof Genres
     : keyof Champ;
 
 /** Une valeur lue, ou la raison de la refuser. */
-type Lecture = { valeur: string | number | boolean | null } | { raison: string };
+type Lecture = { valeur: string | number | boolean | string[] | null } | { raison: string };
 
 /**
  * Lit les champs d'un formulaire, dans la forme que le contrat leur donne.
@@ -52,6 +54,8 @@ type Lecture = { valeur: string | number | boolean | null } | { raison: string }
  * @returns Les valeurs, prêtes à être envoyées à l'API.
  * @throws {@link ErreurApi} si des champs ne conviennent pas. Elle les nomme tous, comme
  * l'API le ferait.
+ * @throws `Error` si le formulaire n'a pas de `ChampFichiers` pour un champ « fichiers » : une liste
+ * vide effacerait les fichiers de l'élément.
  * @example
  * ```ts
  * const saisie: FactureSaisie = lireSaisie(valeurs, { numero: "texte", montant: "argent" });
@@ -70,7 +74,9 @@ export function lireSaisie<const Forme extends Record<string, Attendu>>(
         ? lireChoix(texte, attendu)
         : attendu === "lien" || attendu === "lien?"
           ? lireLien(texte, valeurs[nomDuLien(champ)] ?? "", attendu)
-          : lireChamp(texte, attendu);
+          : attendu === "fichiers"
+            ? lireLesFichiers(champ, valeurs)
+            : lireChamp(texte, attendu);
     if ("raison" in lecture) erreurs.push({ champ: `body.${champ}`, message: lecture.raison });
     else lues[champ] = lecture.valeur;
   }
@@ -118,13 +124,37 @@ function lireLien(id: string, nom: string, genre: "lien" | "lien?"): Lecture {
 }
 
 /**
+ * Lit un champ qui reçoit des fichiers. `ChampFichiers` le montre.
+ *
+ * @param champ - Son nom.
+ * @param valeurs - Ce que contient le formulaire.
+ * @returns Leurs identifiants, dans l'ordre, ou la raison de refuser.
+ * @throws `Error` si le formulaire n'a pas ce champ.
+ */
+function lireLesFichiers(champ: string, valeurs: Record<string, string>): Lecture {
+  const texte = valeurs[champ];
+  if (texte === undefined) {
+    throw new Error(`Ce formulaire n'a pas de <ChampFichiers nom="${champ}">.`);
+  }
+  const empeche = valeurs[nomDeLEnvoi(champ)];
+  if (empeche) return { raison: empeche };
+  const fichiers = lireFichiers(texte);
+  if (fichiers.some(({ id }) => id === "")) return { raison: PAS_PARTI };
+  for (const { id, nom } of fichiers) retenirNom(id, nom);
+  return { valeur: fichiers.map(({ id }) => id) };
+}
+
+/**
  * Lit un champ.
  *
  * @param texte - Ce que la personne a rempli.
  * @param genre - Son genre.
  * @returns La valeur, ou la raison de la refuser.
  */
-function lireChamp(texte: string, genre: Exclude<keyof Genres, "lien" | "lien?">): Lecture {
+function lireChamp(
+  texte: string,
+  genre: Exclude<keyof Genres, "lien" | "lien?" | "fichiers">,
+): Lecture {
   // Le navigateur n'envoie rien d'une case vide.
   if (genre === "oui-non") return { valeur: texte !== "" };
   if (texte.trim() === "") {

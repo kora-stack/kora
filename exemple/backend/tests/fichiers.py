@@ -5,9 +5,12 @@ import struct
 import zipfile
 from collections.abc import Mapping
 
+from app.fichiers import genres
+
 PDF = b"%PDF-1.7\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
 JPEG = b"\xff\xd8\xff\xe0\0\x10JFIF\0\x01\x01\0\0\x01\0\x01\0\0\xff\xd9"
 PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
+WEBP = b"RIFF\0\0\0\0WEBPVP8 "
 
 
 def archive(entrees: Mapping[str, str], methode: int = zipfile.ZIP_STORED) -> bytes:
@@ -37,6 +40,35 @@ def document(*noms: str) -> bytes:
         Le document.
     """
     return archive({"[Content_Types].xml": "", **dict.fromkeys(noms, "")})
+
+
+def fichier_d_essai(mime: str) -> tuple[str, bytes]:
+    """Donne un fichier d'un genre, que l'application accepte.
+
+    Args:
+        mime: Le genre, comme « application/pdf ».
+
+    Returns:
+        Son nom et son contenu.
+
+    Raises:
+        LookupError: Ce genre n'a pas encore d'exemple ici.
+    """
+    texte = "Numéro;Montant\nF-1;12,50\n".encode()
+    contenus = {
+        genres.PDF: PDF,
+        genres.JPEG: JPEG,
+        genres.PNG: PNG,
+        genres.WEBP: WEBP,
+        genres.WORD: document("word/document.xml"),
+        genres.EXCEL: document("xl/workbook.xml"),
+        genres.ODT: archive({"mimetype": genres.ODT.mime}),
+        genres.ODS: archive({"mimetype": genres.ODS.mime}),
+        genres.TEXTE: texte,
+        genres.CSV: texte,
+    }
+    genre = genres.PAR_MIME[mime]
+    return f"essai{genre.extensions[0]}", contenus[genre]
 
 
 def photo_situee(sens: int = 6, *, petit: bool = False) -> bytes:

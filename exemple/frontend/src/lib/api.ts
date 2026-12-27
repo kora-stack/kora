@@ -125,6 +125,55 @@ export async function envoyer<Reponse = undefined>(
 }
 
 /**
+ * Envoie un fichier, et dit au fur et à mesure où il en est.
+ *
+ * Une page se sert plutôt de `ChampFichiers`, qui montre la barre et garde la liste.
+ *
+ * @typeParam Reponse - Forme de la réponse, comme pour {@link lire}.
+ * @param chemin - Adresse sans nom de serveur, comme « /api/factures/fichiers/scan ».
+ * @param fichier - Le fichier.
+ * @param suivi - Ce que la page veut savoir et faire pendant l'envoi.
+ * @param suivi.avancer - Reçoit la part déjà partie, de 0 à 1.
+ * @param suivi.signal - Permet d'abandonner l'envoi.
+ * @returns Le contenu de la réponse.
+ * @throws {@link ErreurApi} dans les mêmes cas que {@link lire}.
+ * @example
+ * ```ts
+ * const joint = await envoyerFichier<FichierJoint>(adresse, fichier, { avancer: setPart });
+ * ```
+ */
+export async function envoyerFichier<Reponse>(
+  chemin: string,
+  fichier: File,
+  suivi: { avancer?: (part: number) => void; signal?: AbortSignal } = {},
+): Promise<Reponse> {
+  const reponse = await new Promise<Response>((rendre, refuser) => {
+    // « fetch » ne dit pas ce qui est déjà parti : sur un réseau lent, la page semblerait figée.
+    const envoi = new XMLHttpRequest();
+    envoi.open("POST", chemin);
+    envoi.setRequestHeader("content-type", fichier.type || "application/octet-stream");
+    // Un en-tête n'admet pas les accents.
+    envoi.setRequestHeader("x-nom-du-fichier", encodeURIComponent(fichier.name));
+    envoi.upload.onprogress = ({ loaded, total }) => {
+      suivi.avancer?.(total > 0 ? loaded / total : 0);
+    };
+    envoi.onload = () => {
+      const headers = { "content-type": envoi.getResponseHeader("content-type") ?? "" };
+      rendre(new Response(envoi.responseText, { status: envoi.status, headers }));
+    };
+    envoi.onerror = envoi.onabort = () => {
+      refuser(new ErreurApi("L'envoi a été coupé."));
+    };
+    suivi.signal?.addEventListener("abort", () => {
+      envoi.abort();
+    });
+    if (suivi.signal?.aborted) refuser(new ErreurApi("L'envoi a été coupé."));
+    else envoi.send(fichier);
+  });
+  return (await lireLaReponse(reponse)) as Reponse;
+}
+
+/**
  * Crée le numéro d'un envoi, que personne d'autre n'aura.
  *
  * `crypto.randomUUID` ferait la même chose, mais le navigateur ne le donne qu'en HTTPS : il
@@ -159,6 +208,18 @@ async function demander(chemin: string, options: RequestInit): Promise<unknown> 
     // fetch n'échoue qu'ici : coupure du réseau, serveur arrêté, ou demande annulée.
     throw new ErreurApi("Le serveur ne répond pas.", undefined, { cause });
   }
+  return lireLaReponse(reponse);
+}
+
+/**
+ * Lit la réponse à une demande. Un refus qui change la suite, comme une session finie, est suivi
+ * d'effet.
+ *
+ * @param reponse - La réponse.
+ * @returns Son contenu, ou `undefined` si elle est vide.
+ * @throws {@link ErreurApi} si elle dit un refus, ou si elle est illisible.
+ */
+async function lireLaReponse(reponse: Response): Promise<unknown> {
   if (!reponse.ok) {
     const erreur = await expliquer(reponse);
     // L'erreur est rendue quand même : la page garde la main jusqu'à son départ.
@@ -186,8 +247,12 @@ async function demander(chemin: string, options: RequestInit): Promise<unknown> 
  */
 async function expliquer(reponse: Response): Promise<ErreurApi> {
   if (reponse.headers.get("content-type")?.startsWith("application/problem+json")) {
-    const probleme = (await reponse.json()) as Probleme;
-    return new ErreurApi(probleme.detail, probleme);
+    try {
+      const probleme = (await reponse.json()) as Probleme;
+      return new ErreurApi(probleme.detail, probleme);
+    } catch {
+      // Coupée en route. Le code HTTP dit encore quelque chose.
+    }
   }
   return new ErreurApi(`Le serveur a répondu avec le code ${String(reponse.status)}.`);
 }

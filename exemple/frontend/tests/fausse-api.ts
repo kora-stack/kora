@@ -1,5 +1,5 @@
 /** Fausse API et fausse adresse, communes aux tests des pages. */
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import type { Suivi } from "@/contrats/commun";
@@ -152,6 +152,90 @@ export async function choisirLien(libelle: string, nom: string | RegExp) {
 }
 
 /**
+ * Envoi d'un fichier : il reçoit les mêmes réponses que « fetch ». Le contenu n'est pas lu ; le test
+ * retrouve le nom du fichier parmi les demandes reçues.
+ */
+class FauxEnvoi {
+  upload: { onprogress?: (avancee: { loaded: number; total: number }) => void } = {};
+  onload?: () => void;
+  onerror?: () => void;
+  onabort?: () => void;
+  status = 0;
+  responseText = "";
+  #demande = "";
+  #type = "";
+  #abandonne = false;
+
+  /**
+   * Retient l'adresse.
+   *
+   * @param methode - Méthode HTTP.
+   * @param chemin - Adresse.
+   */
+  open(methode: string, chemin: string) {
+    this.#demande = `${methode} ${chemin}`;
+  }
+
+  /** Ne retient rien : aucun test n'en dépend. */
+  setRequestHeader() {
+    return;
+  }
+
+  /**
+   * Donne le genre de la réponse.
+   *
+   * @returns Son « content-type ».
+   */
+  getResponseHeader() {
+    return this.#type;
+  }
+
+  /**
+   * Envoie le fichier, puis reçoit la réponse prévue. Une réponse qui échoue vaut une coupure.
+   *
+   * @param fichier - Le fichier.
+   */
+  send(fichier: File) {
+    essai.recues.push([this.#demande, fichier.name]);
+    const prevue = essai.reponses[this.#demande];
+    const reponse = Array.isArray(prevue) ? prevue.shift() : prevue;
+    if (!reponse) throw new Error(`envoi imprévu : ${this.#demande}`);
+    this.upload.onprogress?.({ loaded: fichier.size / 2, total: fichier.size });
+    void Promise.resolve()
+      .then(reponse)
+      .then(async (rendue) => {
+        this.status = rendue.status;
+        this.#type = rendue.headers.get("content-type") ?? "";
+        this.responseText = await rendue.text();
+        if (!this.#abandonne) this.onload?.();
+      })
+      .catch(() => {
+        if (!this.#abandonne) this.onerror?.();
+      });
+  }
+
+  /** Abandonne l'envoi. */
+  abort() {
+    this.#abandonne = true;
+    this.onabort?.();
+  }
+}
+
+/**
+ * Choisit des fichiers dans un `ChampFichiers`, une fois qu'il est prêt.
+ *
+ * @param libelle - Texte de son libellé.
+ * @param fichiers - Les fichiers.
+ */
+export async function choisirFichiers(libelle: string, ...fichiers: File[]) {
+  const champ = screen.getByLabelText<HTMLInputElement>(new RegExp(`^${RegExp.escape(libelle)}`));
+  await waitFor(() => {
+    if (champ.ariaDisabled !== "false") throw new Error("le champ n'est pas prêt");
+  });
+  fireEvent.change(champ, { target: { files: fichiers } });
+}
+
+/**
  * Clique sur un bouton, une fois qu'il est là.
  *
  * @param nom - Son texte.
@@ -176,6 +260,7 @@ beforeEach(() => {
       return Promise.resolve(reponse());
     }),
   );
+  vi.stubGlobal("XMLHttpRequest", FauxEnvoi);
   vi.stubGlobal("isSecureContext", true);
   // jsdom n'ouvre pas les fenêtres : les parcours de e2e/ essaient les vraies.
   HTMLDialogElement.prototype.showModal = function () {

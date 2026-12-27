@@ -1,9 +1,10 @@
 """Table qui dit quels fichiers sont joints à quel élément d'un module, à créer dans une migration.
 
 Example:
-    La migration des factures ::
+    La migration des factures, dont le contrat signé ne se montre pas à tous ::
 
         creer_les_fichiers("factures")
+        reserver_les_fichiers("factures", "contrat", droit="factures.contrat")
 
     Leur « depot.py » ::
 
@@ -19,7 +20,44 @@ from sqlalchemy.orm import Mapped
 
 from app.base.audit import tenir_le_journal
 from app.base.modeles import DuClient
-from app.base.tables import creer_table_du_client
+from app.base.tables import (
+    CHEMIN,
+    COMPTE_COURANT,
+    LIMITES,
+    RESERVE,
+    citer,
+    creer_table_du_client,
+    texte_sql,
+)
+
+PREFIXE = "fichiers_de_"
+"""Début du nom de la table des fichiers d'un module."""
+
+# Contrairement à « kora_reserver », rien n'est corrigé en silence : « joindre » ne touche aux
+# fichiers d'un champ que si la saisie le demande.
+_RESERVER = f"""
+create or replace function public.kora_reserver_les_fichiers() returns trigger
+language plpgsql {CHEMIN}
+as $$
+declare
+    droits jsonb := nullif(current_setting('{LIMITES}', true), '')::jsonb;
+begin
+    -- L'élément s'efface pour de bon, et ses liens avec lui : ce n'est pas retirer un fichier. Un
+    -- ordre donné directement à cette table est toujours à la profondeur 1.
+    if tg_op = 'DELETE' and pg_trigger_depth() > 1 then
+        return old;
+    end if;
+    if {COMPTE_COURANT} is not null
+        and tg_argv[1] in (old.champ, new.champ)
+        and droits ->> tg_argv[0] is distinct from 'toutes'
+        and droits ->> '*' is distinct from 'toutes'
+    then
+        raise exception 'champ réservé' using errcode = '{RESERVE}', detail = tg_argv[1];
+    end if;
+    return coalesce(new, old);
+end
+$$
+"""
 
 
 class Joint(DuClient):
@@ -50,7 +88,7 @@ def creer_les_fichiers(table: str) -> None:
     Args:
         table: Nom de la table du module, créée par « creer_table_du_client ».
     """
-    nom = f"fichiers_de_{table}"
+    nom = PREFIXE + table
     creer_table_du_client(
         nom,
         sa.Column("element_id", sa.Uuid, nullable=False),
@@ -71,3 +109,55 @@ def creer_les_fichiers(table: str) -> None:
     op.create_index(None, nom, ["tenant_id", "element_id"])
     # Dans l'histoire de l'élément : « a ajouté scan2.jpg ».
     tenir_le_journal(nom, nom="nom", element="element_id", ignores=("rang",))
+
+
+def reserver_les_fichiers(table: str, champ: str, *, droit: str) -> None:
+    """Réserve les fichiers d'un champ à qui a un droit, comme le contrat signé d'un bail.
+
+    À appeler dans une migration, après « creer_les_fichiers ». Sans ce droit, personne n'en ajoute
+    ni n'en retire, même par une route qui l'oublierait : l'API répond 422 sur ce champ. Supprimer
+    l'élément entier reste permis à qui en a le droit.
+
+    Cette fonction protège l'écriture. Pour la lecture, le contrat porte « x-droit » sur ce champ,
+    et la route qui rend le fichier demande ce droit. Le module déclare enfin le droit, avec
+    « champ ».
+
+    Args:
+        table: Nom de la table du module, comme « baux ».
+        champ: Nom du champ, comme « contrat ».
+        droit: Droit de voir et de changer ces fichiers.
+    """
+    op.execute(_RESERVER)
+    arguments = f"{texte_sql(droit)}, {texte_sql(champ)}"
+    op.execute(
+        f"create trigger {citer(f'kora_reserver_{champ}')} "
+        f"before insert or update or delete on {citer(PREFIXE + table)} for each row "
+        f"execute function public.kora_reserver_les_fichiers({arguments})"
+    )
+
+
+def ne_plus_reserver_les_fichiers(table: str, champ: str) -> None:
+    """Défait « reserver_les_fichiers ». Inutile si la même migration retire la table des fichiers.
+
+    Args:
+        table: Nom de la table du module.
+        champ: Nom du champ.
+    """
+    op.execute(f"drop trigger {citer(f'kora_reserver_{champ}')} on {citer(PREFIXE + table)}")
+
+
+def oublier_les_fichiers(table: str, champ: str) -> None:
+    """Détache tous les fichiers d'un champ, chez tous les clients.
+
+    À appeler dans « downgrade », pour un champ dont la table sert encore à un autre. Les fichiers
+    eux-mêmes s'effacent au ménage suivant (app/fichiers/menage.py).
+
+    Args:
+        table: Nom de la table du module.
+        champ: Nom du champ.
+    """
+    nom = citer(PREFIXE + table)
+    # La règle de séparation cacherait toutes les lignes : une migration n'agit pour aucun client.
+    op.execute(f"alter table {nom} no force row level security")
+    op.execute(f"delete from {nom} where champ = {texte_sql(champ)}")  # noqa: S608
+    op.execute(f"alter table {nom} force row level security")

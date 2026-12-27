@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  type ReactElement,
   type ReactNode,
   type Ref,
   useCallback,
@@ -608,9 +609,12 @@ export interface Description {
   /**
    * Ses autres champs : le libellé, puis la valeur prête à lire. Une valeur null n'est pas
    * montrée. « long » pour un texte de plusieurs lignes : il vient après les autres, et seul son
-   * début se voit.
+   * début se voit. Pour des fichiers, la valeur vient de `montrerFichiers`.
    */
-  details: (readonly [libelle: string, valeur: string | null, taille?: "long"])[];
+  details: (
+    | readonly [libelle: string, valeur: string | null, taille?: "long"]
+    | readonly [libelle: string, valeur: ReactElement | null]
+  )[];
   /** Qui l'a ajouté, changé ou supprimé, d'après la base. Absent : la ligne n'en dit rien. */
   suivi?: Suivi;
   /** Vrai pour « une facture » : « Ajoutée par… ». */
@@ -665,7 +669,7 @@ export function Ligne({
             {details.map(
               ([libelle, valeur, taille]) =>
                 valeur !== null &&
-                (taille === "long" ? (
+                (taille === "long" && typeof valeur === "string" ? (
                   <TexteLong key={libelle} libelle={libelle} texte={valeur} />
                 ) : (
                   // À la suite, comme une phrase : un libellé long passe à la ligne sur un téléphone.

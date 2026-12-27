@@ -7,7 +7,6 @@ import pytest
 
 from app.comptes import motdepasse
 from app.comptes.motdepasse import MotDePasseRefuseError, convient, empreinte, verifier_regles
-from app.projet import IDENTIFIANT
 
 BON = "le chat dort sur le toit"
 EMAIL = "awa.kone@exemple.ci"
@@ -28,7 +27,6 @@ def test_accepte_une_phrase_sans_majuscule_ni_chiffre() -> None:
         ("aaaaaaaaaaaaaa", "courant"),
         ("awa.kone@exemple.ci", "e-mail"),
         ("Awa.Kone12345", "e-mail"),
-        (f"{IDENTIFIANT}-{IDENTIFIANT}-1", "nom de l'application"),
     ],
 )
 def test_refuse_en_disant_pourquoi(mot_de_passe: str, raison: str) -> None:
@@ -36,6 +34,13 @@ def test_refuse_en_disant_pourquoi(mot_de_passe: str, raison: str) -> None:
         verifier_regles(mot_de_passe, EMAIL)
 
     assert mot_de_passe not in str(refus.value)
+
+
+def test_refuse_le_nom_de_l_application(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Pas celui de ce projet : trop court, il serait refusé pour sa longueur.
+    monkeypatch.setattr(motdepasse, "IDENTIFIANT", "guichet")
+    with pytest.raises(MotDePasseRefuseError, match="nom de l'application"):
+        verifier_regles("guichet-guichet-1", EMAIL)
 
 
 def test_une_adresse_courte_ne_gene_pas() -> None:

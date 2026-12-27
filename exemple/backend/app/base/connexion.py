@@ -174,6 +174,7 @@ class Base:
 
     Attributes:
         prete: Vrai si la base répond, est à jour et sépare bien les clients.
+        raison: Pourquoi elle ne l'est pas, pour l'administrateur. Vide si elle l'est.
         au_retour: Travail à faire à chaque retour de la base, avant toute demande, et au
             démarrage. Il reçoit de quoi ouvrir une session.
         portees: Droits qu'un rôle peut limiter à certains éléments, donnés par « creer_api ».
@@ -196,7 +197,7 @@ class Base:
         self.au_retour: Callable[[OuvrirSession], Awaitable[None]] | None = None
         self.abonnements: Sequence[Abonnement] | None = None
         self._adresse = adresse
-        self._raison = ""
+        self.raison = ""
         self._reprise: asyncio.Task[None] | None = None
         self._moteur = create_async_engine(
             "postgresql+asyncpg://",
@@ -325,7 +326,7 @@ class Base:
                 self._signaler(f"reprise après la panne impossible : {erreur!r}")
                 return
         # Rien n'attend entre les deux : aucune demande ne se glisse après « au_retour ».
-        self.prete, self._raison = True, ""
+        self.prete, self.raison = True, ""
         journal.info("✓ Base de données prête")
 
     async def _reprendre(self) -> None:
@@ -347,8 +348,8 @@ class Base:
             raison: Ce qui ne va pas, pour l'administrateur.
         """
         self.prete = False
-        if raison != self._raison:
-            self._raison = raison
+        if raison != self.raison:
+            self.raison = raison
             journal.warning("✗ Base de données : %s", raison)
 
     def _perdre(self, erreur: Exception) -> None:

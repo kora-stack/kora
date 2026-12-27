@@ -10,6 +10,8 @@ Le manuel de Kora Stack est dans `kora`, à sa version exacte et sans internet. 
 
 Pour savoir qui dépend de quoi avant de changer un module, lance `kora carte --json` : modules, routes, droits, tables et pages, avec le fichier et la ligne de chaque route et de chaque table. `demande_par` et `ecoute_par` nomment les modules que ton changement touche.
 
+Pour regarder une page remplie, lance `kora demo` : elle ajoute des exemples à la base de développement, et `kora demo --effacer` les retire. N'écris pas de script qui remplit la base.
+
 ## État du projet
 
 Le projet contient une application de départ : `backend/` (API FastAPI), `frontend/` (pages Next.js) et `contrats/` (OpenAPI). Les données vont dans PostgreSQL, que `kora dev` et `kora test` lancent. La connexion des personnes y est (`backend/app/comptes/`, pages `/connexion/`, `/activer/` et `/compte/`). Chaque compte porte un rôle, et chaque rôle des droits (`backend/app/droits/`, pages `/utilisateurs/` et `/roles/`). L'intégration continue est dans `.github/workflows/ci.yml`. L'image Docker n'y est pas encore. Ne présente jamais comme disponible une commande ou un composant qui n'existe pas encore.

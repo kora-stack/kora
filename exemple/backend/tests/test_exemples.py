@@ -1,0 +1,142 @@
+"""Valeurs de « kora demo » : elles se lisent comme de vraies données, et n'en sont pas."""
+
+import datetime
+import re
+from decimal import Decimal
+
+import pytest
+
+from outils.exemples import Champ, Tirage
+
+JOUR = datetime.date(2026, 12, 26)
+
+
+def valeurs(champ: Champ, module: str = "factures", element: str = "une facture") -> list[object]:
+    """Tire quarante valeurs d'un champ.
+
+    Args:
+        champ: Le champ.
+        module: Son module.
+        element: Nom d'un élément.
+
+    Returns:
+        Les valeurs.
+    """
+    tirage = Tirage(module, element, JOUR)
+    return [tirage.element_numero(n, [champ], {"clients": ["a", "b"]})["x"] for n in range(1, 41)]
+
+
+@pytest.mark.parametrize(
+    ("libelle", "forme"),
+    [
+        ("Numéro", r"F-2026-\d{3}"),
+        ("Numéro du client", r"F-2026-\d{3}"),
+        ("N° de dossier", r"F-2026-\d{3}"),
+        ("Référence", r"F-2026-\d{3}"),
+        ("Téléphone", r"00 00 00 00 \d\d"),
+        ("Adresse e-mail", r"[a-z.]+\d+@exemple\.test"),
+        ("Adresse", r"\d+, .+, [A-Z].+"),
+        ("Prénom", r"[A-Z][\w-]+"),
+        ("Patient", r"[A-Z][\w-]+ [A-Z].+"),
+        ("Groupe sanguin", r"Groupe sanguin \d+"),
+        ("Code postal", r"BP \d+"),
+        ("Nombre d'enfants", r"\d+"),
+        # « nom » et « mobile » n'y sont que des morceaux de mots.
+        ("Autonomie", r"Autonomie \d+"),
+        ("Dénomination", r"Dénomination \d+"),
+        ("Automobile", r"Automobile \d+"),
+    ],
+)
+def test_un_texte_suit_son_libelle(libelle: str, forme: str) -> None:
+    for valeur in valeurs(Champ("x", libelle, "texte")):
+        assert re.fullmatch(forme, str(valeur)), valeur
+
+
+def test_un_numero_ne_sert_qu_une_fois() -> None:
+    numeros = valeurs(Champ("x", "Référence", "texte"), "bons-de-commande", "un bon de commande")
+    assert numeros[0] == "BDC-2026-001"
+    assert len(set(numeros)) == len(numeros)
+
+
+def test_une_somme_un_nombre_et_un_choix_conviennent_au_contrat() -> None:
+    assert all(re.fullmatch(r"\d+\.00", str(v)) for v in valeurs(Champ("x", "Montant", "argent")))
+    assert all(isinstance(v, int) and v > 0 for v in valeurs(Champ("x", "Quantité", "entier")))
+    assert set(valeurs(Champ("x", "Statut", "choix", codes=("a", "b")))) == {"a", "b"}
+    assert set(valeurs(Champ("x", "Payée", "oui-non"))) == {True, False}
+    assert set(valeurs(Champ("x", "Année", "entier"))) <= set(range(2021, 2027))
+
+
+def test_les_dates_se_tiennent() -> None:
+    champs = [
+        Champ("jour", "Date", "date"),
+        Champ("fin", "Échéance", "date"),
+        Champ("ne", "Né le", "date"),
+    ]
+    tirage = Tirage("factures", "une facture", JOUR)
+    precedent = datetime.date.min
+    for rang in range(1, 41):
+        element = tirage.element_numero(rang, champs, {})
+        jour, fin, ne = (datetime.date.fromisoformat(str(element[c.nom])) for c in champs)
+        assert ne.year < jour.year - 17
+        assert JOUR - datetime.timedelta(days=90) <= jour <= JOUR
+        assert jour < fin <= jour + datetime.timedelta(days=60)
+        # Le plus récent vient en dernier : la liste le montre en premier.
+        assert precedent <= jour
+        precedent = jour
+    assert precedent == JOUR
+
+
+def test_un_champ_facultatif_reste_parfois_vide_un_autre_jamais() -> None:
+    assert None in valeurs(Champ("x", "Remarque", "texte-long", facultatif=True))
+    assert None not in valeurs(Champ("x", "Remarque", "texte-long"))
+
+
+def test_un_lien_designe_ce_qui_existe() -> None:
+    assert set(valeurs(Champ("x", "Client", "lien", cible="clients"))) == {"a", "b"}
+    vide = valeurs(Champ("x", "Médecin", "lien", facultatif=True, cible="medecins"))
+    assert set(vide) == {None}
+
+
+def test_les_memes_valeurs_reviennent_et_un_module_ne_change_pas_les_autres() -> None:
+    champ = Champ("x", "Patient", "texte")
+    assert valeurs(champ) == valeurs(champ)
+    assert valeurs(champ) != valeurs(champ, "relances")
+
+
+def test_un_element_refuse_change_de_numero_de_nom_et_de_date() -> None:
+    champs = [Champ("x", "Numéro", "texte"), Champ("jour", "Date", "date")]
+    tirage = Tirage("factures", "une facture", JOUR)
+    premier, second, troisieme = (tirage.element_numero(3, champs, {}, n) for n in range(3))
+    assert (premier["x"], second["x"]) == ("F-2026-003", "F-2026-043")
+    assert str(premier["jour"]) < str(second["jour"]) < str(troisieme["jour"]) < str(JOUR)
+    # Il y a peu de structures : leur nom peut être ce qui est déjà pris.
+    clients = Tirage("clients", "un client", JOUR)
+    nom = [Champ("x", "Nom", "texte")]
+    assert len({str(clients.element_numero(1, nom, {}, essai)["x"]) for essai in range(1, 40)}) > 30
+
+
+def test_un_patient_n_est_pas_son_medecin() -> None:
+    champs = [Champ("a", "Patient", "texte"), Champ("b", "Médecin", "texte")]
+    tirage = Tirage("rendez-vous", "un rendez-vous", JOUR, 300)
+    assert all(e["a"] != e["b"] for n in range(300) if (e := tirage.element_numero(n, champs, {})))
+
+
+def test_un_produit_ne_porte_pas_le_nom_d_une_personne() -> None:
+    noms = valeurs(Champ("x", "Nom", "texte"), "produits", "un produit frais")
+    assert noms[0] == "Produit frais 1"
+
+
+def test_un_prix_de_vente_depasse_un_prix_d_achat() -> None:
+    champs = [Champ("a", "Prix d'achat", "argent"), Champ("b", "Prix de vente", "argent")]
+    tirage = Tirage("produits", "un produit", JOUR)
+    for rang in range(1, 41):
+        element = tirage.element_numero(rang, champs, {})
+        assert Decimal(str(element["b"])) >= Decimal(str(element["a"]))
+
+
+def test_une_marge_est_plus_petite_que_son_montant() -> None:
+    champs = [Champ("montant", "Montant", "argent"), Champ("marge", "Marge", "argent")]
+    tirage = Tirage("factures", "une facture", JOUR)
+    for rang in range(1, 41):
+        element = tirage.element_numero(rang, champs, {})
+        assert 0 < Decimal(str(element["marge"])) < Decimal(str(element["montant"])) / 2

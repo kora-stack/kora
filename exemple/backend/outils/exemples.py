@@ -1,0 +1,349 @@
+"""Valeurs de démonstration, choisies d'après le nom et le type de chaque champ.
+
+« Montant » reçoit une somme, « Téléphone » un numéro, « Échéance » une date proche. Tout est
+inventé : aucun numéro n'est attribué, et les adresses finissent par « .test », que personne ne
+peut acheter. La même demande donne toujours les mêmes valeurs, pour que deux captures d'écran se
+ressemblent. Seules les dates suivent le jour où la commande est lancée.
+"""
+
+import datetime
+import random
+import re
+import unicodedata
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+
+PRENOMS = (
+    "Awa", "Koffi", "Aminata", "Yao", "Mariam", "Issa", "Adjoua", "Moussa", "Fatou", "Kouassi",
+    "Thérèse", "Ibrahim", "Akissi", "Seydou", "Rokia", "Jean-Marc", "Nafissatou", "Didier",
+)  # fmt: skip
+NOMS = (
+    "Koné", "Yao", "Traoré", "Kouamé", "Diallo", "N'Guessan", "Coulibaly", "Bamba", "Ouattara",
+    "Touré", "Aka", "Cissé", "Konan", "Sangaré", "Gnagne", "Diabaté",
+)  # fmt: skip
+STRUCTURES = (
+    "Clinique Sainte-Thérèse", "Pharmacie du Marché", "Garage Koffi et fils", "École Les Palmiers",
+    "Boulangerie de la Gare", "Quincaillerie du Pont", "Hôtel des Lagunes", "Transports Bandama",
+    "Coopérative de Daloa", "Imprimerie du Plateau", "Menuiserie Yao", "Librairie de l'Avenir",
+    "Restaurant Chez Adjoua", "Laboratoire Espérance", "Pressing Deux Vallons", "Ferme du Comoé",
+)  # fmt: skip
+VILLES = (
+    "Abidjan", "Bouaké", "Yamoussoukro", "Korhogo", "Daloa", "San-Pédro", "Man", "Gagnoa",
+)  # fmt: skip
+QUARTIERS = ("quartier Commerce", "rue du Marché", "avenue des Palmiers", "près de la gare")
+OBJETS = (
+    "Fournitures de bureau", "Entretien annuel", "Réparation de la climatisation",
+    "Livraison du matériel", "Consultation de suivi", "Formation du personnel",
+    "Location de la salle", "Remplacement des ampoules", "Contrôle technique",
+)  # fmt: skip
+PHRASES = (
+    "Vu avec la personne au téléphone.", "À rappeler en début de semaine.",
+    "Tout est en ordre, rien à signaler.", "Le document signé est dans le dossier.",
+    "Préfère être jointe l'après-midi.", "Deuxième passage prévu le mois prochain.",
+)  # fmt: skip
+
+LIBELLES: Sequence[tuple[str, str]] = (
+    (r"\be-?mails?\b|\bmails?\b|\bcourriels?\b", "courriel"),
+    (r"\btelephones?\b|\btel\b|\bmobile\b|\bportable\b|\bwhatsapp\b", "telephone"),
+    (r"\bprenoms?\b", "prenom"),
+    (r"\bcode postal\b|\bboite postale\b|\bbp\b", "boite"),
+    (
+        r"\bnumero\b|\bn°|\bno\b|\breference\b|\bref\b|\bcode\b|\bmatricule\b"
+        r"|\bimmatriculation\b",
+        "numero",
+    ),
+    (r"\badresse\b|\bdomicile\b", "adresse"),
+    (r"\bville\b|\bcommune\b|\blieu\b|\blocalite\b", "ville"),
+    (
+        r"\bobjet\b|\btitre\b|\bsujet\b|\bmotif\b|\bdesignation\b|\bintitule\b|\blibelle\b"
+        r"|\bdescription\b",
+        "objet",
+    ),
+    (r"\bnombre\b|\bquantite\b", "nombre"),
+    (
+        r"\bnoms?\b|\bclient|\bpatient|\bfournisseur|\bresponsable\b|\bcontact\b|\bmedecin\b"
+        r"|\beleve\b|\bagent\b",
+        "nom",
+    ),
+)
+"""Ce que dit un libellé sans accents ni majuscules, et ce qu'il reçoit. Le premier trouvé compte :
+« Numéro du client » est un numéro."""
+
+CHOSES = re.compile(
+    r"produit|article|piece|materiel|equipement|salle|chambre|service|categorie|stock|medicament"
+    r"|vehicule|machine|formation|projet"
+)
+"""Éléments dont le « Nom » n'est pas celui d'une personne."""
+
+PARTS = re.compile(r"marge|remise|reduction|rabais|taxe|\btva\b|avance|acompte|frais|penalite")
+"""Sommes qui sont une petite part de la première. Une autre lui ressemble, comme un prix de vente
+à côté d'un prix d'achat."""
+
+
+@dataclass(frozen=True)
+class Champ:
+    """Un champ d'un module, tel que son module.json le décrit.
+
+    Attributes:
+        nom: Son nom dans le contrat.
+        libelle: Son nom à l'écran.
+        type: « texte », « argent », « date »… comme pour « kora module add ».
+        facultatif: Vrai s'il peut rester vide.
+        codes: Pour un choix, les valeurs que le contrat admet.
+        cible: Pour un lien, l'identifiant du module désigné.
+    """
+
+    nom: str
+    libelle: str
+    type: str
+    facultatif: bool = False
+    codes: Sequence[str] = ()
+    cible: str = ""
+
+
+@dataclass
+class Tirage:
+    """Donne les valeurs d'un module, l'une après l'autre.
+
+    Attributes:
+        module: Identifiant du module. Il choisit la suite : ajouter un module ne change pas les
+            valeurs des autres.
+        element: Nom d'un élément, comme « une facture ».
+        jour: Le jour autour duquel sont les dates.
+        nombre: Combien d'éléments vont suivre. Leurs dates avancent sur trois mois, jusqu'à ce
+            jour : le dernier ajouté est aussi le plus récent.
+    """
+
+    module: str
+    element: str
+    jour: datetime.date
+    nombre: int = 40
+    _hasard: random.Random = field(init=False, repr=False)
+    _somme: int = field(init=False, repr=False, default=0)
+    _personnes: list[str] = field(init=False, repr=False, default_factory=list[str])
+
+    def __post_init__(self) -> None:
+        """Prépare la suite des valeurs."""
+        # Rien de secret ici : la suite doit au contraire être la même chaque fois.
+        self._hasard = random.Random(self.module)  # noqa: S311
+
+    def element_numero(
+        self,
+        rang: int,
+        champs: Sequence[Champ],
+        liens: Mapping[str, Sequence[str]],
+        essai: int = 0,
+    ) -> dict[str, object]:
+        """Remplit un élément.
+
+        Args:
+            rang: Son numéro, à partir de 1.
+            champs: Champs du module.
+            liens: Pour chaque module désigné, les identifiants de ses éléments. Un module vide ou
+                absent laisse le champ vide.
+            essai: Combien de fois cet élément a déjà été refusé. Il reçoit alors un autre numéro et
+                un autre nom, peut-être déjà pris, et une date plus proche du jour.
+
+        Returns:
+            La saisie, telle que l'API la reçoit.
+        """
+        # La première personne d'un élément donne aussi son prénom et son courriel.
+        personne = self._personne()
+        self._personnes = []
+        jours = 90 * (self.nombre - rang) // self.nombre
+        debut = self.jour - datetime.timedelta(days=jours // (3**essai))
+        rang += essai * self.nombre
+        self._somme = 0
+        return {champ.nom: self._valeur(champ, rang, personne, debut, liens) for champ in champs}
+
+    def _personne(self) -> str:
+        """Invente une personne.
+
+        Returns:
+            Son nom complet.
+        """
+        return f"{self._hasard.choice(PRENOMS)} {self._hasard.choice(NOMS)}"
+
+    def _autre_personne(self, premiere: str) -> str:
+        """Donne une personne à un champ : jamais deux fois la même dans un élément.
+
+        Args:
+            premiere: Celle de l'élément, pour le premier champ qui en demande une.
+
+        Returns:
+            Son nom complet. Un patient n'est pas son propre médecin.
+        """
+        nom = premiere
+        while nom in self._personnes:
+            nom = self._personne()
+        self._personnes.append(nom)
+        return nom
+
+    def _valeur(
+        self,
+        champ: Champ,
+        rang: int,
+        personne: str,
+        debut: datetime.date,
+        liens: Mapping[str, Sequence[str]],
+    ) -> object:
+        """Choisit la valeur d'un champ.
+
+        Args:
+            champ: Le champ.
+            rang: Numéro de l'élément.
+            personne: Nom complet de la personne de cet élément.
+            debut: Date de l'élément. Une échéance vient après.
+            liens: Identifiants que les liens peuvent désigner.
+
+        Returns:
+            La valeur, en JSON. « null » pour un champ facultatif laissé vide.
+        """
+        # Tiré même s'il ne sert pas : un champ devenu obligatoire ne décale pas la suite.
+        vide = self._hasard.random() < 0.2
+        cles = list(liens.get(champ.cible, ()))
+        if champ.facultatif and (vide or (champ.type == "lien" and not cles)):
+            return None
+        hasard, dit = self._hasard, simplifier(champ.libelle)
+        match champ.type:
+            case "entier":
+                return self._entier(dit)
+            case "argent":
+                return f"{self._argent(dit)}.00"
+            case "date":
+                return self._date(dit, debut).isoformat()
+            case "oui-non":
+                return hasard.random() < 0.6
+            case "choix":
+                return hasard.choice(list(champ.codes))
+            case "lien":
+                return hasard.choice(cles) if cles else None
+            case "texte-long":
+                return "\n".join(hasard.sample(PHRASES, 2))
+            case _:
+                return self._texte(champ, dit, rang, personne, debut.year)
+
+    def _argent(self, dit: str) -> int:
+        """Choisit une somme ronde.
+
+        Args:
+            dit: Libellé simplifié.
+
+        Returns:
+            La première d'un élément est son montant. Les suivantes en dépendent : une remise en est
+            une petite part, un autre prix est un peu plus haut.
+        """
+        if self._somme:
+            part = (5, 30) if PARTS.search(dit) else (110, 160)
+            return max(500, self._somme * self._hasard.randint(*part) // 100 // 500 * 500)
+        self._somme = self._hasard.randint(10, 400) * 500
+        return self._somme
+
+    def _entier(self, dit: str) -> int:
+        """Choisit un nombre entier.
+
+        Args:
+            dit: Libellé simplifié.
+
+        Returns:
+            Une année pour « Année », un âge pour « Âge », sinon une petite quantité.
+        """
+        if re.search(r"\bannee\b", dit):
+            return self.jour.year - self._hasard.randint(0, 5)
+        if re.search(r"\bage\b", dit):
+            return self._hasard.randint(18, 80)
+        return self._hasard.randint(1, 40)
+
+    def _date(self, dit: str, debut: datetime.date) -> datetime.date:
+        """Choisit une date.
+
+        Args:
+            dit: Libellé simplifié.
+            debut: Date de l'élément.
+
+        Returns:
+            Une naissance d'il y a longtemps, une échéance après le début, ou le début lui-même.
+        """
+        if re.search(r"naissance|\bnee?\b", dit):
+            return self.jour - datetime.timedelta(days=self._hasard.randint(18 * 366, 80 * 365))
+        if re.search(r"echeance|limite|\bfin\b|expir|livraison|retour|prochain", dit):
+            return debut + datetime.timedelta(days=self._hasard.choice((15, 30, 45, 60)))
+        return debut
+
+    def _texte(self, champ: Champ, dit: str, rang: int, personne: str, annee: int) -> str:
+        """Choisit un texte d'une ligne.
+
+        Args:
+            champ: Le champ.
+            dit: Son libellé simplifié.
+            rang: Numéro de l'élément.
+            personne: Nom complet de la personne de cet élément.
+            annee: Celle de sa date.
+
+        Returns:
+            Le texte. Un libellé inconnu y est repris, avec le numéro de l'élément.
+        """
+        hasard = self._hasard
+        genre = next((genre for motif, genre in LIBELLES if re.search(motif, dit)), "")
+        match genre:
+            case "courriel":
+                nom = re.sub(r"[^a-z]+", ".", simplifier(personne)).strip(".")
+                return f"{nom}{rang}@exemple.test"
+            case "telephone":
+                # « 00 » : aucun opérateur ne donne ces numéros.
+                return f"00 00 00 {rang // 100:02d} {rang % 100:02d}"
+            case "prenom":
+                return personne.split(" ")[0]
+            case "numero":
+                return f"{_initiales(self.element)}-{annee}-{rang:03d}"
+            case "adresse":
+                return (
+                    f"{hasard.randint(1, 80)}, {hasard.choice(QUARTIERS)}, {hasard.choice(VILLES)}"
+                )
+            case "boite":
+                return f"BP {rang:03d}"
+            case "ville":
+                return hasard.choice(VILLES)
+            case "nombre":
+                return str(hasard.randint(1, 40))
+            case "objet":
+                return hasard.choice(OBJETS)
+            case "nom":
+                if dit == "nom" and CHOSES.search(simplifier(self.element)):
+                    chose = self.element.split(" ", 1)[-1]
+                    return f"{chose[:1].upper()}{chose[1:]} {rang}"[:200]
+                # Un client ou un fournisseur est souvent une structure ; un patient, jamais.
+                # Il y en a peu : un élément refusé, peut-être parce que le nom est déjà pris,
+                # reçoit une personne.
+                structure = re.search(r"client|fournisseur|societe|entreprise", self.module + dit)
+                if structure and rang % 2 and rang <= self.nombre:
+                    return hasard.choice(STRUCTURES)
+                return self._autre_personne(personne)
+            case _:
+                return f"{champ.libelle} {rang}"[:200]
+
+
+def simplifier(texte: str) -> str:
+    """Retire d'un texte ses accents et ses majuscules.
+
+    Args:
+        texte: Le texte, comme « Échéance ».
+
+    Returns:
+        « echeance ».
+    """
+    separe = unicodedata.normalize("NFD", texte)
+    return "".join(c for c in separe if not unicodedata.combining(c)).lower()
+
+
+def _initiales(element: str) -> str:
+    """Donne le début des numéros d'un module.
+
+    Args:
+        element: Nom d'un élément, avec son article.
+
+    Returns:
+        « F » pour « une facture », « BDC » pour « un bon de commande ».
+    """
+    mots = re.findall(r"[a-z]+", simplifier(element))[1:]
+    return "".join(mot[0] for mot in mots).upper()[:4] or "N"

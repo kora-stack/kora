@@ -30,6 +30,28 @@ class PlusDePlaceError(Exception):
     """Le disque est presque plein."""
 
 
+class RangementIndisponibleError(OSError):
+    """Le rangement ne répond pas, ou refuse. Le message dit pourquoi, pour l'administrateur.
+
+    Attributes:
+        incertain: Vrai si le fichier est parti, sans qu'on sache s'il a été gardé.
+    """
+
+    def __init__(self, cause: str, *, incertain: bool = False) -> None:
+        """Prépare l'erreur.
+
+        Args:
+            cause: Ce qui se passe, comme « ne répond pas ».
+            incertain: Vrai si le fichier a pu être gardé malgré tout.
+        """
+        super().__init__(cause)
+        self.incertain = incertain
+
+
+class RangementRefuseError(RangementIndisponibleError):
+    """Le rangement répond, mais refuse. Un autre fichier passerait peut-être."""
+
+
 class Attente:
     """Dossier où un envoi s'écrit au fil de l'eau, avant d'être contrôlé puis rangé.
 
@@ -102,19 +124,28 @@ class Rangement(Protocol):
             client: Client à qui il est.
             id: Son identifiant.
             source: Le fichier reçu et contrôlé.
+
+        Raises:
+            RangementIndisponibleError: Il n'est pas gardé, ou nul ne sait s'il l'est.
         """
         ...
 
-    async def rendre(self, client: UUID, id: UUID, entetes: Mapping[str, str]) -> Response | None:
+    async def rendre(
+        self, client: UUID, id: UUID, entetes: Mapping[str, str], plage: str | None = None
+    ) -> Response | None:
         """Prépare la réponse qui porte un fichier.
 
         Args:
             client: Client à qui il est.
             id: Son identifiant.
             entetes: En-têtes de la réponse, dont son type.
+            plage: En-tête « Range » de la demande : le navigateur ne veut qu'une partie.
 
         Returns:
             La réponse, ou None s'il n'est plus là.
+
+        Raises:
+            RangementIndisponibleError: Le rangement ne répond pas.
         """
         ...
 
@@ -124,6 +155,9 @@ class Rangement(Protocol):
         Args:
             client: Client à qui il est.
             id: Son identifiant.
+
+        Raises:
+            RangementIndisponibleError: Le rangement ne répond pas.
         """
         ...
 
@@ -153,13 +187,16 @@ class Disque:
         """
         await asyncio.to_thread(self._deplacer, source, self.chemin(client, id))
 
-    async def rendre(self, client: UUID, id: UUID, entetes: Mapping[str, str]) -> Response | None:
+    async def rendre(
+        self, client: UUID, id: UUID, entetes: Mapping[str, str], plage: str | None = None
+    ) -> Response | None:
         """Voir « Rangement.rendre ».
 
         Args:
             client: Client à qui il est.
             id: Son identifiant.
             entetes: En-têtes de la réponse, dont son type.
+            plage: Inutile ici : la réponse lit elle-même la demande.
 
         Returns:
             La réponse, qui sait n'envoyer qu'une partie : un long PDF s'ouvre ainsi à sa première

@@ -52,7 +52,8 @@ class Application:
             [sys.executable, "-m", "app"],
             cwd=projet / "backend",
             env={
-                **os.environ,
+                # Un stockage réglé pour « kora dev », dans ce terminal, ne vaut pas ici.
+                **{nom: v for nom, v in os.environ.items() if not nom.startswith("KORA_STOCKAGE")},
                 "KORA_PORT": str(self.port),
                 # « kora test » donne une base aux autres tests ; ici, elle se demande.
                 "KORA_BASE": "",

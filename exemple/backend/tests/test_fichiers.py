@@ -21,8 +21,9 @@ import sqlalchemy as sa
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from sqlalchemy import Connection
+from sqlalchemy import Connection, event
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.pool import Pool
 from starlette.responses import Response as Reponse
 
 from app.base.client import SessionDuClient
@@ -43,7 +44,7 @@ from app.fichiers import menage as menages
 from app.fichiers.antivirus import FAUX_VIRUS
 from app.fichiers.champ import Champ, decrire, joindre
 from app.fichiers.envoi import EnvoiDeFichier, LectureDeFichier
-from app.fichiers.rangement import Attente
+from app.fichiers.rangement import Attente, Disque
 from app.fichiers.tables import Joint, creer_les_fichiers
 from app.forme import Forme
 from app.saisie import SaisieRefuseeError
@@ -51,6 +52,7 @@ from tests.clamav import VIRUS, faux_clamav
 from tests.donnees import Horloge, en_transaction, executer, jouer
 from tests.fichiers import JPEG, PDF, photo_situee
 from tests.scene import EMAIL, Scene, connecter
+from tests.stockage import FauxStockage, faux_stockage
 
 KOFFI = "koffi@exemple.ci"
 ADRESSE = "/api/essai-factures"
@@ -676,6 +678,60 @@ def test_un_fichier_disparu_se_dit(awa: TestClient, donnees: Path) -> None:
     assert "Prévenez l'administrateur" in refus.json()["detail"]
 
 
+def test_ouvrir_un_fichier_ne_retient_pas_la_base(
+    awa: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    id = envoyer(awa).json()["id"]
+    facture = enregistrer(awa, id).json()["id"]
+    prises, pendant = 0, list[int]()
+
+    def compter(nombre: int) -> Callable[..., None]:
+        """Suit les connexions prises à la base.
+
+        Args:
+            nombre: Ce que l'événement ajoute.
+
+        Returns:
+            La fonction à appeler à chaque événement.
+        """
+
+        def noter(*_: object) -> None:
+            """Compte une connexion.
+
+            Args:
+                *_: La connexion, inutile ici.
+            """
+            nonlocal prises
+            prises += nombre
+
+        return noter
+
+    rendre = Disque.rendre
+
+    async def regarder(*recus: Any) -> Reponse | None:  # noqa: ANN401
+        """Note les connexions prises, puis rend le fichier.
+
+        Args:
+            *recus: Ce que reçoit « Disque.rendre ».
+
+        Returns:
+            Sa réponse.
+        """
+        pendant.append(prises)
+        return await rendre(*recus)
+
+    prise, rendue = compter(1), compter(-1)
+    monkeypatch.setattr(Disque, "rendre", regarder)
+    event.listen(Pool, "checkout", prise)
+    event.listen(Pool, "checkin", rendue)
+    try:
+        assert awa.get(f"{ADRESSE}/{facture}/fichiers/scan/{id}").status_code == 200
+    finally:
+        event.remove(Pool, "checkout", prise)
+        event.remove(Pool, "checkin", rendue)
+    assert pendant == [0]
+
+
 def test_plusieurs_pages_dans_l_ordre(awa: TestClient) -> None:
     un, deux, trois = (envoyer(awa, nom=f"page {n}.pdf").json()["id"] for n in (1, 2, 3))
     facture = enregistrer(awa, trois, un, trois).json()
@@ -1032,3 +1088,115 @@ def test_deux_personnes_joignent_le_meme_fichier(scene: Scene, awa: TestClient) 
 
     scene.faire(joindre_ensemble)
     assert lire_la_base(scene, "select count(*) from fichiers_de_essai_recus") == [1]
+
+
+@pytest.fixture
+def stockage() -> Iterator[FauxStockage]:
+    """Lance un faux stockage S3.
+
+    Yields:
+        Le service.
+    """
+    with faux_stockage() as service:
+        yield service
+
+
+def test_un_stockage_s3_remplace_le_disque(
+    ouvrir: Callable[..., Ouverture],
+    scene: Scene,
+    donnees: Path,
+    stockage: FauxStockage,
+    horloge: Horloge,
+) -> None:
+    with ouvrir(stockage=stockage.acces) as awa:
+        connecter(awa)
+        id = envoyer(awa).json()["id"]
+        facture = enregistrer(awa, id).json()["id"]
+        assert not sur_le_disque(donnees)
+        lue = awa.get(f"{ADRESSE}/{facture}/fichiers/scan/{id}")
+        assert (lue.status_code, lue.content) == (200, PDF)
+        assert lue.headers["content-disposition"].startswith("inline")
+        debut = awa.get(f"{ADRESSE}/{facture}/fichiers/scan/{id}", headers={"range": "bytes=0-3"})
+        assert (debut.status_code, debut.content) == (206, PDF[:4])
+        # Un envoi oublié s'efface aussi du stockage.
+        envoyer(awa)
+        horloge.avancer(timedelta(hours=26))
+        connecter(awa)
+        envoyer(awa)
+        cles = {adresse.rsplit("/", 1)[1] for adresse in stockage.gardes}
+        assert cles == {str(cle) for cle in lire_la_base(scene, "select id from fichiers_joints")}
+        assert len(cles) == 2
+
+
+def test_un_stockage_en_panne_n_arrete_que_les_fichiers(
+    ouvrir: Callable[..., Ouverture], scene: Scene, donnees: Path, stockage: FauxStockage
+) -> None:
+    with ouvrir(stockage=stockage.acces) as awa:
+        connecter(awa)
+        id = envoyer(awa).json()["id"]
+        facture = enregistrer(awa, id).json()["id"]
+        stockage.panne = (403, "AccessDenied")
+        refus = envoyer(awa)
+        assert refus.status_code == 503
+        assert "n'est pas gardé" in refus.json()["detail"]
+        # Rien ne compte dans la place du client, et rien ne reste en attente.
+        assert lire_la_base(scene, "select id from fichiers_joints") == [UUID(id)]
+        assert not sur_le_disque(donnees)
+        assert awa.get(f"{ADRESSE}/{facture}/fichiers/scan/{id}").status_code == 503
+        assert enregistrer(awa).status_code == 201
+
+        # Il a tout reçu, puis s'est tu : la ligne reste, pour que le ménage efface le fichier.
+        stockage.panne, stockage.muet = None, True
+        assert envoyer(awa).status_code == 503
+        assert len(lire_la_base(scene, "select id from fichiers_joints")) == 2
+
+
+def test_le_menage_passe_un_fichier_que_le_stockage_refuse(
+    ouvrir: Callable[..., Ouverture], stockage: FauxStockage, horloge: Horloge
+) -> None:
+    with ouvrir(stockage=stockage.acces) as awa:
+        connecter(awa)
+        for _ in range(3):
+            envoyer(awa)
+        horloge.avancer(timedelta(hours=26))
+        connecter(awa)
+        stockage.panne = (403, "AccessDenied")
+        stockage.demandes.clear()
+        envoyer(awa)
+        # Refusé pour l'un ne dit rien des autres : sinon le premier bloquerait tout, pour toujours.
+        assert [d.split()[0] for d in stockage.demandes] == ["DELETE"] * 3 + ["PUT"]
+
+
+def test_le_menage_s_arrete_a_l_heure(
+    ouvrir: Callable[..., Ouverture],
+    stockage: FauxStockage,
+    horloge: Horloge,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with ouvrir(stockage=stockage.acces) as awa:
+        connecter(awa)
+        for _ in range(3):
+            envoyer(awa)
+        horloge.avancer(timedelta(hours=26))
+        connecter(awa)
+        stockage.demandes.clear()
+        monkeypatch.setattr(envois, "MENAGE", 0)
+        assert envoyer(awa).status_code == 201
+        assert [d.split()[0] for d in stockage.demandes] == ["DELETE", "PUT"]
+
+
+def test_le_menage_s_arrete_quand_le_stockage_ne_repond_pas(
+    ouvrir: Callable[..., Ouverture], scene: Scene, stockage: FauxStockage, horloge: Horloge
+) -> None:
+    with ouvrir(stockage=stockage.acces) as awa:
+        connecter(awa)
+        for _ in range(3):
+            envoyer(awa)
+        horloge.avancer(timedelta(hours=26))
+        connecter(awa)
+        stockage.muet = True
+        stockage.demandes.clear()
+        envoyer(awa)
+        # Un seul essai, et non trois : chacun peut durer.
+        assert [demande.split()[0] for demande in stockage.demandes] == ["DELETE", "PUT"]
+        assert len(lire_la_base(scene, "select id from fichiers_joints")) == 4

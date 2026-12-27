@@ -7,10 +7,12 @@ Pour ajouter un réglage : un champ dans Reglages, puis sa lecture dans
 Reglages.lire.
 """
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from app.projet import CLIENT_PAR_DEFAUT, RESOLUTION, Resolution
 
@@ -27,6 +29,12 @@ type Antivirus = Literal["exige", "systeme", "aucun"]
 surveille déjà le disque du serveur le fait seul. Dans les deux cas, un fichier pas contrôlé est
 refusé. « aucun » : rien n'est contrôlé."""
 
+_ICI = ("127.0.0.1", "::1", "localhost")
+"""Cette machine : rien n'y passe par le réseau."""
+
+_UN_HOTE = re.compile(r"[0-9a-f:.]*:[0-9a-f:.]*|[a-z0-9_-]{1,63}(\.[a-z0-9_-]{1,63})*", re.ASCII)
+"""Une adresse IPv6, ou un nom de machine."""
+
 _LONGUEUR_SECRET = 43
 """Caractères d'un secret de 32 octets en base64, le plus court accepté."""
 
@@ -40,6 +48,89 @@ class ReglageInvalideError(Exception):
 
     Le message dit quoi faire ; il peut être montré tel quel.
     """
+
+
+@dataclass(frozen=True, slots=True)
+class AccesAuStockage:
+    """Un stockage S3, et la clé de l'application.
+
+    Attributes:
+        adresse: Où il est, avec le seau : « https://fichiers.exemple.ci:8333/kora ».
+        cle: Identifiant de la clé. Elle ne doit ouvrir que ce seau.
+        secret: Son secret. Il ne s'affiche pas avec le reste.
+        region: Région déclarée par le stockage. Garage refuse une autre que la sienne.
+    """
+
+    adresse: str
+    cle: str
+    secret: str = field(repr=False)
+    region: str = "us-east-1"
+
+    @classmethod
+    def lire(cls, environnement: Mapping[str, str]) -> AccesAuStockage | None:
+        """Lit KORA_STOCKAGE, KORA_STOCKAGE_CLE, KORA_STOCKAGE_SECRET et KORA_STOCKAGE_REGION.
+
+        Args:
+            environnement: Variables à lire.
+
+        Returns:
+            L'accès, ou None si KORA_STOCKAGE n'est pas réglé.
+
+        Raises:
+            ReglageInvalideError: L'adresse ne convient pas, la clé ou son secret manque, ou l'un
+                d'eux contient un caractère qu'aucun stockage n'accepte.
+        """
+        adresse = environnement.get("KORA_STOCKAGE")
+        if not adresse:
+            return None
+        if not _est_un_seau(adresse):
+            # Le message ne cite pas la valeur : quelqu'un a pu y mettre un mot de passe.
+            raise ReglageInvalideError(
+                "KORA_STOCKAGE attend l'adresse d'un stockage S3 suivie du nom du seau, comme "
+                "« https://fichiers.exemple.ci:8333/kora ». Seul un stockage installé sur cette "
+                "machine peut se passer de « https » : « http://127.0.0.1:8333/kora »."
+            )
+        lus = list[str]()
+        for nom, defaut in (("CLE", ""), ("SECRET", ""), ("REGION", "us-east-1")):
+            # Lue dans un fichier, une valeur garde souvent sa fin de ligne.
+            valeur = environnement.get(f"KORA_STOCKAGE_{nom}", "").strip() or defaut
+            if not valeur:
+                raise ReglageInvalideError(
+                    f"KORA_STOCKAGE_{nom} n'est pas réglé : le stockage des fichiers demande une "
+                    "clé et son secret."
+                )
+            if re.fullmatch(r"[!-~]+", valeur) is None:
+                raise ReglageInvalideError(
+                    f"KORA_STOCKAGE_{nom} contient une espace, un accent ou un autre caractère "
+                    "inattendu. Recopiez la valeur donnée par le stockage."
+                )
+            lus.append(valeur)
+        return cls(adresse.rstrip("/"), *lus)
+
+
+def _est_un_seau(adresse: str) -> bool:
+    """Dit si une adresse désigne un seau, sans que son contenu passe en clair sur le réseau.
+
+    Args:
+        adresse: L'adresse.
+
+    Returns:
+        Vrai si elle convient.
+    """
+    try:
+        lue = urlsplit(adresse)
+        # Lire le port le contrôle.
+        chiffre = lue.scheme == "https" and lue.port != 0
+    except ValueError:
+        return False
+    return (
+        _UN_HOTE.fullmatch(lue.hostname or "") is not None
+        and "@" not in lue.netloc
+        and not lue.query
+        and not lue.fragment
+        and (chiffre or (lue.scheme == "http" and lue.hostname in _ICI))
+        and re.fullmatch(r"/[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/?", lue.path) is not None
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +155,7 @@ class Reglages:
         antivirus: Ce qu'il faut de l'antivirus du serveur pour accepter un fichier.
         clamav: Porte de ClamAV, un fichier ou « machine:port ». None pour la chercher aux endroits
             habituels.
+        stockage: Stockage S3 où ranger les fichiers, ou None pour les ranger dans « donnees ».
         domaine: Domaine de l'installation. « acme » se lit dans « acme.exemple.ci »
             si le domaine est « exemple.ci ».
         resolution: Où se lit le client d'une demande. Choisi à la création du projet.
@@ -86,6 +178,7 @@ class Reglages:
     place_par_client: int | None = PLACE_PAR_CLIENT
     antivirus: Antivirus = "exige"
     clamav: str | None = None
+    stockage: AccesAuStockage | None = None
     domaine: str | None = None
     resolution: Resolution = RESOLUTION
     client_par_defaut: str = CLIENT_PAR_DEFAUT
@@ -99,15 +192,16 @@ class Reglages:
                 KORA_PORT et KORA_SECRET (obligatoires), KORA_HOTE (127.0.0.1 par
                 défaut), KORA_BASE, KORA_DONNEES, KORA_FICHIERS_PAR_CLIENT (en octets, 0 pour
                 aucune limite), KORA_ANTIVIRUS, KORA_CLAMAV, KORA_DOMAINE, KORA_DEV et
-                KORA_TRACE (« 1 » pour activer).
+                KORA_TRACE (« 1 » pour activer), et celles d'« AccesAuStockage.lire ».
 
         Returns:
             Les réglages, contrôlés.
 
         Raises:
             ReglageInvalideError: KORA_PORT manque ou n'est pas un port, KORA_SECRET manque
-                ou se devine, KORA_FICHIERS_PAR_CLIENT n'est pas un nombre, ou
-                KORA_ANTIVIRUS n'est pas une valeur connue.
+                ou se devine, KORA_FICHIERS_PAR_CLIENT n'est pas un nombre,
+                KORA_ANTIVIRUS n'est pas une valeur connue, ou KORA_STOCKAGE est mal réglé ou
+                donné hors de « kora dev ».
         """
         # Pas de port par défaut : il pourrait déjà servir à un autre logiciel.
         port = environnement.get("KORA_PORT")
@@ -137,6 +231,12 @@ class Reglages:
             raise ReglageInvalideError(
                 f"KORA_ANTIVIRUS vaut « {antivirus} ». Valeurs admises : exige, systeme, aucun."
             )
+        stockage = AccesAuStockage.lire(environnement)
+        if stockage and environnement.get("KORA_DEV") != "1":
+            raise ReglageInvalideError(
+                "KORA_STOCKAGE ne sert encore qu'avec « kora dev » : la sauvegarde ne copie pas "
+                "les fichiers d'un stockage à part. Retirez-le."
+            )
         return cls(
             hote=environnement.get("KORA_HOTE", "127.0.0.1"),
             port=int(port),
@@ -149,5 +249,6 @@ class Reglages:
             place_par_client=(int(place) or None) if place else PLACE_PAR_CLIENT,
             antivirus=antivirus,
             clamav=environnement.get("KORA_CLAMAV") or None,
+            stockage=stockage,
             domaine=environnement.get("KORA_DOMAINE") or None,
         )

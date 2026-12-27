@@ -22,6 +22,7 @@ from app.droits.catalogue import Catalogue, declarer
 from app.droits.politique import Politiques
 from app.fichiers import antivirus, place
 from app.fichiers.rangement import Attente, Disque
+from app.fichiers.stockage import Stockage, annoncer
 from app.front import Aiguillage, creer_front
 from app.module import Module, reunir
 from app.modules import registre
@@ -70,6 +71,7 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     # Côte à côte : un fichier reçu se déplace alors sans être recopié.
     joints = reglages.donnees / "fichiers" if reglages.donnees else None
     attente = Attente(joints / "attente") if joints else None
+    stockage = Stockage(reglages.stockage) if reglages.stockage else None
     controle = antivirus.Controle(
         antivirus.trouver(
             reglages.clamav,
@@ -101,7 +103,11 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
         if reglages.donnees is not None:
             await place.noter(reglages.donnees, reglages.place_par_client)
         await veille.demarrer()
+        # À part : un stockage qui démarre met quinze secondes à savoir écrire.
+        essai = asyncio.create_task(annoncer(stockage)) if stockage else None
         yield
+        if essai is not None:
+            essai.cancel()
         await veille.arreter()
         await tenue.arreter()
         await base.fermer()
@@ -115,7 +121,8 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     api.state.droits, api.state.politiques = catalogue, politiques
     api.state.secours, api.state.tenue = secours, tenue
     # None sans dossier de données : un envoi est alors refusé, avec la raison.
-    api.state.attente, api.state.rangement = attente, joints and Disque(joints / "ranges")
+    api.state.attente = attente
+    api.state.rangement = stockage or (joints and Disque(joints / "ranges"))
     api.state.antivirus = controle
     erreurs.installer(api, reglages)
     api.include_router(systeme.routeur)

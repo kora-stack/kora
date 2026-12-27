@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from app.reglages import PLACE_PAR_CLIENT, ReglageInvalideError, Reglages
+from app.reglages import PLACE_PAR_CLIENT, AccesAuStockage, ReglageInvalideError, Reglages
 from tests.donnees import SECRET
 
 
@@ -69,6 +69,61 @@ def test_lit_l_antivirus() -> None:
     with pytest.raises(ReglageInvalideError, match="exige, systeme, aucun"):
         lire(KORA_ANTIVIRUS="non")
     assert lire(KORA_ANTIVIRUS="systeme").antivirus == "systeme"
+
+
+STOCKAGE = {
+    "KORA_DEV": "1",
+    "KORA_STOCKAGE": "https://fichiers.exemple.ci:8333/kora",
+    "KORA_STOCKAGE_CLE": "cle",
+    "KORA_STOCKAGE_SECRET": "tres-cache",
+}
+
+
+def test_lit_le_stockage() -> None:
+    assert lire(KORA_DEV="1").stockage is None
+    lus = lire(**STOCKAGE)
+    assert lus.stockage is not None
+    assert lus.stockage == AccesAuStockage(STOCKAGE["KORA_STOCKAGE"], "cle", "tres-cache")
+    assert lus.stockage.region == "us-east-1"
+    assert "tres-cache" not in repr(lus)
+    # Lu dans un fichier, un secret garde souvent sa fin de ligne.
+    assert lire(**STOCKAGE | {"KORA_STOCKAGE_SECRET": "tres-cache\r\n"}).stockage == lus.stockage
+    garage = lire(**STOCKAGE, KORA_STOCKAGE_REGION="garage").stockage
+    assert garage is not None
+    assert garage.region == "garage"
+    # Sur cette machine, rien ne passe par le réseau : le chiffrement n'est pas exigé.
+    for adresse in (
+        "http://127.0.0.1:8333/kora",
+        "http://[::1]:3900/kora",
+        "http://localhost/kora",
+    ):
+        assert lire(**STOCKAGE | {"KORA_STOCKAGE": adresse}).stockage is not None
+
+
+@pytest.mark.parametrize(
+    ("change", "raison"),
+    [
+        ({"KORA_STOCKAGE": "http://fichiers.exemple.ci/kora"}, "https"),
+        ({"KORA_STOCKAGE": "ftp://127.0.0.1/kora"}, "https"),
+        ({"KORA_STOCKAGE": "https://fichiers.exemple.ci"}, "https"),
+        ({"KORA_STOCKAGE": "https://fichiers.exemple.ci/kora/sous"}, "https"),
+        ({"KORA_STOCKAGE": "https://fichiers.exemple.ci:99999/kora"}, "https"),
+        ({"KORA_STOCKAGE": "https://moi:tres-cache@fichiers.exemple.ci/kora"}, "https"),
+        ({"KORA_STOCKAGE": "https://fichiers.exemple.ci/kora?a=b"}, "https"),
+        ({"KORA_STOCKAGE": "https://a..b/kora"}, "https"),
+        ({"KORA_STOCKAGE": "https://clé.exemple.ci/kora"}, "https"),
+        ({"KORA_STOCKAGE_CLE": ""}, "KORA_STOCKAGE_CLE"),
+        ({"KORA_STOCKAGE_CLE": "ma cle"}, "KORA_STOCKAGE_CLE"),
+        ({"KORA_STOCKAGE_SECRET": "tres-cache’"}, "KORA_STOCKAGE_SECRET"),
+        ({"KORA_STOCKAGE_REGION": "us\neast"}, "KORA_STOCKAGE_REGION"),
+        ({"KORA_STOCKAGE_SECRET": ""}, "KORA_STOCKAGE_SECRET"),
+        ({"KORA_DEV": ""}, "sauvegarde"),
+    ],
+)
+def test_refuse_un_stockage_mal_regle(change: dict[str, str], raison: str) -> None:
+    with pytest.raises(ReglageInvalideError, match=raison) as refus:
+        lire(**STOCKAGE | change)
+    assert "tres-cache" not in str(refus.value)
 
 
 def test_sans_port_renvoie_vers_kora_dev() -> None:

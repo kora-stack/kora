@@ -51,7 +51,12 @@ from app.fichiers.champ import Champ, montrer
 from app.fichiers.genres import PAR_MIME, PDF, FichierRefuseError, reconnaitre
 from app.fichiers.menage import nettoyer
 from app.fichiers.modeles import LigneFichier
-from app.fichiers.rangement import Attente, PlusDePlaceError, Rangement
+from app.fichiers.rangement import (
+    Attente,
+    PlusDePlaceError,
+    Rangement,
+    RangementIndisponibleError,
+)
 from app.fichiers.tables import Joint
 from app.reglages import Reglages
 from app.securite import LIMITE, Limite
@@ -213,7 +218,16 @@ class ReceptionDeFichier:
             # La ligne avant le fichier : un arrêt entre les deux laisse une ligne que le ménage
             # efface, et jamais un fichier dont personne ne sait rien.
             await self._session.commit()
-            await rangement.ranger(self._client, ligne.id, recu)
+            try:
+                await rangement.ranger(self._client, ligne.id, recu)
+            except RangementIndisponibleError as panne:
+                if not panne.incertain:
+                    # Rien n'est gardé : elle prendrait de la place au client pour rien.
+                    await self._session.execute(
+                        sa.delete(LigneFichier).where(LigneFichier.id == ligne.id)
+                    )
+                    await self._session.commit()
+                raise ProblemeError(503, _expliquer(panne, "Ce fichier n'est pas gardé.")) from None
         except VirusError as virus:
             journal.warning(
                 "✗ Virus refusé : %s, envoyé par le compte %s, client %s, pour %s",
@@ -376,7 +390,7 @@ class ReceptionDeFichier:
         base = cast("Base", self._requete.app.state.base)
         fin = time.monotonic() + MENAGE
         try:
-            while await nettoyer(base, rangement, self._client) and time.monotonic() < fin:
+            while await nettoyer(base, rangement, self._client, fin=fin) and time.monotonic() < fin:
                 pass
         except Exception as erreur:
             journal.warning("✗ Vieux fichiers non effacés : %r", erreur)
@@ -396,6 +410,7 @@ class OuvertureDeFichier:
         self._rangement = cast("Rangement | None", requete.app.state.rangement)
         self._session = session
         self._client = moi.tenant_id
+        self._plage = requete.headers.get("range")
 
     async def rendre(
         self, table: type[Joint], champ: str, element: UUID, fichier: UUID
@@ -413,7 +428,8 @@ class OuvertureDeFichier:
             La réponse, qui porte le contenu.
 
         Raises:
-            ProblemeError: Il n'est pas à cet élément, ou n'est plus sur le serveur : 404.
+            ProblemeError: Il n'est pas à cet élément, ou n'est plus sur le serveur : 404. Le
+                stockage ne répond pas : 503.
         """
         ligne = await self._session.scalar(
             sa.select(LigneFichier)
@@ -433,13 +449,38 @@ class OuvertureDeFichier:
             # Un droit retiré agit tout de suite, et un ordinateur partagé ne garde rien.
             "cache-control": "private, no-store",
         }
-        reponse = await self._rangement.rendre(self._client, ligne.id, entetes)
+        # Rend la connexion avant d'attendre : un stockage qui traîne ne doit pas priver de la base
+        # les autres pages.
+        await self._session.commit()
+        try:
+            reponse = await self._rangement.rendre(self._client, ligne.id, entetes, self._plage)
+        except RangementIndisponibleError as panne:
+            raise ProblemeError(
+                503, _expliquer(panne, "Ce fichier ne s'ouvre pas pour le moment.")
+            ) from None
         if reponse is None:
             journal.error("✗ Fichier %s absent du rangement, pour %s", ligne.id, ligne.champ)
             raise ProblemeError(
                 404, "Ce fichier n'est plus sur le serveur. Prévenez l'administrateur."
             )
         return reponse
+
+
+def _expliquer(panne: RangementIndisponibleError, suite: str) -> str:
+    """Note une panne du stockage, et l'explique à la personne.
+
+    Args:
+        panne: Ce qui se passe, pour le journal seulement.
+        suite: Ce que cela change pour la personne.
+
+    Returns:
+        Le texte de la réponse.
+    """
+    journal.error("✗ Le stockage des fichiers %s", panne)
+    return (
+        f"Le stockage des fichiers ne répond pas. {suite} Réessayez dans un instant ; si cela "
+        "continue, prévenez l'administrateur."
+    )
 
 
 def _lisible(octets: int) -> str:

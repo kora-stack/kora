@@ -79,6 +79,7 @@ def etape(nom: str, *comptes: Compte, roles: tuple[str, ...] = (), **champs: Any
         "meme_equipe": False,
         "sa_saisie": "jamais",
         "plafond": None,
+        "document": None,
     }
     return ordinaire | champs
 
@@ -358,6 +359,7 @@ def test_une_depense_se_regle_s_envoie_et_se_valide(c: Clinique) -> None:
             "titre": "Dépenses",
             "champ": "Montant",
             "choix": None,
+            "documents": [],
             "version": 0,
             "tranches": [],
             "noms": [],
@@ -376,6 +378,7 @@ def test_une_depense_se_regle_s_envoie_et_se_valide(c: Clinique) -> None:
         "champ": "Montant",
         "valeur": "800000.00",
         "choix": False,
+        "manquants": [],
         "peut_envoyer": True,
         "demandes": [],
     }

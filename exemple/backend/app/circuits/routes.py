@@ -432,12 +432,17 @@ async def lire_le_circuit_de_l_element(
     valeur, choix = (
         (None, not circuit.montant) if brute is None else _montrer_la_valeur(circuit, str(brute))
     )
+    manquants = {} if en_place else await demandes.dire_ce_qui_manque(session, circuit, ligne)
     return contrat.ElementDansSonCircuit(
         etat=contrat.EtatDeLElement(en_place or demandes.EN_PREPARATION),
         version=ligne.version,
         champ=circuit.libelle,
         valeur=valeur,
         choix=choix,
+        manquants=[
+            contrat.DocumentManquant(nom=circuit.documents[document], etape=etape)
+            for document, etape in manquants.items()
+        ],
         peut_envoyer=en_place is None
         and await _peut_envoyer(session, circuit, droits, moi.compte, ligne),
         demandes=await _decrire(session, circuit, droits, moi.compte, lues),
@@ -821,6 +826,9 @@ async def _decrire_le_circuit(
         choix=None
         if circuit.montant
         else [contrat.Choix(valeur=valeur, nom=nom) for valeur, nom in circuit.choix.items()],
+        documents=[
+            contrat.Choix(valeur=champ, nom=nom) for champ, nom in circuit.documents.items()
+        ],
         version=version.numero if version else 0,
         tranches=_montrer(regles),
         noms=_nommer_les_decideurs(regles, droits, await _nommer(session, _cites(regles))),
@@ -1024,6 +1032,7 @@ def _lire(tranches: Sequence[contrat.Tranche]) -> Regles:
                     etape.meme_equipe,
                     etape.sa_saisie.value,
                     etape.plafond,
+                    etape.document,
                 )
                 for etape in tranche.etapes
             ),

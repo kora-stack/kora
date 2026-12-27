@@ -30,6 +30,10 @@ export type CircuitDuModule = {
      */
     choix: Array<Choix> | null;
     /**
+     * Champs de fichiers qu'une étape peut exiger, comme « Devis ». Un champ réservé à un droit n'y est pas.
+     */
+    documents: Array<Choix>;
+    /**
      * 0 si personne ne l'a encore réglé. Rien ne peut alors être envoyé.
      */
     version: number;
@@ -93,6 +97,10 @@ export type Etape = {
      */
     sa_saisie: 'jamais' | 'seule' | 'plafond';
     plafond: string | null;
+    /**
+     * Champ de fichiers qui doit en contenir un avant l'envoi. null si l'étape n'en exige pas.
+     */
+    document: string | null;
 };
 
 export type Personnes = {
@@ -234,6 +242,10 @@ export type ElementDansSonCircuit = {
      */
     choix: boolean;
     /**
+     * Documents à joindre avant l'envoi. Vide si l'élément n'est pas en préparation.
+     */
+    manquants: Array<DocumentManquant>;
+    /**
      * Vrai si la personne peut l'envoyer maintenant.
      */
     peut_envoyer: boolean;
@@ -241,6 +253,17 @@ export type ElementDansSonCircuit = {
      * Ses 20 dernières demandes, la plus récente d'abord.
      */
     demandes: Array<Demande>;
+};
+
+export type DocumentManquant = {
+    /**
+     * Nom du champ à remplir, comme « Devis ».
+     */
+    nom: string;
+    /**
+     * Étape qui l'exige.
+     */
+    etape: string;
 };
 
 export type EtatDeLElement = 'en_preparation' | 'a_valider' | 'validee' | 'refusee';

@@ -36,6 +36,7 @@ from app.circuits.regles import (
     controler,
     ecrire,
     ecrire_les_etapes,
+    exiger,
     lire,
     lire_les_etapes,
     refus,
@@ -201,7 +202,7 @@ async def controler_le_circuit(session: AsyncSession, circuit: Circuit, regles: 
         SaisieRefuseeError: Elles ne conviennent pas, ou nomment un rôle ou une personne que ce
             client n'a pas : l'étape attendrait pour toujours.
     """
-    controler(regles, choix=None if circuit.montant else circuit.choix)
+    controler(regles, choix=None if circuit.montant else circuit.choix, documents=circuit.documents)
     roles = {*ROLES, *(str(role) for role in await session.scalars(sa.select(Role.id)))}
     nommes = {c for tranche in regles for etape in tranche.etapes for c in etape.comptes}
     comptes = {*await session.scalars(sa.select(Compte.id).where(Compte.id.in_(nommes)))}
@@ -307,9 +308,10 @@ async def envoyer(
         La demande, à sa première étape.
 
     Raises:
-        SaisieRefuseeError: Le champ qui choisit les étapes est vide.
+        SaisieRefuseeError: Le champ qui choisit les étapes est vide, ou un document qu'une étape
+            exige n'est pas joint.
         ProblemeError: Il n'existe plus (404), il est déjà envoyé, ou le circuit ne dit pas qui le
-            valide (409).
+            valide, ou exige un document que le module ne reçoit plus (409).
         ModifieEntreTempsError: Il a changé depuis cette version.
     """
     # Relu et réservé : c'est le montant que la base garde qui choisit les étapes, et non celui
@@ -345,6 +347,20 @@ async def envoyer(
             f"Le circuit ne dit pas qui valide « {circuit.choix.get(str(valeur), valeur)} ».",
             genre=SANS_CIRCUIT,
         )
+    for document, etape in exiger(etapes).items():
+        if document not in circuit.documents:
+            raise ProblemeError(
+                409,
+                f"L'étape « {etape} » exige un document que ce module ne reçoit plus.",
+                genre=SANS_CIRCUIT,
+            )
+    if manquants := await _chercher_les_manquants(session, circuit, ligne.id, etapes):
+        raise SaisieRefuseeError(
+            {
+                document: f"Joignez ce document avant l'envoi : l'étape « {etape} » l'exige."
+                for document, etape in manquants.items()
+            }
+        )
     demande = Demande(
         module=circuit.table,
         element_id=ligne.id,
@@ -357,6 +373,56 @@ async def envoyer(
     await session.flush()
     await session.refresh(demande)
     return demande
+
+
+async def dire_ce_qui_manque(
+    session: AsyncSession, circuit: Circuit, ligne: Jetable
+) -> dict[str, str]:
+    """Cherche les documents à joindre avant d'envoyer un élément, pour le dire avant l'essai.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit du module.
+        ligne: L'élément, en préparation.
+
+    Returns:
+        Pour chaque champ de fichiers à remplir, le nom de l'étape qui l'exige. Vide aussi quand
+        rien ne dit encore par quelles étapes il passe.
+    """
+    regle = await en_vigueur(session, circuit.table)
+    valeur = cast("Decimal | str | None", getattr(ligne, circuit.champ))
+    if regle is None or valeur is None:
+        return {}
+    etapes = choisir(lire(regle.regles), valeur) or ()
+    manquants = await _chercher_les_manquants(session, circuit, ligne.id, etapes)
+    return {
+        document: etape for document, etape in manquants.items() if document in circuit.documents
+    }
+
+
+async def _chercher_les_manquants(
+    session: AsyncSession, circuit: Circuit, element: UUID, etapes: Iterable[Etape]
+) -> dict[str, str]:
+    """Compare ce que des étapes exigent à ce qui est joint.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit du module.
+        element: L'élément.
+        etapes: Les étapes par lesquelles il passe.
+
+    Returns:
+        Pour chaque champ de fichiers exigé et vide, le nom de l'étape qui l'exige.
+    """
+    exiges = exiger(etapes)
+    if not exiges or circuit.fichiers is None:
+        return exiges
+    fichiers = circuit.fichiers
+    joints = await session.scalars(
+        sa.select(fichiers.champ).where(fichiers.element_id == element).distinct()
+    )
+    remplis = {*joints}
+    return {document: etape for document, etape in exiges.items() if document not in remplis}
 
 
 async def examiner(

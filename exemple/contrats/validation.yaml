@@ -302,7 +302,7 @@ components:
           items: { $ref: "#/components/schemas/Decideur" }
     CircuitDuModule:
       type: object
-      required: [module, titre, champ, choix, version, tranches, noms]
+      required: [module, titre, champ, choix, documents, version, tranches, noms]
       additionalProperties: false
       properties:
         module:
@@ -317,6 +317,12 @@ components:
         choix:
           description: Les valeurs de ce champ. null s'il s'agit d'une somme d'argent.
           type: [array, "null"]
+          items: { $ref: "#/components/schemas/Choix" }
+        documents:
+          description: >-
+            Champs de fichiers qu'une étape peut exiger, comme « Devis ». Un champ réservé à un
+            droit n'y est pas.
+          type: array
           items: { $ref: "#/components/schemas/Choix" }
         version:
           description: 0 si personne ne l'a encore réglé. Rien ne peut alors être envoyé.
@@ -371,7 +377,7 @@ components:
     Etape:
       description: Un accord à obtenir. Celui d'une seule personne suffit.
       type: object
-      required: [nom, roles, comptes, meme_equipe, sa_saisie, plafond]
+      required: [nom, roles, comptes, meme_equipe, sa_saisie, plafond, document]
       additionalProperties: false
       properties:
         nom:
@@ -399,6 +405,11 @@ components:
         plafond:
           type: [string, "null"]
           format: decimal
+        document:
+          description: >-
+            Champ de fichiers qui doit en contenir un avant l'envoi. null si l'étape n'en exige pas.
+          type: [string, "null"]
+          maxLength: 100
     Personnes:
       type: object
       required: [total, pages, elements]
@@ -545,7 +556,7 @@ components:
         suivi: { $ref: "./commun.yaml#/components/schemas/Suivi" }
     ElementDansSonCircuit:
       type: object
-      required: [etat, version, champ, valeur, choix, peut_envoyer, demandes]
+      required: [etat, version, champ, valeur, choix, manquants, peut_envoyer, demandes]
       additionalProperties: false
       properties:
         etat: { $ref: "#/components/schemas/EtatDeLElement" }
@@ -561,6 +572,11 @@ components:
         choix:
           description: Vrai pour un choix, faux pour une somme d'argent.
           type: boolean
+        manquants:
+          description: >-
+            Documents à joindre avant l'envoi. Vide si l'élément n'est pas en préparation.
+          type: array
+          items: { $ref: "#/components/schemas/DocumentManquant" }
         peut_envoyer:
           description: Vrai si la personne peut l'envoyer maintenant.
           type: boolean
@@ -568,6 +584,17 @@ components:
           description: Ses 20 dernières demandes, la plus récente d'abord.
           type: array
           items: { $ref: "#/components/schemas/Demande" }
+    DocumentManquant:
+      type: object
+      required: [nom, etape]
+      additionalProperties: false
+      properties:
+        nom:
+          description: Nom du champ à remplir, comme « Devis ».
+          type: string
+        etape:
+          description: Étape qui l'exige.
+          type: string
     EtatDeLElement:
       type: string
       enum: [en_preparation, a_valider, validee, refusee]

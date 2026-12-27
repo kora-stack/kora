@@ -82,12 +82,22 @@ def test_le_choix_d_une_liste_choisit_les_etapes() -> None:
 
 
 def test_un_circuit_ecrit_puis_lu_est_le_meme() -> None:
-    fine = replace(CAISSE, sa_saisie=PLAFOND, plafond=Decimal("5000.50"), meme_equipe=True)
+    fine = replace(
+        CAISSE, sa_saisie=PLAFOND, plafond=Decimal("5000.50"), meme_equipe=True, document="devis"
+    )
     regles = (Tranche((fine,), jusqu_a=Decimal("0.10")), *MONTANTS)
     ecrites = ecrire(regles)
     assert lire(ecrites) == regles
     # Un nombre à virgule de JSON serait arrondi : la somme y est un texte.
     assert "0.10" in str(ecrites)
+
+
+def test_un_circuit_d_avant_les_documents_se_relit() -> None:
+    ecrites = ecrire(MONTANTS)
+    for tranche in ecrites:
+        for etape in tranche["etapes"]:
+            del etape["document"]
+    assert lire(ecrites) == MONTANTS
 
 
 @pytest.mark.parametrize(
@@ -116,6 +126,8 @@ def test_un_circuit_ecrit_puis_lu_est_le_meme() -> None:
         ((Tranche((replace(CAISSE, sa_saisie=PLAFOND),)),), "tranches.0.etapes.0.plafond"),
         ((Tranche((replace(CAISSE, plafond=Decimal(5)),)),), "tranches.0.etapes.0.plafond"),
         ((Tranche((CAISSE,) * 11),), "tranches.0.etapes"),
+        # Ce module ne reçoit pas de fichiers.
+        ((Tranche((replace(CAISSE, document="devis"),)),), "tranches.0.etapes.0.document"),
         (
             (Tranche((CAISSE,), jusqu_a=Decimal("10.001")), Tranche((CAISSE,))),
             "tranches.0.jusqu_a",

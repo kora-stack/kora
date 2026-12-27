@@ -53,6 +53,7 @@ export const CHAMPS_D_UNE_ETAPE = {
   comptes: "Ajouter une personne qui décide",
   sa_saisie: "Peut-on valider ce que l'on a saisi soi-même ?",
   plafond: "Montant le plus haut, pour sa propre saisie",
+  document: "Document exigé",
 } as const;
 
 /** Une étape vide, que l'on va remplir. Personne ne valide sa propre saisie tant qu'on ne le dit pas. */
@@ -63,6 +64,7 @@ export const ETAPE_VIDE: Etape = {
   meme_equipe: false,
   sa_saisie: "jamais",
   plafond: null,
+  document: null,
 };
 
 /**
@@ -131,9 +133,16 @@ export function nommerLaTranche(
  *
  * @param etape - L'étape.
  * @param noms - Noms des rôles et des personnes qu'elle cite.
- * @returns « Comptabilité : Comptable (même équipe) ou Mariam. Sa propre saisie : jamais ».
+ * @param documents - Documents que le module peut exiger. Un document retiré depuis garde au moins
+ * son nom dans le code.
+ * @returns « Comptabilité : Comptable (même équipe) ou Mariam. Document exigé : Devis. Sa propre
+ * saisie : jamais ».
  */
-export function raconterLEtape(etape: Etape, noms: readonly Decideur[]): string {
+export function raconterLEtape(
+  etape: Etape,
+  noms: readonly Decideur[],
+  documents: CircuitDuModule["documents"] = [],
+): string {
   const nommer = (id: string) => noms.find((connu) => connu.id === id)?.nom ?? "(inconnu)";
   const qui = [
     ...etape.roles.map((role) => nommer(role) + (etape.meme_equipe ? " (même équipe)" : "")),
@@ -143,7 +152,14 @@ export function raconterLEtape(etape: Etape, noms: readonly Decideur[]): string 
     etape.sa_saisie === "plafond"
       ? `jusqu'à ${montrerArgent(etape.plafond ?? "0")}`
       : SA_SAISIE[etape.sa_saisie].toLowerCase();
-  return `${etape.nom} : ${enumerer(qui, qui.length)}. Sa propre saisie : ${regle}`;
+  const exige = documents.find(({ valeur }) => valeur === etape.document)?.nom ?? etape.document;
+  return [
+    `${etape.nom} : ${enumerer(qui, qui.length)}`,
+    exige && `${CHAMPS_D_UNE_ETAPE.document} : ${exige}`,
+    `Sa propre saisie : ${regle}`,
+  ]
+    .filter(Boolean)
+    .join(". ");
 }
 
 /**
@@ -303,6 +319,8 @@ export function lireLesTranches(donnees: FormData, montant: boolean): Tranche[] 
       meme_equipe: donnees.has(`${place}.meme_equipe`),
       sa_saisie: donnees.get(`${place}.sa_saisie`) as Etape["sa_saisie"],
       plafond: lue(`${place}.plafond`),
+      // Le champ n'est là que si le module reçoit des fichiers.
+      document: (donnees.get(`${place}.document`) as string | null) || null,
     })),
   }));
 }

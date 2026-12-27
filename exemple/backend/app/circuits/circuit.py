@@ -15,6 +15,8 @@ Example:
             rouvrir=ROUVRIR,
             annonces=depot.ANNONCES,
             decrire=depot.lire,
+            documents={"devis": "Devis"},
+            fichiers=depot.FichierDeDepense,
         )
 
         MODULE = Module("Dépenses", DROITS, routeur, circuit=CIRCUIT)
@@ -34,6 +36,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.base.evenements import Annonces
 from app.base.modeles import Jetable, Modele
 from app.droits.catalogue import Catalogue, DroitMalDeclareError
+from app.fichiers.champ import DECLARES
+from app.fichiers.tables import PREFIXE, Joint
 
 if TYPE_CHECKING:
     # À l'exécution, « Module » nomme déjà « Circuit » : chacun attendrait l'autre.
@@ -59,6 +63,11 @@ class Circuit:
             ajoutent.
         decrire: Lit un élément tel que l'API le rend, pour ces annonces. « depot.lire » convient.
         choix: Pour une liste de choix, ses valeurs et leur nom. Vide pour une somme d'argent.
+        documents: Champs de fichiers qu'une étape peut exiger, et leur nom : « devis », « Devis ».
+            Aucun ne peut être réservé à un droit : qui décide doit pouvoir l'ouvrir.
+        fichiers: Table « fichiers_de_depenses » du module, comme « depot.FichierDeDepense ». Avec
+            « documents » seulement. Sa migration la donne à « verrouiller_avec », ou le document
+            pourrait être retiré après l'envoi.
         titre: Nom du module, donné par « reunir_les_circuits ».
     """
 
@@ -74,6 +83,8 @@ class Circuit:
     annonces: Annonces[Any]
     decrire: Callable[[AsyncSession, UUID], Awaitable[BaseModel | None]]
     choix: Mapping[str, str] = field(default_factory=dict[str, str])
+    documents: Mapping[str, str] = field(default_factory=dict[str, str])
+    fichiers: type[Joint] | None = None
     titre: str = ""
 
     @property
@@ -152,6 +163,18 @@ def _defaut(circuit: Circuit, droits: Catalogue) -> str:
             return f"la table « {circuit.table} » n'a pas de champ « {champ} »."
         if f"{circuit.table}.{champ}" in reserves:
             return f"le champ « {champ} » est réservé, et serait montré à tous ceux qui décident."
+    if circuit.documents and circuit.fichiers is None:
+        return "« documents » demande aussi « fichiers », la table des fichiers du module."
+    # Le contrôle du démarrage ne cherche un verrou que sur cette table-là.
+    attendue = PREFIXE + circuit.table
+    fichiers = cast("type[Modele] | None", circuit.fichiers)
+    if fichiers is not None and fichiers.__tablename__ != attendue:
+        return f"« fichiers » doit être la table « {attendue} »."
+    for champ in circuit.documents:
+        if f"{circuit.table}.{champ}" not in DECLARES:
+            return f"le module ne reçoit pas de fichiers dans un champ « {champ} »."
+        if f"{circuit.table}.{champ}" in reserves:
+            return f"le document « {champ} » est réservé : qui décide ne pourrait pas l'ouvrir."
     colonnes = cast("type[Modele]", circuit.modele).__mapper__.columns
     if colonnes[circuit.nom].nullable:
         return f"le champ « {circuit.nom} » peut rester vide, et ne nommerait pas l'élément."

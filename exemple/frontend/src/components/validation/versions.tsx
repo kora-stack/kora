@@ -66,7 +66,7 @@ export function VersionsDuCircuit({
                   <p>{nommerLaTranche(circuit, version.tranches, place)}</p>
                   <ol className="list-decimal pl-5">
                     {tranche.etapes.map((etape, numero) => (
-                      <li key={numero}>{raconterLEtape(etape, version.noms)}</li>
+                      <li key={numero}>{raconterLEtape(etape, version.noms, circuit.documents)}</li>
                     ))}
                   </ol>
                 </div>

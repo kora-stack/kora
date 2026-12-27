@@ -104,6 +104,7 @@ const CIRCUIT: CircuitDuModule = {
   titre: "Dépenses",
   champ: "Montant",
   choix: null,
+  documents: [],
   version: 3,
   tranches: [
     { jusqu_a: "100000", valeur: null, etapes: [CAISSE] },
@@ -114,6 +115,10 @@ const CIRCUIT: CircuitDuModule = {
     { id: "mariam", nom: "Mariam" },
   ],
 };
+const DOCUMENTS = [
+  { valeur: "devis", nom: "Devis" },
+  { valeur: "photo", nom: "Photo du reçu" },
+];
 const ROLES = [
   { id: "caisse", nom: "Caisse" },
   { id: "membre", nom: "Membre" },
@@ -193,6 +198,12 @@ describe("les mots de la validation", () => {
     expect(raconterLEtape(DIRECTION, CIRCUIT.noms)).toBe(
       "Direction : Mariam. Sa propre saisie : jamais",
     );
+    const exigeante = { ...DIRECTION, document: "devis" };
+    expect(raconterLEtape(exigeante, CIRCUIT.noms, DOCUMENTS)).toBe(
+      "Direction : Mariam. Document exigé : Devis. Sa propre saisie : jamais",
+    );
+    // Un champ retiré du module depuis.
+    expect(raconterLEtape(exigeante, CIRCUIT.noms)).toContain("Document exigé : devis.");
   });
 
   it("dit à quels éléments vaut chaque partie", () => {
@@ -424,6 +435,7 @@ describe("FenetreDeValidation", () => {
     champ: "Montant",
     valeur: "800000.00",
     choix: false,
+    manquants: [],
     peut_envoyer: true,
     demandes: [],
   };
@@ -520,6 +532,17 @@ describe("FenetreDeValidation", () => {
     essai.reponses[`GET ${ELEMENT}`] = json({ ...PRETE, valeur: null });
     ouvrir();
     expect(await screen.findByText(/remplissez-le avant l'envoi/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Envoyer pour validation" })).toBeNull();
+  });
+
+  it("dit quel document joindre, au lieu de proposer un envoi refusé", async () => {
+    essai.reponses[`GET ${ELEMENT}`] = json({
+      ...PRETE,
+      manquants: [{ nom: "Devis", etape: "Direction" }],
+    });
+    ouvrir();
+    const liste = await screen.findByRole("list", { name: "Documents à joindre" });
+    expect(liste.textContent).toBe("Devis, exigé par l'étape « Direction »");
     expect(screen.queryByRole("button", { name: "Envoyer pour validation" })).toBeNull();
   });
 
@@ -684,11 +707,59 @@ describe("Circuits", () => {
               meme_equipe: true,
               sa_saisie: "plafond",
               plafond: "20000.50",
+              document: null,
             },
           ],
         },
         { jusqu_a: null, valeur: null, etapes: [{ ...DIRECTION, comptes: ["awa", "koffi"] }] },
       ],
+    });
+  });
+
+  it("exige un document à une étape, si le module en reçoit", async () => {
+    essai.reponses[CIRCUITS] = circuits({
+      documents: DOCUMENTS,
+      tranches: [{ jusqu_a: null, valeur: null, etapes: [CAISSE, DIRECTION] }],
+    });
+    essai.reponses[REGLER] = json(CIRCUIT);
+    await ouvrir();
+    await cliquer("Régler Dépenses");
+    const seconde = within(screen.getByRole("group", { name: "Étape 2" }));
+    fireEvent.change(seconde.getByLabelText("Document exigé"), { target: { value: "devis" } });
+    await cliquer("Enregistrer");
+    await waitFor(() => {
+      expect(envoyes(REGLER)).toEqual([
+        {
+          version: 3,
+          tranches: [
+            {
+              jusqu_a: null,
+              valeur: null,
+              etapes: [CAISSE, { ...DIRECTION, document: "devis" }],
+            },
+          ],
+        },
+      ]);
+    });
+  });
+
+  it("ne parle de document que s'il y en a, et signale celui qui n'existe plus", async () => {
+    const etapes = [CAISSE, { ...DIRECTION, document: "contrat" }];
+    essai.reponses[CIRCUITS] = circuits({ tranches: [{ jusqu_a: null, valeur: null, etapes }] });
+    essai.reponses[REGLER] = refus(422, "Un champ ne convient pas.");
+    await ouvrir();
+    await cliquer("Régler Dépenses");
+    const [premiere, seconde] = ["Étape 1", "Étape 2"].map((name) =>
+      within(screen.getByRole("group", { name })),
+    );
+    expect(premiere?.queryByLabelText("Document exigé")).toBeNull();
+    expect(seconde?.getByText(/Ce document n'existe plus/)).toBeDefined();
+    // Enregistrer autre chose ne retire pas l'exigence en silence : l'API la reçoit, et refuse.
+    await cliquer("Enregistrer");
+    await waitFor(() => {
+      expect(envoyes(REGLER)).toEqual([
+        { version: 3, tranches: [{ jusqu_a: null, valeur: null, etapes }] },
+      ]);
     });
   });
 

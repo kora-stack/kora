@@ -254,6 +254,7 @@ export function FenetreDeReglage({
                       noms={depart.noms}
                       roles={roles}
                       montant={montant}
+                      documents={circuit.documents}
                       changer={changer}
                       retirer={
                         etapes.length > 1
@@ -343,7 +344,7 @@ export function FenetreDeReglage({
 }
 
 /**
- * Réglage d'une étape : son nom, qui décide, et la règle sur sa propre saisie.
+ * Réglage d'une étape : son nom, qui décide, le document exigé, et la règle sur sa propre saisie.
  *
  * @param props - Propriétés du composant.
  * @param props.cle - Sa clé, pour y placer le curseur.
@@ -353,6 +354,7 @@ export function FenetreDeReglage({
  * @param props.noms - Nom des rôles et des personnes déjà cités.
  * @param props.roles - Tous les rôles du client.
  * @param props.montant - Vrai si le circuit suit un montant : il peut alors y avoir un plafond.
+ * @param props.documents - Documents que l'étape peut exiger. Vide : le module n'en reçoit pas.
  * @param props.changer - À appeler après un changement que le formulaire ne voit pas.
  * @param props.retirer - Retire l'étape. Absente : c'est la seule.
  * @returns Les champs.
@@ -365,6 +367,7 @@ function ReglageDeLEtape({
   noms,
   roles,
   montant,
+  documents,
   changer,
   retirer,
 }: {
@@ -375,11 +378,13 @@ function ReglageDeLEtape({
   noms: Decideur[];
   roles: Decideur[];
   montant: boolean;
+  documents: CircuitDuModule["documents"];
   changer: () => void;
   retirer: (() => void) | undefined;
 }) {
   const [regle, setRegle] = useState<string>(depart.sa_saisie);
   const perdus = depart.roles.filter((role) => !roles.some(({ id }) => id === role));
+  const perdu = !documents.some(({ valeur }) => valeur === depart.document) && depart.document;
   return (
     <fieldset data-cle={cle} className="flex min-w-0 flex-col gap-3 border-l-2 pl-3">
       <legend className="mb-2 text-sm font-medium">Étape {numero}</legend>
@@ -416,6 +421,24 @@ function ReglageDeLEtape({
           nom: noms.find((connu) => connu.id === id)?.nom ?? "(inconnu)",
         }))}
       />
+      {(documents.length > 0 || perdu) && (
+        <Choix
+          nom={`${place}.document`}
+          libelle={CHAMPS_D_UNE_ETAPE.document}
+          aide={
+            perdu
+              ? "Ce document n'existe plus : choisissez-en un autre, ou « Aucun » pour ne plus en exiger."
+              : "À joindre avant l'envoi : ensuite, rien ne change plus."
+          }
+          invite="Aucun"
+          options={[
+            // Il reste choisi, et l'enregistrement le refuse : l'exigence ne part pas sans un choix.
+            ...(perdu ? [[perdu, `${perdu} (n'existe plus)`] as const] : []),
+            ...documents.map(({ valeur, nom }) => [valeur, nom] as const),
+          ]}
+          defaultValue={depart.document ?? ""}
+        />
+      )}
       <Choix
         nom={`${place}.sa_saisie`}
         libelle={CHAMPS_D_UNE_ETAPE.sa_saisie}

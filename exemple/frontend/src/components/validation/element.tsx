@@ -88,6 +88,18 @@ export function FenetreDeValidation({
           </span>
         </p>
       )}
+      {suivi && suivi.manquants.length > 0 && (
+        <div className="text-sm wrap-anywhere">
+          <p>À joindre avant l&apos;envoi, par une personne qui peut modifier cet élément :</p>
+          <ul aria-label="Documents à joindre" className="list-disc pl-5">
+            {suivi.manquants.map(({ nom: document, etape }) => (
+              <li key={document}>
+                <span className="font-medium">{document}</span>, exigé par l&apos;étape « {etape} »
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {derniere && suivi?.etat === "en_preparation" && (
         // Son montant peut différer de celui qui partira.
         <h3 className="text-sm font-medium">Dernière demande</h3>
@@ -127,7 +139,7 @@ export function FenetreDeValidation({
         ) : (
           <p className="text-sm">Prévenez la personne qui règle les circuits.</p>
         ))}
-      {suivi?.peut_envoyer && suivi.valeur !== null && (
+      {suivi?.peut_envoyer && suivi.valeur !== null && suivi.manquants.length === 0 && (
         <Button
           aria-disabled={occupe}
           onClick={() => {

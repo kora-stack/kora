@@ -57,6 +57,8 @@ class Etape:
             pour le sien. Une personne nommée n'est pas limitée.
         sa_saisie: Ce qu'elle permet à l'auteur : JAMAIS, SEULE ou PLAFOND.
         plafond: Pour PLAFOND seulement, le montant jusqu'où l'auteur décide.
+        document: Champ de fichiers qui doit en contenir un, comme « devis ». None si l'étape n'en
+            exige pas. Il est demandé à l'envoi : l'élément ne change plus ensuite.
     """
 
     nom: str
@@ -65,6 +67,7 @@ class Etape:
     meme_equipe: bool = False
     sa_saisie: SaSaisie = JAMAIS
     plafond: Decimal | None = None
+    document: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,7 +195,25 @@ def choisir(regles: Regles, valeur: Valeur) -> tuple[Etape, ...] | None:
     return None
 
 
-def controler(regles: Regles, *, choix: Collection[str] | None) -> None:
+def exiger(etapes: Iterable[Etape]) -> dict[str, str]:
+    """Réunit les documents que des étapes exigent.
+
+    Args:
+        etapes: Les étapes, dans l'ordre.
+
+    Returns:
+        Pour chaque champ de fichiers exigé, le nom de la première étape qui le demande.
+    """
+    exiges: dict[str, str] = {}
+    for etape in etapes:
+        if etape.document is not None:
+            exiges.setdefault(etape.document, etape.nom)
+    return exiges
+
+
+def controler(
+    regles: Regles, *, choix: Collection[str] | None, documents: Collection[str] = ()
+) -> None:
     """Refuse un circuit qui bloquerait, ou qui ne dirait pas ce que l'on croit.
 
     Ne contrôle pas que les rôles et les personnes existent : la base seule le sait.
@@ -200,6 +221,7 @@ def controler(regles: Regles, *, choix: Collection[str] | None) -> None:
     Args:
         regles: Le circuit.
         choix: Valeurs du champ qui choisit les étapes. None s'il s'agit d'un montant.
+        documents: Champs de fichiers qu'une étape peut exiger.
 
     Raises:
         SaisieRefuseeError: Il ne convient pas. Chaque refus porte sa place, comme
@@ -239,7 +261,10 @@ def controler(regles: Regles, *, choix: Collection[str] | None) -> None:
         if not 0 < len(tranche.etapes) <= ETAPES_MAX:
             controle.refuser(f"{ici}.etapes", f"De 1 à {ETAPES_MAX} étapes.")
         for numero, etape in enumerate(tranche.etapes):
-            _controler_l_etape(controle, f"{ici}.etapes.{numero}", etape, montant=montant)
+            place = f"{ici}.etapes.{numero}"
+            _controler_l_etape(controle, place, etape, montant=montant)
+            if etape.document is not None and etape.document not in documents:
+                controle.refuser(f"{place}.document", "Ce document n'existe pas, ou plus.")
     controle.finir()
 
 

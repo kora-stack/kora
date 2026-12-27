@@ -59,6 +59,10 @@ class Etape(Forme):
     Ce que peut faire une personne sur ce qu'elle a saisi elle-même : jamais décider, décider si personne d'autre ne le peut, ou décider jusqu'à « plafond ».
     """
     plafond: Decimal | None
+    document: Annotated[str | None, Field(max_length=100)]
+    """
+    Champ de fichiers qui doit en contenir un avant l'envoi. null si l'étape n'en exige pas.
+    """
 
 
 class Personne(Forme):
@@ -125,6 +129,20 @@ class EtapeEssayee(Forme):
     nombre: int
     """
     Combien elles sont. 0, la demande resterait bloquée à cette étape.
+    """
+
+
+class DocumentManquant(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    nom: str
+    """
+    Nom du champ à remplir, comme « Devis ».
+    """
+    etape: str
+    """
+    Étape qui l'exige.
     """
 
 
@@ -422,6 +440,10 @@ class CircuitDuModule(Forme):
     """
     Les valeurs de ce champ. null s'il s'agit d'une somme d'argent.
     """
+    documents: list[Choix]
+    """
+    Champs de fichiers qu'une étape peut exiger, comme « Devis ». Un champ réservé à un droit n'y est pas.
+    """
     version: int
     """
     0 si personne ne l'a encore réglé. Rien ne peut alors être envoyé.
@@ -479,6 +501,10 @@ class ElementDansSonCircuit(Forme):
     choix: bool
     """
     Vrai pour un choix, faux pour une somme d'argent.
+    """
+    manquants: list[DocumentManquant]
+    """
+    Documents à joindre avant l'envoi. Vide si l'élément n'est pas en préparation.
     """
     peut_envoyer: bool
     """

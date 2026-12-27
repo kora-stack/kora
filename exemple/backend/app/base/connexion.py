@@ -35,6 +35,7 @@ from app.base.isolation import IsolationIncompleteError
 from app.base.portees import HorsDePorteeError, refus_du_champ
 from app.base.recherche import RESERVES
 from app.base.tables import COMPTE, HORS_DE_PORTEE, LIMITES, REGLAGE
+from app.base.verrous import VerrouilleError, refus_du_verrou
 from app.saisie import SaisieRefuseeError
 
 journal = logging.getLogger("app")
@@ -155,8 +156,13 @@ def _arret(erreur: SQLAlchemyError) -> TravailArreteError | None:
     return TravailArreteError(" ".join((erreur.statement or "").split()), occupe=occupe)
 
 
-def _refus_du_droit(erreur: SQLAlchemyError) -> HorsDePorteeError | SaisieRefuseeError | None:
-    """Reconnaît les refus de « kora_limiter » et de « kora_reserver » (app/base/tables.py).
+def _refus_dit(
+    erreur: SQLAlchemyError,
+) -> HorsDePorteeError | SaisieRefuseeError | VerrouilleError | None:
+    """Reconnaît les refus que les déclencheurs de Kora adressent à une personne.
+
+    Ce sont « kora_limiter », « kora_reserver » (app/base/tables.py), et le verrou d'un circuit de
+    validation (app/base/verrous.py).
 
     Args:
         erreur: Erreur levée pendant le travail.
@@ -167,7 +173,9 @@ def _refus_du_droit(erreur: SQLAlchemyError) -> HorsDePorteeError | SaisieRefuse
     # SQLAlchemy entoure deux fois l'erreur d'asyncpg.
     origine = erreur.__cause__ and erreur.__cause__.__cause__
     code, detail = getattr(origine, "sqlstate", None), str(getattr(origine, "detail", ""))
-    return HorsDePorteeError(detail) if code == HORS_DE_PORTEE else refus_du_champ(erreur)
+    if code == HORS_DE_PORTEE:
+        return HorsDePorteeError(detail)
+    return refus_du_champ(erreur) or refus_du_verrou(erreur)
 
 
 class Base:
@@ -406,6 +414,7 @@ class Base:
                 d'ATTENTE_ELEMENT.
             HorsDePorteeError: La personne change un élément que ses droits ne lui laissent pas.
             SaisieRefuseeError: Elle remplit un champ réservé sans en avoir le droit.
+            VerrouilleError: Elle change un élément envoyé pour validation, ou déjà validé.
             SQLAlchemyError: PostgreSQL refuse ce que le bloc demande.
 
         Example:
@@ -439,6 +448,7 @@ class Base:
             TravailArreteError: PostgreSQL a arrêté un travail trop long.
             HorsDePorteeError: La personne change un élément que ses droits ne lui laissent pas.
             SaisieRefuseeError: Elle remplit un champ réservé sans en avoir le droit.
+            VerrouilleError: Elle change un élément envoyé pour validation, ou déjà validé.
             SQLAlchemyError: PostgreSQL refuse ce que le bloc demande.
         """
         async with self._sessions() as session:
@@ -455,7 +465,7 @@ class Base:
                 # Seulement les erreurs de la base : un fichier absent, dans le code
                 # de la route, n'est pas une panne de PostgreSQL.
                 if not est_une_perte(erreur):
-                    if arret := _arret(erreur) or _refus_du_droit(erreur):
+                    if arret := _arret(erreur) or _refus_dit(erreur):
                         raise arret from erreur
                     raise
                 self._perdre(erreur)

@@ -31,6 +31,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.base.connexion import ATTENTE, BaseIndisponibleError, TravailArreteError
 from app.base.evenements import SuiteRefuseeError
 from app.base.portees import HorsDePorteeError
+from app.base.verrous import VerrouilleError
 from app.contrats.commun import ErreurDeChamp, Probleme
 from app.diagnostic import Endroit, expliquer
 from app.reglages import RACINE, Reglages
@@ -159,6 +160,10 @@ MODIFIE = "kora:modifie-entre-temps"
 """Genre du refus d'une modification faite sur une version dépassée."""
 
 
+VERROU = "kora:verrouille"
+"""Genre du refus d'un changement sur un élément que son circuit de validation protège."""
+
+
 class ModifieEntreTempsError(ProblemeError):
     """L'élément a changé depuis que la personne l'a lu : réponse 409.
 
@@ -194,6 +199,7 @@ def installer(api: FastAPI, reglages: Reglages) -> None:
     api.add_exception_handler(BaseIndisponibleError, _base_indisponible)
     api.add_exception_handler(TravailArreteError, _travail_arrete)
     api.add_exception_handler(HorsDePorteeError, _hors_de_portee)
+    api.add_exception_handler(VerrouilleError, _verrouille)
     # Un middleware plutôt qu'un gestionnaire : Starlette relance toujours
     # l'erreur après un gestionnaire général, et le serveur en écrirait la
     # trace une seconde fois.
@@ -319,6 +325,19 @@ async def _hors_de_portee(_: Request, erreur: Exception) -> Response:
     return repondre(Probleme(type="about:blank", title=_titre(403), status=403, detail=str(erreur)))
 
 
+async def _verrouille(_: Request, erreur: Exception) -> Response:
+    """Répond à qui change un élément envoyé pour validation, ou déjà validé.
+
+    Args:
+        _: La demande reçue.
+        erreur: Le refus, dont le message est une phrase prête à montrer.
+
+    Returns:
+        Une réponse 409.
+    """
+    return repondre(Probleme(type=VERROU, title=_titre(409), status=409, detail=str(erreur)))
+
+
 async def _travail_arrete(requete: Request, erreur: Exception) -> Response:
     """Répond quand PostgreSQL a arrêté un travail trop long, et l'écrit au journal.
 
@@ -434,7 +453,9 @@ async def _suite_refusee(requete: Request, erreur: Exception) -> Response:
         Une réponse 409. Elle ne nomme aucun champ à la page : ce ne serait pas l'un des siens.
     """
     assert isinstance(erreur, SuiteRefuseeError)  # noqa: S101
-    if isinstance(erreur.refus, SaisieRefuseeError):
+    if isinstance(erreur.refus, VerrouilleError):
+        raisons = [str(erreur.refus)]
+    elif isinstance(erreur.refus, SaisieRefuseeError):
         raisons = [f"{champ} : {raison}" for champ, raison in erreur.refus.refus.items()]
     else:
         raisons = [

@@ -12,7 +12,9 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.base.evenements import SuiteRefuseeError
+from app.base.verrous import VALIDEE, VerrouilleError
 from app.contrats.commun import Probleme
+from app.erreurs import VERROU
 from app.reglages import Reglages
 from app.saisie import SaisieRefuseeError
 from tests.donnees import SECRET, socle
@@ -253,8 +255,18 @@ def test_le_refus_d_un_module_qui_ecoute_n_accuse_aucun_champ_de_la_page(
         except ValidationError as refus:
             raise SuiteRefuseeError("Relances", refus) from None
 
+    @api.post("/api/verrou")
+    def verrou() -> None:
+        """Refuse comme un élément validé, qu'un abonné voudrait changer.
+
+        Raises:
+            SuiteRefuseeError: Toujours.
+        """
+        raise SuiteRefuseeError("Relances", VerrouilleError(VALIDEE))
+
     for adresse, raison in (
         ("/api/metier", "client : Il n'existe plus."),
+        ("/api/verrou", "Cet élément est validé : il ne change plus."),
         ("/api/forme", "texte : 5 caractères au plus."),
     ):
         with caplog.at_level(logging.WARNING, "app"):
@@ -268,6 +280,22 @@ def test_le_refus_d_un_module_qui_ecoute_n_accuse_aucun_champ_de_la_page(
         )
         assert raison in caplog.text
         assert f"POST {adresse}" in caplog.text
+
+
+def test_un_element_valide_repond_409(api: FastAPI, client: TestClient) -> None:
+    @api.post("/api/verrou")
+    def verrou() -> None:
+        """Refuse comme la base, quand l'élément est validé.
+
+        Raises:
+            VerrouilleError: Toujours.
+        """
+        raise VerrouilleError(VALIDEE)
+
+    reponse = client.post("/api/verrou")
+    recu = probleme(reponse.content)
+    assert (reponse.status_code, recu.type) == (409, VERROU)
+    assert recu.detail == "Cet élément est validé : il ne change plus."
 
 
 def test_une_erreur_interne_ne_montre_rien_mais_donne_sa_reference(

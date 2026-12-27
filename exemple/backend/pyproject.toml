@@ -91,6 +91,7 @@ source_modules = [
     "app.__main__",
     "app.audit",
     "app.base",
+    "app.circuits",
     "app.comptes",
     "app.compression",
     "app.contrats",

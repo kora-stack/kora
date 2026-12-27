@@ -1,0 +1,357 @@
+"""Règles d'un circuit de validation : quelles étapes, qui décide, et sur sa propre saisie.
+
+Rien ici ne lit la base : « demandes.py » donne ce qu'il y a lu.
+
+Example:
+    Jusqu'à 100 000 F, la caisse. Au-delà, la comptabilité, puis Mariam::
+
+        regles = (
+            Tranche((Etape("Caisse", roles=("caisse",)),), jusqu_a=Decimal(100_000)),
+            Tranche((
+                Etape("Comptabilité", roles=("comptabilite",)),
+                Etape("Direction", comptes=(mariam.id,)),
+            )),
+        )
+        choisir(regles, Decimal(800_000))  # Comptabilité, puis Direction
+"""
+
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import TypeAdapter
+
+from app.base.portees import EQUIPE, TOUTES, Portee
+from app.saisie import Controle
+
+ETAPES_MAX = 10
+"""Étapes d'une tranche, au plus. Au-delà, personne ne sait plus où en est sa demande."""
+
+type SaSaisie = Literal["jamais", "seule", "plafond"]
+"""Ce qu'une étape permet à qui a saisi l'élément."""
+
+JAMAIS: SaSaisie = "jamais"
+"""L'auteur ne décide jamais sur sa propre saisie."""
+
+SEULE: SaSaisie = "seule"
+"""Il décide si personne d'autre ne le peut."""
+
+PLAFOND: SaSaisie = "plafond"
+"""Il décide jusqu'à un montant."""
+
+type Valeur = Decimal | str
+"""Ce que contient le champ qui choisit les étapes : un montant, ou un choix d'une liste."""
+
+
+@dataclass(frozen=True, slots=True)
+class Etape:
+    """Un accord à obtenir. Celui d'une seule personne suffit.
+
+    Attributes:
+        nom: Ce que la page en dit, comme « Comptabilité ».
+        roles: Clés des rôles qui décident.
+        comptes: Personnes qui décident, en plus des rôles.
+        meme_equipe: Vrai si un rôle ne décide que pour son équipe : le chef de chaque service,
+            pour le sien. Une personne nommée n'est pas limitée.
+        sa_saisie: Ce qu'elle permet à l'auteur : JAMAIS, SEULE ou PLAFOND.
+        plafond: Pour PLAFOND seulement, le montant jusqu'où l'auteur décide.
+    """
+
+    nom: str
+    roles: tuple[str, ...] = ()
+    comptes: tuple[UUID, ...] = ()
+    meme_equipe: bool = False
+    sa_saisie: SaSaisie = JAMAIS
+    plafond: Decimal | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Tranche:
+    """Les étapes d'une partie des éléments.
+
+    Attributes:
+        etapes: Les étapes, l'une après l'autre.
+        jusqu_a: Montant jusqu'où cette tranche vaut, compris. None pour tout ce qui dépasse.
+        valeur: Pour une liste de choix, celui à qui elle vaut.
+    """
+
+    etapes: tuple[Etape, ...]
+    jusqu_a: Decimal | None = None
+    valeur: str | None = None
+
+
+type Regles = tuple[Tranche, ...]
+"""Un circuit entier. Les montants y vont du plus petit au plus grand."""
+
+
+@dataclass(frozen=True, slots=True)
+class Personne:
+    """Ce qu'il faut savoir d'une personne pour dire si elle décide.
+
+    Attributes:
+        compte: Son compte.
+        roles: Clés de ses rôles.
+        equipes: Ses équipes.
+        voit: Éléments du module qu'elle peut voir, ou None si elle n'en voit aucun.
+    """
+
+    compte: UUID
+    roles: frozenset[str]
+    equipes: frozenset[UUID]
+    voit: Portee | None
+
+
+_REGLES = TypeAdapter[Regles](Regles)
+_ETAPES = TypeAdapter[tuple[Etape, ...]](tuple[Etape, ...])
+
+
+def ecrire(regles: Regles) -> list[dict[str, Any]]:
+    """Met un circuit en JSON, pour la base. Les montants y sont des textes : rien n'est arrondi.
+
+    Args:
+        regles: Le circuit.
+
+    Returns:
+        Ses tranches.
+    """
+    return _REGLES.dump_python(regles, mode="json")
+
+
+def lire(ecrites: object) -> Regles:
+    """Relit un circuit écrit par « ecrire ».
+
+    Args:
+        ecrites: Ce que la base a gardé.
+
+    Returns:
+        Le circuit.
+    """
+    return _REGLES.validate_python(ecrites)
+
+
+def ecrire_les_etapes(etapes: tuple[Etape, ...]) -> list[dict[str, Any]]:
+    """Met des étapes en JSON, pour la demande qui les garde.
+
+    Args:
+        etapes: Les étapes.
+
+    Returns:
+        Les mêmes, dans le même ordre.
+    """
+    return _ETAPES.dump_python(etapes, mode="json")
+
+
+def lire_les_etapes(ecrites: object) -> tuple[Etape, ...]:
+    """Relit des étapes écrites par « ecrire_les_etapes ».
+
+    Args:
+        ecrites: Ce que la base a gardé.
+
+    Returns:
+        Les étapes.
+    """
+    return _ETAPES.validate_python(ecrites)
+
+
+def choisir(regles: Regles, valeur: Valeur) -> tuple[Etape, ...] | None:
+    """Dit par quelles étapes passe un élément.
+
+    Args:
+        regles: Le circuit.
+        valeur: Son montant ou son choix. Un montant négatif compte comme le même, positif : un
+            remboursement de 800 000 F n'est pas une petite somme.
+
+    Returns:
+        Les étapes, ou None si le circuit ne dit rien de cette valeur.
+    """
+    for tranche in regles:
+        if isinstance(valeur, str):
+            if tranche.valeur == valeur:
+                return tranche.etapes
+        # Une tranche qui nomme un choix ne dit rien d'un montant : le module a changé de champ.
+        elif tranche.valeur is not None:
+            continue
+        elif tranche.jusqu_a is None or abs(valeur) <= tranche.jusqu_a:
+            return tranche.etapes
+    return None
+
+
+def controler(regles: Regles, *, montant: bool) -> None:
+    """Refuse un circuit qui bloquerait, ou qui ne dirait pas ce que l'on croit.
+
+    Ne contrôle pas que les rôles et les personnes existent : la base seule le sait.
+
+    Args:
+        regles: Le circuit.
+        montant: Vrai si le champ qui choisit les étapes est un montant, faux pour une liste.
+
+    Raises:
+        SaisieRefuseeError: Il ne convient pas. Chaque refus porte sa place, comme
+            « tranches.0.etapes.1.nom ».
+    """
+    controle = Controle()
+    if not regles:
+        controle.refuser("tranches", "Dites qui valide.")
+    vues: set[str] = set()
+    precedent = Decimal(0)
+    for rang, tranche in enumerate(regles):
+        ici = f"tranches.{rang}"
+        if montant:
+            derniere = rang == len(regles) - 1
+            if tranche.valeur is not None:
+                controle.refuser(f"{ici}.valeur", "Ce circuit suit un montant.")
+            if derniere and tranche.jusqu_a is not None:
+                controle.refuser(
+                    f"{ici}.jusqu_a", "La dernière ligne vaut pour tout ce qui dépasse."
+                )
+            elif not derniere and (tranche.jusqu_a is None or tranche.jusqu_a <= precedent):
+                controle.refuser(f"{ici}.jusqu_a", "Un montant plus grand que le précédent.")
+            precedent = tranche.jusqu_a or precedent
+        else:
+            if tranche.jusqu_a is not None:
+                controle.refuser(f"{ici}.jusqu_a", "Ce circuit suit une liste de choix.")
+            if not tranche.valeur:
+                controle.refuser(f"{ici}.valeur", "Ce champ est obligatoire.")
+            elif tranche.valeur in vues:
+                controle.refuser(f"{ici}.valeur", "Ce choix est déjà réglé plus haut.")
+            else:
+                vues.add(tranche.valeur)
+        if not 0 < len(tranche.etapes) <= ETAPES_MAX:
+            controle.refuser(f"{ici}.etapes", f"De 1 à {ETAPES_MAX} étapes.")
+        for numero, etape in enumerate(tranche.etapes):
+            _controler_l_etape(controle, f"{ici}.etapes.{numero}", etape, montant=montant)
+    controle.finir()
+
+
+def _controler_l_etape(controle: Controle, ici: str, etape: Etape, *, montant: bool) -> None:
+    """Contrôle une étape.
+
+    Args:
+        controle: Reçoit les refus.
+        ici: Place de l'étape dans la saisie.
+        etape: L'étape.
+        montant: Vrai si le circuit suit un montant.
+    """
+    controle.texte(f"{ici}.nom", etape.nom)
+    if not etape.roles and not etape.comptes:
+        controle.refuser(f"{ici}.roles", "Choisissez au moins un rôle ou une personne.")
+    if etape.meme_equipe and not etape.roles:
+        controle.refuser(f"{ici}.meme_equipe", "Ce réglage limite un rôle : choisissez-en un.")
+    if etape.sa_saisie != PLAFOND:
+        if etape.plafond is not None:
+            controle.refuser(f"{ici}.plafond", "Ce montant ne sert pas avec cette règle.")
+    elif not montant:
+        controle.refuser(f"{ici}.sa_saisie", "Ce circuit ne suit pas un montant.")
+    elif etape.plafond is None or etape.plafond <= 0:
+        controle.refuser(f"{ici}.plafond", "Un montant plus grand que zéro.")
+
+
+def candidats(
+    etape: Etape,
+    personnes: Iterable[Personne],
+    *,
+    ajoute_par: Personne | None,
+    envoye_par: Personne | None,
+) -> frozenset[UUID]:
+    """Cherche qui l'étape désigne, sans regarder encore qui a saisi l'élément.
+
+    Args:
+        etape: L'étape.
+        personnes: Celles qui peuvent se connecter.
+        ajoute_par: Qui a ajouté l'élément. None si c'est l'application.
+        envoye_par: Qui l'a envoyé. Son équipe sert quand personne n'a ajouté l'élément.
+
+    Returns:
+        Leurs comptes. Aucun : la demande est bloquée.
+    """
+    chef_de = ajoute_par or envoye_par
+    return frozenset(
+        personne.compte
+        for personne in personnes
+        if (
+            personne.compte in etape.comptes
+            or (
+                not personne.roles.isdisjoint(etape.roles)
+                and (not etape.meme_equipe or _ensemble(personne, chef_de))
+            )
+        )
+        and _voit(personne, ajoute_par)
+    )
+
+
+def _ensemble(personne: Personne, autre: Personne | None) -> bool:
+    """Dit si deux personnes partagent une équipe.
+
+    Args:
+        personne: L'une.
+        autre: L'autre, ou None si elle n'est pas connue.
+
+    Returns:
+        Vrai si elles en ont une en commun, ou si c'est la même personne.
+    """
+    return autre is not None and (
+        personne.compte == autre.compte or not personne.equipes.isdisjoint(autre.equipes)
+    )
+
+
+def _voit(personne: Personne, ajoute_par: Personne | None) -> bool:
+    """Dit si une personne voit l'élément, comme PostgreSQL le ferait (app/base/tables.py).
+
+    Args:
+        personne: La personne.
+        ajoute_par: Qui l'a ajouté.
+
+    Returns:
+        Vrai si elle le voit : on ne valide pas ce que l'on ne peut pas lire.
+    """
+    if personne.voit == TOUTES:
+        return True
+    if personne.voit == EQUIPE:
+        return _ensemble(personne, ajoute_par)
+    return (
+        personne.voit is not None
+        and ajoute_par is not None
+        and personne.compte == ajoute_par.compte
+    )
+
+
+def refus(
+    etape: Etape,
+    compte: UUID,
+    peuvent: Collection[UUID],
+    auteurs: Collection[UUID],
+    valeur: Valeur | None,
+) -> str | None:
+    """Dit pourquoi une personne ne peut pas décider à une étape.
+
+    Args:
+        etape: L'étape en cours.
+        compte: Le compte de la personne.
+        peuvent: Comptes que « candidats » a trouvés.
+        auteurs: Comptes de ceux qui ont ajouté, modifié ou envoyé l'élément.
+        valeur: Montant ou choix de l'élément.
+
+    Returns:
+        La raison, prête à montrer, ou None si elle peut décider.
+    """
+    if compte not in peuvent:
+        return f"L'étape « {etape.nom} » attend la décision d'une autre personne."
+    if compte not in auteurs:
+        return None
+    if etape.sa_saisie == SEULE:
+        # Les autres auteurs ne comptent pas : ils s'attendraient les uns les autres.
+        if all(autre in auteurs for autre in peuvent):
+            return None
+        return "Vous avez saisi cet élément, et une autre personne peut décider."
+    if (
+        etape.sa_saisie == PLAFOND
+        and isinstance(valeur, Decimal)
+        and etape.plafond is not None
+        and abs(valeur) <= etape.plafond
+    ):
+        return None
+    if etape.sa_saisie == PLAFOND:
+        return "Vous avez saisi cet élément, et il dépasse ce que vous pouvez valider seul."
+    return "Vous avez saisi cet élément : une autre personne doit décider."

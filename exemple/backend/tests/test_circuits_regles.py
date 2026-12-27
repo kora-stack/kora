@@ -1,0 +1,233 @@
+"""Règles des circuits de validation : quelles étapes, qui décide, et sur sa propre saisie.
+
+Aucune base ici : tout se calcule avec ce que la base a déjà rendu.
+"""
+
+from dataclasses import replace
+from decimal import Decimal
+from uuid import UUID, uuid7
+
+import pytest
+
+from app.base.portees import EQUIPE, SIENNES, TOUTES, Portee
+from app.circuits.regles import (
+    JAMAIS,
+    PLAFOND,
+    SEULE,
+    Etape,
+    Personne,
+    Tranche,
+    candidats,
+    choisir,
+    controler,
+    ecrire,
+    lire,
+    refus,
+)
+from app.saisie import SaisieRefuseeError
+
+CAISSE = Etape("Caisse", roles=("caisse",))
+COMPTABILITE = Etape("Comptabilité", roles=("comptabilite",))
+DIRECTION = Etape("Direction", comptes=(uuid7(),))
+MONTANTS = (
+    Tranche((CAISSE,), jusqu_a=Decimal(100_000)),
+    Tranche((COMPTABILITE, DIRECTION)),
+)
+TYPES = (Tranche((CAISSE,), valeur="Fournitures"), Tranche((DIRECTION,), valeur="Voyage"))
+
+
+def test_un_circuit_regle_pour_un_choix_ne_dit_rien_d_un_montant() -> None:
+    # Le module a changé de champ : personne n'a encore dit qui valide un montant.
+    assert choisir(TYPES, Decimal(800_000)) is None
+    assert choisir(MONTANTS, "Voyage") is None
+
+
+def personne(*roles: str, equipe: UUID | None = None, voit: Portee | None = TOUTES) -> Personne:
+    """Crée une personne.
+
+    Args:
+        *roles: Clés de ses rôles.
+        equipe: Son équipe, si elle en a une.
+        voit: Éléments du module qu'elle peut voir.
+
+    Returns:
+        La personne.
+    """
+    return Personne(uuid7(), frozenset(roles), frozenset([equipe] if equipe else []), voit)
+
+
+@pytest.mark.parametrize(
+    ("montant", "etapes"),
+    [
+        ("0", ["Caisse"]),
+        ("100000", ["Caisse"]),
+        ("100000.01", ["Comptabilité", "Direction"]),
+        ("800000", ["Comptabilité", "Direction"]),
+        # Un remboursement de 800 000 F ne passe pas pour une petite somme.
+        ("-800000", ["Comptabilité", "Direction"]),
+    ],
+)
+def test_le_montant_choisit_les_etapes(montant: str, etapes: list[str]) -> None:
+    choisies = choisir(MONTANTS, Decimal(montant))
+    assert choisies is not None
+    assert [etape.nom for etape in choisies] == etapes
+
+
+def test_le_choix_d_une_liste_choisit_les_etapes() -> None:
+    assert choisir(TYPES, "Voyage") == (DIRECTION,)
+    # Un choix ajouté depuis à la liste : personne n'a dit qui le valide.
+    assert choisir(TYPES, "Travaux") is None
+
+
+def test_un_circuit_ecrit_puis_lu_est_le_meme() -> None:
+    fine = replace(CAISSE, sa_saisie=PLAFOND, plafond=Decimal("5000.50"), meme_equipe=True)
+    regles = (Tranche((fine,), jusqu_a=Decimal("0.10")), *MONTANTS)
+    ecrites = ecrire(regles)
+    assert lire(ecrites) == regles
+    # Un nombre à virgule de JSON serait arrondi : la somme y est un texte.
+    assert "0.10" in str(ecrites)
+
+
+@pytest.mark.parametrize(
+    ("regles", "champ"),
+    [
+        ((), "tranches"),
+        ((Tranche(()),), "tranches.0.etapes"),
+        ((Tranche((CAISSE,), jusqu_a=Decimal(10)),), "tranches.0.jusqu_a"),
+        ((Tranche((CAISSE,)), Tranche((CAISSE,))), "tranches.0.jusqu_a"),
+        (
+            (
+                Tranche((CAISSE,), jusqu_a=Decimal(10)),
+                Tranche((CAISSE,), jusqu_a=Decimal(10)),
+                Tranche((CAISSE,)),
+            ),
+            "tranches.1.jusqu_a",
+        ),
+        ((Tranche((CAISSE,), jusqu_a=Decimal(-1)), Tranche((CAISSE,))), "tranches.0.jusqu_a"),
+        ((Tranche((CAISSE,), valeur="Voyage"),), "tranches.0.valeur"),
+        ((Tranche((Etape(" ", roles=("caisse",)),)),), "tranches.0.etapes.0.nom"),
+        ((Tranche((Etape("Vide"),)),), "tranches.0.etapes.0.roles"),
+        (
+            (Tranche((Etape("Chef", comptes=(uuid7(),), meme_equipe=True),)),),
+            "tranches.0.etapes.0.meme_equipe",
+        ),
+        ((Tranche((replace(CAISSE, sa_saisie=PLAFOND),)),), "tranches.0.etapes.0.plafond"),
+        ((Tranche((replace(CAISSE, plafond=Decimal(5)),)),), "tranches.0.etapes.0.plafond"),
+        ((Tranche((CAISSE,) * 11),), "tranches.0.etapes"),
+    ],
+)
+def test_un_circuit_mal_regle_est_refuse(regles: tuple[Tranche, ...], champ: str) -> None:
+    with pytest.raises(SaisieRefuseeError) as refusee:
+        controler(regles, montant=True)
+    assert champ in refusee.value.refus
+
+
+@pytest.mark.parametrize(
+    ("regles", "champ"),
+    [
+        ((*TYPES, TYPES[0]), "tranches.2.valeur"),
+        ((Tranche((CAISSE,)),), "tranches.0.valeur"),
+        ((Tranche((CAISSE,), jusqu_a=Decimal(5), valeur="Voyage"),), "tranches.0.jusqu_a"),
+        # Sans montant, « jusqu'à 5 000 F » ne veut rien dire.
+        (
+            (Tranche((replace(CAISSE, sa_saisie=PLAFOND, plafond=Decimal(5)),), valeur="Voyage"),),
+            "tranches.0.etapes.0.sa_saisie",
+        ),
+    ],
+)
+def test_un_circuit_par_choix_mal_regle_est_refuse(regles: tuple[Tranche, ...], champ: str) -> None:
+    with pytest.raises(SaisieRefuseeError) as refusee:
+        controler(regles, montant=False)
+    assert champ in refusee.value.refus
+
+
+def test_un_circuit_bien_regle_passe() -> None:
+    controler(MONTANTS, montant=True)
+    controler(TYPES, montant=False)
+
+
+def test_un_role_ou_une_personne_designe_qui_decide() -> None:
+    awa, koffi, mariam = personne("caisse"), personne("membre"), personne("membre")
+    etape = Etape("Caisse", roles=("caisse", "comptabilite"), comptes=(mariam.compte,))
+    trouves = candidats(etape, [awa, koffi, mariam], ajoute_par=koffi, envoye_par=koffi)
+    assert trouves == {awa.compte, mariam.compte}
+
+
+def test_le_chef_decide_pour_son_equipe() -> None:
+    pharmacie, accueil = uuid7(), uuid7()
+    koffi = personne("membre", equipe=pharmacie)
+    chef, autre = personne("chef", equipe=pharmacie), personne("chef", equipe=accueil)
+    etape = Etape("Chef de service", roles=("chef",), meme_equipe=True)
+    assert candidats(etape, [koffi, chef, autre], ajoute_par=koffi, envoye_par=chef) == {
+        chef.compte
+    }
+    # Ajoutée par l'application : c'est l'équipe de qui l'envoie.
+    assert candidats(etape, [koffi, chef, autre], ajoute_par=None, envoye_par=koffi) == {
+        chef.compte
+    }
+    assert candidats(etape, [chef, autre], ajoute_par=None, envoye_par=None) == frozenset()
+
+
+def test_l_equipe_ne_limite_pas_une_personne_nommee() -> None:
+    koffi, mariam = personne("membre", equipe=uuid7()), personne("membre")
+    etape = Etape("Direction", roles=("chef",), comptes=(mariam.compte,), meme_equipe=True)
+    assert candidats(etape, [mariam], ajoute_par=koffi, envoye_par=koffi) == {mariam.compte}
+
+
+def test_qui_ne_voit_pas_l_element_ne_decide_pas() -> None:
+    equipe = uuid7()
+    koffi = personne("membre", equipe=equipe)
+    sans = personne("caisse", voit=None)
+    les_siennes = personne("caisse", voit=SIENNES)
+    voisine = personne("caisse", equipe=equipe, voit=EQUIPE)
+    lointaine = personne("caisse", equipe=uuid7(), voit=EQUIPE)
+    toutes = personne("caisse")
+    trouves = candidats(
+        CAISSE, [sans, les_siennes, voisine, lointaine, toutes], ajoute_par=koffi, envoye_par=koffi
+    )
+    assert trouves == {voisine.compte, toutes.compte}
+    # La sienne, elle la voit. La règle sur sa propre saisie décide ensuite.
+    assert candidats(CAISSE, [les_siennes], ajoute_par=les_siennes, envoye_par=None) == {
+        les_siennes.compte
+    }
+
+
+def test_qui_n_est_pas_de_l_etape_ne_decide_pas() -> None:
+    assert refus(CAISSE, uuid7(), frozenset([uuid7()]), frozenset(), None) is not None
+
+
+def test_sa_propre_saisie_jamais() -> None:
+    awa, mariam = uuid7(), uuid7()
+    tous = frozenset([awa, mariam])
+    assert CAISSE.sa_saisie == JAMAIS
+    assert refus(CAISSE, awa, tous, frozenset([awa]), Decimal(1)) is not None
+    assert refus(CAISSE, mariam, tous, frozenset([awa]), Decimal(1)) is None
+    assert refus(CAISSE, awa, frozenset([awa]), frozenset([awa]), Decimal(1)) is not None
+
+
+def test_sa_propre_saisie_si_personne_d_autre_ne_le_peut() -> None:
+    awa, mariam, koffi = uuid7(), uuid7(), uuid7()
+    etape = replace(CAISSE, sa_saisie=SEULE)
+    assert refus(etape, awa, frozenset([awa, mariam]), frozenset([awa]), None) is not None
+    assert refus(etape, awa, frozenset([awa]), frozenset([awa]), None) is None
+    # Toutes deux auteures : chacune attendrait l'autre pour toujours.
+    assert (
+        refus(etape, awa, frozenset([awa, mariam]), frozenset([awa, mariam, koffi]), None) is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("montant", "permis"),
+    [("5000", True), ("5000.01", False), ("-5000", True), ("-5000.01", False)],
+)
+def test_sa_propre_saisie_jusqu_a_un_montant(montant: str, permis: bool) -> None:
+    awa, mariam = uuid7(), uuid7()
+    etape = replace(CAISSE, sa_saisie=PLAFOND, plafond=Decimal(5000))
+    dit = refus(etape, awa, frozenset([awa, mariam]), frozenset([awa]), Decimal(montant))
+    assert (dit is None) is permis
+
+
+def test_un_plafond_sans_montant_ne_permet_rien() -> None:
+    awa = uuid7()
+    etape = replace(CAISSE, sa_saisie=PLAFOND, plafond=Decimal(5000))
+    assert refus(etape, awa, frozenset([awa]), frozenset([awa]), "Voyage") is not None

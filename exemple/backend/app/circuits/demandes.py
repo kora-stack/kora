@@ -1,0 +1,560 @@
+"""Vie d'une demande : l'envoyer, décider, la reprendre, la rouvrir.
+
+Chaque fonction dit d'abord à la personne ce qui ne va pas. PostgreSQL refuse ensuite ce qu'elles
+auraient laissé passer (« tables.py »).
+
+Elles agissent pour la personne de la session (« agir_pour »). Les droits d'une route, comme
+« Rouvrir », se demandent avant d'appeler.
+"""
+
+import contextlib
+from collections.abc import Iterable
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from typing import Literal, cast
+from uuid import UUID
+
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.base.modeles import Jetable
+from app.base.tables import COMPTE
+from app.base.verrous import A_VALIDER, EN_PLACE
+from app.circuits.modeles import Decision, Demande, VersionDuCircuit
+from app.circuits.regles import (
+    Etape,
+    Personne,
+    Regles,
+    candidats,
+    choisir,
+    controler,
+    ecrire,
+    ecrire_les_etapes,
+    lire,
+    lire_les_etapes,
+    refus,
+)
+from app.comptes.modeles import Compte, RoleDuCompte
+from app.droits.modeles import ROLES, MembreDeLEquipe, Role
+from app.droits.politique import Politique
+from app.erreurs import ModifieEntreTempsError, ProblemeError
+from app.saisie import Controle, SaisieRefuseeError
+
+SANS_CIRCUIT = "kora:sans-circuit"
+"""Genre du refus d'un envoi que personne n'a dit comment valider. La page montre où le régler."""
+
+type Reponse = Literal["valide", "renvoie", "refuse"]
+"""Ce que répond une personne à qui l'étape demande sa décision."""
+
+_DEJA = {
+    "valide": "a déjà validé",
+    "renvoie": "a déjà renvoyé cette demande pour correction",
+    "refuse": "a déjà refusé cette demande",
+    "reprend": "a repris cette demande",
+    "rouvre": "a rouvert cet élément",
+}
+"""Fin de la phrase « Mariam a déjà validé »."""
+
+
+@dataclass(frozen=True, slots=True)
+class Circuit:
+    """Ce qu'un module dit du circuit que suivent ses éléments.
+
+    Attributes:
+        table: Sa table, donnée aussi à « suivre_un_circuit ».
+        nom: Champ qui nomme un élément, comme « objet ».
+        champ: Champ qui choisit les étapes : une somme d'argent, ou une liste de choix.
+        lire: Droit de voir ses éléments : qui ne l'a pas ne décide pas.
+        montant: Vrai si « champ » est une somme d'argent.
+    """
+
+    table: str
+    nom: str
+    champ: str
+    lire: str
+    montant: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class Examen:
+    """Où en est une étape.
+
+    Attributes:
+        etape: L'étape en cours.
+        candidats: Comptes que l'étape désigne. Aucun : la demande est bloquée.
+        valeur: Montant ou choix de l'élément.
+    """
+
+    etape: Etape
+    candidats: frozenset[UUID]
+    valeur: Decimal | str
+
+
+async def en_vigueur(session: AsyncSession, table: str) -> VersionDuCircuit | None:
+    """Lit le circuit d'un module.
+
+    Args:
+        session: Session de la base.
+        table: Table du module.
+
+    Returns:
+        Sa dernière version, ou None si personne ne l'a réglé.
+    """
+    return await session.scalar(
+        sa.select(VersionDuCircuit)
+        .where(VersionDuCircuit.module == table)
+        .order_by(VersionDuCircuit.numero.desc())
+        .limit(1)
+    )
+
+
+async def regler(session: AsyncSession, circuit: Circuit, regles: Regles, *, depuis: int) -> int:
+    """Règle le circuit d'un module. Les demandes en cours gardent leurs étapes.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit du module.
+        regles: Ses nouvelles règles.
+        depuis: Numéro de la version que la personne avait sous les yeux, 0 s'il n'y en avait pas.
+
+    Returns:
+        Le numéro de la nouvelle version.
+
+    Raises:
+        SaisieRefuseeError: Les règles ne conviennent pas, ou nomment un rôle ou une personne que ce
+            client n'a pas.
+        ModifieEntreTempsError: Un autre l'a réglé entre-temps.
+    """
+    controler(regles, montant=circuit.montant)
+    await _controler_qui_decide(session, regles)
+    en_place = await en_vigueur(session, circuit.table)
+    if (en_place.numero if en_place else 0) != depuis:
+        raise ModifieEntreTempsError
+    # Deux administrateurs au même instant liraient le même numéro : la base n'en garde qu'un.
+    numero = await session.scalar(
+        insert(VersionDuCircuit)
+        .values(module=circuit.table, numero=depuis + 1, regles=ecrire(regles))
+        .on_conflict_do_nothing()
+        .returning(VersionDuCircuit.numero)
+    )
+    if numero is None:
+        raise ModifieEntreTempsError
+    return numero
+
+
+async def _controler_qui_decide(session: AsyncSession, regles: Regles) -> None:
+    """Refuse un rôle ou une personne qui n'existe pas : l'étape attendrait pour toujours.
+
+    Args:
+        session: Session de la base.
+        regles: Les règles.
+    """
+    roles = {*ROLES, *(str(role) for role in await session.scalars(sa.select(Role.id)))}
+    nommes = {c for tranche in regles for etape in tranche.etapes for c in etape.comptes}
+    comptes = {*await session.scalars(sa.select(Compte.id).where(Compte.id.in_(nommes)))}
+    controle = Controle()
+    for rang, tranche in enumerate(regles):
+        for numero, etape in enumerate(tranche.etapes):
+            ici = f"tranches.{rang}.etapes.{numero}"
+            if not roles.issuperset(etape.roles):
+                controle.refuser(f"{ici}.roles", "Ce rôle n'existe plus.")
+            if not comptes.issuperset(etape.comptes):
+                controle.refuser(f"{ici}.comptes", "Cette personne n'existe pas.")
+    controle.finir()
+
+
+async def en_place(session: AsyncSession, table: str, element: UUID) -> Demande | None:
+    """Lit la demande qui verrouille un élément.
+
+    Args:
+        session: Session de la base.
+        table: Table du module.
+        element: L'élément.
+
+    Returns:
+        La demande, ou None si l'élément est en préparation.
+    """
+    return await session.scalar(
+        sa.select(Demande).where(
+            Demande.module == table, Demande.element_id == element, Demande.etat.in_(EN_PLACE)
+        )
+    )
+
+
+async def envoyer(session: AsyncSession, circuit: Circuit, ligne: Jetable) -> Demande:
+    """Envoie un élément pour validation. Il ne change plus tant que le circuit le tient.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit du module.
+        ligne: L'élément, lu dans cette session.
+
+    Returns:
+        La demande, à sa première étape.
+
+    Raises:
+        SaisieRefuseeError: Le champ qui choisit les étapes est vide.
+        ProblemeError: Il n'existe plus (404), il est déjà envoyé, ou le circuit ne dit pas qui le
+            valide (409).
+    """
+    # Relu et réservé : c'est le montant que la base garde qui choisit les étapes, et non celui
+    # d'une page ouverte il y a une heure.
+    modele = type(ligne)
+    relue = await session.scalar(
+        sa.select(modele)
+        .where(modele.id == ligne.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if relue is None:
+        raise ProblemeError(404, "Cet élément n'existe pas, ou plus.")
+    if deja := await en_place(session, circuit.table, ligne.id):
+        phrase = {
+            A_VALIDER: "Cet élément est déjà envoyé pour validation.",
+        }.get(deja.etat, "Cet élément est déjà passé par son circuit de validation.")
+        raise ProblemeError(409, phrase)
+    version = await en_vigueur(session, circuit.table)
+    if version is None:
+        raise ProblemeError(
+            409, "Personne n'a encore dit qui valide ces éléments.", genre=SANS_CIRCUIT
+        )
+    valeur = cast("Decimal | str | None", getattr(ligne, circuit.champ))
+    if valeur is None:
+        raise SaisieRefuseeError({circuit.champ: "Remplissez-le : il dit qui valide."})
+    etapes = choisir(lire(version.regles), valeur)
+    if etapes is None:
+        raise ProblemeError(
+            409, f"Le circuit ne dit pas qui valide « {valeur} ».", genre=SANS_CIRCUIT
+        )
+    demande = Demande(
+        module=circuit.table,
+        element_id=ligne.id,
+        nom=str(getattr(ligne, circuit.nom)),
+        circuit_id=version.id,
+        etapes=ecrire_les_etapes(etapes),
+        valeur=str(valeur),
+    )
+    session.add(demande)
+    await session.flush()
+    await session.refresh(demande)
+    return demande
+
+
+async def examiner(
+    session: AsyncSession, circuit: Circuit, droits: Politique, demande: Demande
+) -> Examen:
+    """Cherche qui peut décider à l'étape en cours, avec les comptes et les rôles d'aujourd'hui.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit du module.
+        droits: Droits des rôles du client.
+        demande: La demande, à valider.
+
+    Returns:
+        L'étape, et qui elle désigne.
+    """
+    etape = lire_les_etapes(demande.etapes)[demande.etape - 1]
+    presents = await session.scalars(
+        sa.select(Compte.id).where(
+            # Une personne invitée qui n'est jamais venue ne peut pas décider.
+            Compte.actif,
+            Compte.mot_de_passe.is_not(None),
+            sa.or_(
+                Compte.id.in_(etape.comptes),
+                Compte.id.in_(
+                    sa.select(RoleDuCompte.compte_id).where(RoleDuCompte.cle.in_(etape.roles))
+                ),
+            ),
+        )
+    )
+    trouves = {*presents}
+    saisie = [qui for qui in (demande.ajoute_par, demande.envoyee_par) if qui]
+    personnes = await _connaitre(session, circuit, droits, {*trouves, *saisie})
+    return Examen(
+        etape,
+        candidats(
+            etape,
+            (personnes[compte] for compte in trouves),
+            ajoute_par=personnes.get(demande.ajoute_par) if demande.ajoute_par else None,
+            envoye_par=personnes.get(demande.envoyee_par) if demande.envoyee_par else None,
+        ),
+        _relire_la_valeur(circuit, demande.valeur),
+    )
+
+
+def _relire_la_valeur(circuit: Circuit, valeur: str) -> Decimal | str:
+    """Relit ce qui a choisi les étapes d'une demande.
+
+    Args:
+        circuit: Le circuit du module.
+        valeur: Le texte gardé.
+
+    Returns:
+        Le montant, ou le choix. Un choix aussi pour une demande d'avant que le module suive un
+        montant : elle garde ses étapes, et se décide encore.
+    """
+    if circuit.montant:
+        with contextlib.suppress(InvalidOperation):
+            return Decimal(valeur)
+    return valeur
+
+
+async def _connaitre(
+    session: AsyncSession, circuit: Circuit, droits: Politique, comptes: Iterable[UUID]
+) -> dict[UUID, Personne]:
+    """Lit ce qu'il faut savoir de plusieurs personnes.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit du module.
+        droits: Droits des rôles du client.
+        comptes: Leurs comptes.
+
+    Returns:
+        Les personnes, par compte.
+    """
+    demandes = [*comptes]
+    roles: dict[UUID, set[str]] = {compte: set() for compte in demandes}
+    for compte, cle in await session.execute(
+        sa.select(RoleDuCompte.compte_id, RoleDuCompte.cle).where(
+            RoleDuCompte.compte_id.in_(demandes)
+        )
+    ):
+        roles[compte].add(cle)
+    equipes: dict[UUID, set[UUID]] = {compte: set() for compte in demandes}
+    for compte, equipe in await session.execute(
+        sa.select(MembreDeLEquipe.compte_id, MembreDeLEquipe.equipe_id).where(
+            MembreDeLEquipe.compte_id.in_(demandes)
+        )
+    ):
+        equipes[compte].add(equipe)
+    return {
+        compte: Personne(
+            compte,
+            frozenset(roles[compte]),
+            frozenset(equipes[compte]),
+            droits.portees(roles[compte]).get(circuit.lire),
+        )
+        for compte in demandes
+    }
+
+
+async def decider(
+    session: AsyncSession,
+    circuit: Circuit,
+    droits: Politique,
+    demande_id: UUID,
+    geste: Reponse,
+    *,
+    etape: int,
+    motif: str | None = None,
+) -> Demande:
+    """Donne la décision de la personne à l'étape en cours.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit du module.
+        droits: Droits des rôles du client.
+        demande_id: La demande.
+        geste: Sa décision.
+        etape: Numéro de l'étape qu'elle avait sous les yeux. Si une autre personne a décidé
+            depuis, elle ne valide pas la suivante sans l'avoir vue.
+        motif: Pourquoi. Obligatoire pour renvoyer et refuser.
+
+    Returns:
+        La demande, après la décision.
+
+    Raises:
+        SaisieRefuseeError: Le motif manque.
+        ProblemeError: La demande n'existe pas (404), n'est pas à cette personne (403), ou une autre
+            a déjà décidé (409).
+    """
+    motif = _controler_le_motif(motif, obligatoire=geste != "valide")
+    demande = await _reserver(session, circuit, demande_id)
+    if demande.etat != A_VALIDER or demande.etape != etape:
+        raise await _deja_decidee(session, demande)
+    moi = _moi(session)
+    examen = await examiner(session, circuit, droits, demande)
+    if raison := refus(examen.etape, moi, examen.candidats, demande.auteurs, examen.valeur):
+        raise ProblemeError(403, raison)
+    return await _ecrire(
+        session,
+        demande,
+        geste,
+        motif,
+        # Seulement pour sa propre saisie : ailleurs, qui d'autre le pouvait n'apprend rien.
+        sorted(examen.candidats) if moi in demande.auteurs else None,
+    )
+
+
+async def reprendre(session: AsyncSession, circuit: Circuit, demande_id: UUID) -> Demande:
+    """Reprend sa propre demande, tant que personne n'a décidé. L'élément se modifie de nouveau.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit du module.
+        demande_id: La demande.
+
+    Returns:
+        La demande, reprise.
+
+    Raises:
+        ProblemeError: Elle n'existe pas (404), une autre personne l'a envoyée (403), ou une
+            décision est déjà prise (409).
+    """
+    demande = await _reserver(session, circuit, demande_id)
+    if demande.envoyee_par != _moi(session):
+        raise ProblemeError(403, "Seule la personne qui a envoyé cette demande peut la reprendre.")
+    if demande.etat != A_VALIDER or demande.etape != 1:
+        raise await _deja_decidee(session, demande)
+    return await _ecrire(session, demande, "reprend", None, None)
+
+
+async def rouvrir(
+    session: AsyncSession, circuit: Circuit, demande_id: UUID, *, motif: str
+) -> Demande:
+    """Remet en préparation un élément validé ou refusé par erreur, ou bloqué à une étape.
+
+    La route demande d'abord le droit de rouvrir : cette fonction ne le connaît pas.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit du module.
+        demande_id: La demande.
+        motif: Pourquoi.
+
+    Returns:
+        La demande, rouverte.
+
+    Raises:
+        SaisieRefuseeError: Le motif manque.
+        ProblemeError: Elle n'existe pas (404), ou l'élément est déjà en préparation (409).
+    """
+    propre = _controler_le_motif(motif, obligatoire=True)
+    demande = await _reserver(session, circuit, demande_id)
+    if demande.etat not in EN_PLACE:
+        raise await _deja_decidee(session, demande)
+    return await _ecrire(session, demande, "rouvre", propre, None)
+
+
+def _moi(session: AsyncSession) -> UUID:
+    """Donne la personne pour qui la session agit.
+
+    Args:
+        session: Session de la base.
+
+    Returns:
+        Son compte.
+
+    Raises:
+        RuntimeError: L'application agit seule : elle ne décide de rien à la place d'une personne.
+    """
+    compte = cast("str | None", session.info.get(COMPTE))
+    if compte is None:
+        raise RuntimeError("Une décision est celle d'une personne : appelez d'abord « agir_pour ».")
+    return UUID(compte)
+
+
+def _controler_le_motif(motif: str | None, *, obligatoire: bool) -> str | None:
+    """Nettoie un motif.
+
+    Args:
+        motif: Ce qui a été saisi.
+        obligatoire: Vrai s'il ne peut pas manquer.
+
+    Returns:
+        Le motif, ou None s'il n'y en a pas.
+    """
+    controle = Controle()
+    propre = (
+        controle.texte_long("motif", motif or "")
+        if obligatoire
+        else controle.texte_long_facultatif("motif", motif)
+    )
+    controle.finir()
+    return propre
+
+
+async def _reserver(session: AsyncSession, circuit: Circuit, demande_id: UUID) -> Demande:
+    """Lit une demande, et la réserve : deux décisions au même instant passent l'une après l'autre.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit du module.
+        demande_id: La demande.
+
+    Returns:
+        La demande, telle qu'elle est maintenant.
+
+    Raises:
+        ProblemeError: Elle n'existe pas dans ce module.
+    """
+    demande = await session.scalar(
+        sa.select(Demande)
+        .where(Demande.id == demande_id, Demande.module == circuit.table)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if demande is None:
+        raise ProblemeError(404, "Cette demande n'existe pas.")
+    return demande
+
+
+async def _deja_decidee(session: AsyncSession, demande: Demande) -> ProblemeError:
+    """Dit qui est passé avant.
+
+    Args:
+        session: Session de la base.
+        demande: La demande.
+
+    Returns:
+        Le refus à lever, comme « Mariam a déjà validé. »
+    """
+    derniere = (
+        await session.execute(
+            sa.select(Decision.geste, Compte.nom, Compte.email)
+            .outerjoin(Compte, Compte.id == Decision.par)
+            .where(Decision.demande_id == demande.id)
+            .order_by(Decision.le.desc())
+            .limit(1)
+        )
+    ).one_or_none()
+    if derniere is None:
+        return ProblemeError(409, "Cette demande n'en est pas là.")
+    geste, nom, email = derniere
+    return ProblemeError(409, f"{nom or email or 'Une autre personne'} {_DEJA[geste]}.")
+
+
+async def _ecrire(
+    session: AsyncSession,
+    demande: Demande,
+    geste: str,
+    motif: str | None,
+    peuvent: list[UUID] | None,
+) -> Demande:
+    """Ajoute une décision. PostgreSQL fait avancer la demande.
+
+    Args:
+        session: Session de la base.
+        demande: La demande, réservée.
+        geste: Ce que la personne fait.
+        motif: Pourquoi.
+        peuvent: Qui pouvait décider, si c'est à garder.
+
+    Returns:
+        La demande, relue.
+    """
+    session.add(
+        Decision(
+            demande_id=demande.id,
+            etape=demande.etape,
+            geste=geste,
+            motif=motif,
+            candidats=peuvent,
+        )
+    )
+    await session.flush()
+    await session.refresh(demande)
+    return demande

@@ -23,6 +23,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - `kora-wrapper stockage installer` installe SeaweedFS 4.59 pour une application, sous Linux (x86-64), et y range ses fichiers joints. L'archive vient de l'éditeur, ou de `--fichier` sans Internet, et sa somme SHA-256 est contrôlée avant de l'ouvrir. Il a son service, son compte et ses ports, n'écoute que sur le serveur, et chiffre ses fichiers. Relancée, la commande finit une installation coupée, le remet en marche ou le met à jour. Si son disque n'est pas monté, rien ne s'écrit à sa place ; s'il est perdu, `--disque-neuf` repart d'un dossier vide. `stockage retirer` l'efface, `doctor` le surveille, et `apt purge` l'efface avec l'application.
 - `kora-wrapper stockage installer --logiciel garage` installe Garage 2.6.0 à la place de SeaweedFS. Il prend environ 40 Mo de mémoire au lieu de 300, mais écrit les fichiers en clair : la commande le dit avant d'installer.
 - Le socle sait faire suivre un circuit de validation à un élément : étapes selon un montant ou un choix, règle sur sa propre saisie, versions du circuit. PostgreSQL verrouille l'élément envoyé ou validé, et garde chaque décision (migration `0012`). Aucune page ne s'en sert encore : l'option `--circuit` viendra ensuite.
+- L'API des circuits de validation, sous `/api/validation` : régler un circuit et l'essayer, voir ce qui attend sa décision, envoyer, valider, renvoyer, refuser, reprendre et rouvrir. Un module la reçoit avec `Module(circuit=…)`, et l'application refuse de démarrer si sa table n'est pas verrouillée dans PostgreSQL. Les autres modules peuvent réagir à `Geste.VALIDE`, `REFUSE`, `RENVOYE` et `ROUVERT`. La migration `0013` garde rapide la liste de ce qui attend.
 - Le journal d'audit nomme « L'administrateur du serveur » pour ce qui est réglé depuis le serveur.
 - Les tests de l'application (attaques, contrats, charge) savent envoyer un vrai fichier. Un champ le demande avec `x-fichiers` dans son contrat.
 - Manuel : la page « Se servir des outils de Kora dans son code » donne chaque outil à employer dans ses propres pages et routes, et trois exemples à copier.
@@ -34,6 +35,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- Une somme démesurée, comme `1e1000000`, reçoit « Ce nombre est trop grand » au lieu d'une erreur 500, dans tous les modules.
 - Ouvrir un fichier ne retient plus de connexion à la base pendant qu'il s'envoie : dix personnes sur une connexion lente ne privent plus les autres pages.
 - Fermer le choix d'un fichier sans rien prendre ne ferme plus la fenêtre (`Fenetre`) qui le contient.
 - Avec `kora dev`, une demande de plus de 10 Mo arrive entière à l'API. Next.js la coupait.

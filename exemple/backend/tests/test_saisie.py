@@ -105,6 +105,10 @@ def test_une_somme_garde_ses_centimes(saisi: str, garde: str) -> None:
         ("1000000000000", TROP_GRAND),
         ("-1000000000000", TROP_GRAND),
         ("1e40", TROP_GRAND),
+        # Au-delà de ce que Python sait calculer.
+        ("1e1000000", TROP_GRAND),
+        ("-1e999999999999999999", TROP_GRAND),
+        ("1e-1000000", CENTIMES),
     ],
 )
 def test_une_somme_n_est_jamais_arrondie(saisi: str, raison: str) -> None:

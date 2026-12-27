@@ -16,6 +16,7 @@ import contextlib
 import json
 from collections.abc import AsyncGenerator, Mapping
 from typing import Literal
+from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy.exc import SQLAlchemyError
@@ -140,6 +141,26 @@ async def permet(session: AsyncSession, droit: str) -> bool:
     texte = await session.scalar(sa.select(sa.func.current_setting(LIMITES, True)))
     limites = json.loads(texte or "{}")
     return TOUTES in (limites.get(droit), limites.get("*"))
+
+
+async def dans_la_portee(session: AsyncSession, droit: str, auteur: UUID | None) -> bool:
+    """Dit si un élément est de ceux qu'un droit permet de toucher, pour la personne de la session.
+
+    PostgreSQL le contrôle déjà pour lire, modifier et supprimer. À demander pour un geste qui
+    n'écrit pas dans la table de l'élément. Le droit lui-même se demande à part.
+
+    Args:
+        session: Session de la base.
+        droit: Le droit, comme « factures.modifier ».
+        auteur: Qui a ajouté l'élément. None si on ne le sait pas.
+
+    Returns:
+        Vrai si la portée de ce droit va jusqu'à lui.
+    """
+    auteurs = await session.scalar(
+        sa.select(sa.func.public.kora_auteurs(droit, type_=sa.ARRAY(sa.Uuid)))
+    )
+    return auteurs is None or auteur in auteurs
 
 
 def refus_du_champ(erreur: SQLAlchemyError) -> SaisieRefuseeError | None:

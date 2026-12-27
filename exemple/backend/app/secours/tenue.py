@@ -24,6 +24,8 @@ journal = logging.getLogger("app")
 
 TOUR = 60
 """Secondes entre deux lectures de tous les clients."""
+TACHE = "copie de secours"
+"""Nom de la tâche de fond : un test qui compte les requêtes d'une page met de côté les siennes."""
 _REPOS = 1
 """Secondes entre deux réveils : une rafale de demandes ne fait qu'une lecture."""
 _FRAICHEUR = timedelta(hours=1)
@@ -76,7 +78,7 @@ class Tenue:
             # visite de ce client la remplacera.
             with contextlib.suppress(CopieRefuseeError):
                 self._noms.setdefault(client, self._fichiers.lire(client).nom)
-        self._tache = asyncio.create_task(self._tourner())
+        self._tache = asyncio.create_task(self._tourner(), name=TACHE)
 
     async def arreter(self) -> None:
         """Arrête la tenue, après avoir écrit ce qui attendait."""

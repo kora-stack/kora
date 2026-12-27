@@ -155,7 +155,8 @@ class Controle:
         """
         if valeur is None:
             return None
-        if abs(valeur) >= LIMITE:
+        # « abs » calculerait, et échoue sur « 1e1000000 ».
+        if valeur.copy_abs() >= LIMITE:
             self.refuser(champ, "Ce nombre est trop grand.")
             return valeur
         # Ajouter zéro change « -0 » en « 0 ».

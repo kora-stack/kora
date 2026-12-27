@@ -149,7 +149,7 @@ HORS_DE_PORTEE = "KO403"
 
 # Une personne sans limites dites ne voit rien : un oubli ferme, il n'ouvre pas. Une portée
 # inconnue non plus.
-_AUTEURS = f"""
+AUTEURS = f"""
 create or replace function public.kora_auteurs(droit text) returns uuid[]
 language plpgsql stable parallel safe {CHEMIN}
 as $$
@@ -455,7 +455,7 @@ def limiter(table: str, *, lire: str, modifier: str, supprimer: str) -> None:
     """
     nom = citer(table)
     # Créées ici, comme « kora_suivre » : à jour quel que soit le numéro de la migration.
-    op.execute(_AUTEURS)
+    op.execute(AUTEURS)
     op.execute(_LIMITER)
     # Le « select » autour de la fonction : PostgreSQL l'appelle une fois, et non pour chaque ligne.
     auteurs, effaceurs = (

@@ -7,6 +7,7 @@ from fastapi import APIRouter
 
 from app.base.evenements import Abonnement
 from app.base.recherche import Chercher
+from app.circuits.circuit import Circuit
 from app.droits.catalogue import Droit
 
 
@@ -40,6 +41,7 @@ class Module:
             sinon l'application ne démarre pas.
         abonnements: Ce qu'il écoute chez les autres modules (app/base/evenements.py).
         recherche: Ce qu'il montre dans la recherche rapide. None : seule sa page s'y trouve.
+        circuit: Le circuit de validation que suivent ses éléments. None : aucun.
 
     Example:
         Le fichier app/modules/factures/__init__.py::
@@ -56,6 +58,7 @@ class Module:
     routeur: APIRouter
     abonnements: tuple[Abonnement, ...] = ()
     recherche: Recherche | None = None
+    circuit: Circuit | None = None
 
 
 def reunir(modules: Iterable[Module]) -> tuple[Abonnement, ...]:

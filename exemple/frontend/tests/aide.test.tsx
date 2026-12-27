@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Aide } from "@/components/aide";
@@ -173,6 +173,9 @@ describe("l'aide", () => {
     const aller = vi.fn();
     Element.prototype.scrollIntoView = aller;
     await afficher(["ventes.lire"], [], "/aide/#ventes");
-    expect(aller.mock.contexts).toEqual([screen.getByRole("region", { name: "Ventes" })]);
+    // React y va juste après l'affichage, pas pendant.
+    await waitFor(() => {
+      expect(aller.mock.contexts).toEqual([screen.getByRole("region", { name: "Ventes" })]);
+    });
   });
 });

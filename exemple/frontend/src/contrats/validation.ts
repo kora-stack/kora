@@ -1,0 +1,733 @@
+// Types issus de contrats/validation.yaml : modifiez le contrat, pas ce fichier, puis
+// lancez « kora gen ».
+export type ClientOptions = {
+    baseUrl: `${string}://${string}` | (string & {});
+};
+
+export type Circuits = {
+    circuits: Array<CircuitDuModule>;
+    /**
+     * Les rôles à choisir dans une étape. Vide si la personne ne règle aucun circuit.
+     */
+    roles: Array<Decideur>;
+};
+
+export type CircuitDuModule = {
+    /**
+     * À donner aux autres adresses de ce contrat.
+     */
+    module: string;
+    /**
+     * Nom du module, comme « Dépenses ».
+     */
+    titre: string;
+    /**
+     * Nom du champ qui choisit les étapes, comme « Montant ».
+     */
+    champ: string;
+    /**
+     * Les valeurs de ce champ. null s'il s'agit d'une somme d'argent.
+     */
+    choix: Array<Choix> | null;
+    /**
+     * 0 si personne ne l'a encore réglé. Rien ne peut alors être envoyé.
+     */
+    version: number;
+    tranches: Array<Tranche>;
+    /**
+     * Nom de chaque rôle et de chaque personne cités dans les étapes.
+     */
+    noms: Array<Decideur>;
+};
+
+export type Choix = {
+    valeur: string;
+    nom: string;
+};
+
+export type CircuitSaisi = {
+    /**
+     * Version que la page montrait. 0 pour un premier réglage.
+     */
+    version: number;
+    tranches: Array<Tranche>;
+};
+
+/**
+ * Les étapes d'une partie des éléments.
+ */
+export type Tranche = {
+    /**
+     * Montant jusqu'où elle vaut, compris. null pour la dernière, qui vaut pour tout ce qui dépasse, et pour une liste de choix.
+     */
+    jusqu_a: string | null;
+    /**
+     * Pour une liste de choix, celui à qui elle vaut. null pour un montant.
+     */
+    valeur: string | null;
+    etapes: Array<Etape>;
+};
+
+/**
+ * Un accord à obtenir. Celui d'une seule personne suffit.
+ */
+export type Etape = {
+    /**
+     * Ce que la page en dit, comme « Comptabilité ».
+     */
+    nom: string;
+    /**
+     * Clés des rôles qui décident.
+     */
+    roles: Array<string>;
+    /**
+     * Personnes qui décident, en plus des rôles.
+     */
+    comptes: Array<string>;
+    /**
+     * Vrai si un rôle ne décide que pour son équipe.
+     */
+    meme_equipe: boolean;
+    /**
+     * Ce que peut faire une personne sur ce qu'elle a saisi elle-même : jamais décider, décider si personne d'autre ne le peut, ou décider jusqu'à « plafond ».
+     */
+    sa_saisie: 'jamais' | 'seule' | 'plafond';
+    plafond: string | null;
+};
+
+export type Personnes = {
+    total: number;
+    pages: number;
+    elements: Array<Personne>;
+};
+
+export type Personne = {
+    id: string;
+    /**
+     * Vide si la personne ne l'a pas encore donné.
+     */
+    nom: string;
+    email: string;
+};
+
+export type Decideur = {
+    /**
+     * Clé du rôle, ou identifiant du compte.
+     */
+    id: string;
+    nom: string;
+};
+
+export type EssaiSaisi = {
+    /**
+     * Le circuit à essayer, enregistré ou non.
+     */
+    tranches: Array<Tranche>;
+    /**
+     * Un montant, ou l'un des choix.
+     */
+    valeur: string;
+    /**
+     * Personne qui saisirait et enverrait l'élément. null pour soi-même.
+     */
+    compte: string | null;
+};
+
+export type EtapeEssayee = {
+    nom: string;
+    /**
+     * Celles qui pourraient décider, cinq au plus.
+     */
+    personnes: Array<string>;
+    /**
+     * Combien elles sont. 0, la demande resterait bloquée à cette étape.
+     */
+    nombre: number;
+};
+
+export type VersionDuCircuit = {
+    numero: number;
+    tranches: Array<Tranche>;
+    noms: Array<Decideur>;
+    suivi: Suivi;
+};
+
+export type ElementDansSonCircuit = {
+    etat: EtatDeLElement;
+    /**
+     * Vrai si la personne peut l'envoyer maintenant.
+     */
+    peut_envoyer: boolean;
+    /**
+     * Ses 20 dernières demandes, la plus récente d'abord.
+     */
+    demandes: Array<Demande>;
+};
+
+export type EtatDeLElement = 'en_preparation' | 'a_valider' | 'validee' | 'refusee';
+
+export type DemandesListe = {
+    /**
+     * Nombre de demandes qui attendent la personne, 1000 au plus.
+     */
+    total: number;
+    pages: number;
+    elements: Array<DemandeEnAttente>;
+};
+
+export type DemandeEnAttente = {
+    id: string;
+    /**
+     * Nom du module.
+     */
+    titre: string;
+    /**
+     * Page du module, comme « /depenses/ ».
+     */
+    adresse: string;
+    element: string;
+    /**
+     * Nom de l'élément à l'envoi.
+     */
+    nom: string;
+    /**
+     * Nom du champ qui a choisi les étapes, comme « Montant ».
+     */
+    champ: string;
+    /**
+     * Son montant, ou le nom de son choix.
+     */
+    valeur: string;
+    /**
+     * Faux si « valeur » est une somme d'argent.
+     */
+    choix: boolean;
+    /**
+     * Nom de l'étape en cours.
+     */
+    etape: string;
+    envoyee_le: string;
+    /**
+     * Nom de qui l'a envoyée. null si l'application a agi seule.
+     */
+    envoyee_par: string | null;
+};
+
+export type Demande = {
+    id: string;
+    titre: string;
+    adresse: string;
+    element: string;
+    nom: string;
+    champ: string;
+    valeur: string;
+    choix: boolean;
+    etat: Etat;
+    /**
+     * Numéro de l'étape en cours, ou de la dernière. À rendre avec sa décision.
+     */
+    etape: number;
+    /**
+     * Nom de chaque étape, dans l'ordre.
+     */
+    etapes: Array<string>;
+    /**
+     * Personnes qui peuvent décider maintenant, cinq au plus. Vide hors de « a_valider ».
+     */
+    attend: Array<string>;
+    /**
+     * Combien elles sont. 0 pour une demande « a_valider » veut dire qu'elle est bloquée.
+     */
+    nombre: number;
+    envoyee_le: string;
+    envoyee_par: string | null;
+    /**
+     * Ce qui a été décidé, dans l'ordre.
+     */
+    decisions: Array<Decision>;
+    /**
+     * Ce que la personne peut faire maintenant.
+     */
+    gestes: Array<Geste>;
+    /**
+     * Pourquoi elle ne peut pas décider, si la demande est à valider.
+     */
+    refus: string | null;
+};
+
+export type Geste = 'valide' | 'renvoie' | 'refuse' | 'reprend' | 'rouvre';
+
+export type Etat = 'a_valider' | 'validee' | 'refusee' | 'renvoyee' | 'reprise' | 'rouverte';
+
+/**
+ * Ce que répond une personne dont l'étape attend la décision.
+ */
+export type Reponse = 'valide' | 'renvoie' | 'refuse';
+
+export type Decision = {
+    etape: number;
+    geste: Geste;
+    motif: string | null;
+    le: string;
+    par: string | null;
+};
+
+export type DecisionSaisie = {
+    geste: Reponse;
+    /**
+     * Numéro de l'étape que la personne a sous les yeux.
+     */
+    etape: number;
+    /**
+     * Pourquoi. Obligatoire pour renvoyer et refuser.
+     */
+    motif: string | null;
+};
+
+export type Reouverture = {
+    motif: string;
+};
+
+/**
+ * Un champ refusé, et la raison du refus.
+ */
+export type ErreurDeChamp = {
+    /**
+     * Emplacement du champ, par exemple « body.montant ».
+     */
+    champ: string;
+    /**
+     * Raison du refus.
+     */
+    message: string;
+};
+
+/**
+ * Erreur rendue par l'API, au format RFC 9457.
+ */
+export type Probleme = {
+    /**
+     * Adresse qui désigne ce genre d'erreur, ou « about:blank ».
+     */
+    type: string;
+    /**
+     * Nom court de l'erreur, toujours le même pour un même genre.
+     */
+    title: string;
+    /**
+     * Code HTTP de la réponse.
+     */
+    status: number;
+    /**
+     * Ce qui s'est passé cette fois, en clair.
+     */
+    detail: string;
+    /**
+     * Référence à donner au support. Elle figure aussi dans le journal.
+     */
+    reference?: string;
+    /**
+     * Champs refusés, un par élément.
+     */
+    erreurs?: Array<ErreurDeChamp>;
+};
+
+/**
+ * Qui a ajouté un élément, qui l'a changé en dernier, qui l'a supprimé, et quand. La base l'écrit elle-même : aucune demande ne peut le donner.
+ */
+export type Suivi = {
+    /**
+     * Date de l'ajout. null pour un élément d'avant ce suivi.
+     */
+    ajoute_le: string | null;
+    /**
+     * Nom de qui l'a ajouté. null si l'application a agi seule, ou si on ne le sait pas.
+     */
+    ajoute_par: string | null;
+    /**
+     * Date du dernier changement. null s'il n'y en a pas eu.
+     */
+    modifie_le: string | null;
+    /**
+     * Nom de qui l'a fait. null si l'application a agi seule.
+     */
+    modifie_par: string | null;
+    /**
+     * Date de la suppression. null hors de la corbeille.
+     */
+    supprime_le: string | null;
+    /**
+     * Nom de qui l'a supprimé. null si l'application a agi seule.
+     */
+    supprime_par: string | null;
+    /**
+     * Date à partir de laquelle il ne pourra plus revenir. null hors de la corbeille.
+     */
+    efface_le: string | null;
+    /**
+     * Qui l'a ajouté, vu de la personne connectée : elle-même, une personne de ses équipes, ou une autre. Vide pour qui n'a aucun droit limité : la réponse est alors la même pour tous, comme avant les portées. « equipe » n'est dit qu'à qui a un droit limité à son équipe. Il n'est pas obligatoire ici pour que les tests d'un module écrits avant lui restent justes.
+     */
+    a_qui?: 'moi' | 'equipe' | 'autre' | null;
+};
+
+/**
+ * Table du module, comme « depenses ».
+ */
+export type Module = string;
+
+export type Element = string;
+
+export type Demande2 = string;
+
+export type ListerCircuitsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/validation/circuits';
+};
+
+export type ListerCircuitsErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type ListerCircuitsError = ListerCircuitsErrors[keyof ListerCircuitsErrors];
+
+export type ListerCircuitsResponses = {
+    /**
+     * Un circuit par module, dans l'ordre des modules. Aucun si elle n'en règle pas.
+     */
+    200: Circuits;
+};
+
+export type ListerCircuitsResponse = ListerCircuitsResponses[keyof ListerCircuitsResponses];
+
+export type ChercherDecideursData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Mots du nom ou de l'adresse. Accents et majuscules ne comptent pas.
+         */
+        recherche?: string;
+        page?: number;
+        nombre?: number;
+    };
+    url: '/api/validation/decideurs';
+};
+
+export type ChercherDecideursErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type ChercherDecideursError = ChercherDecideursErrors[keyof ChercherDecideursErrors];
+
+export type ChercherDecideursResponses = {
+    /**
+     * Une page, par nom. Jamais un compte désactivé.
+     */
+    200: Personnes;
+};
+
+export type ChercherDecideursResponse = ChercherDecideursResponses[keyof ChercherDecideursResponses];
+
+export type ReglerCircuitData = {
+    body: CircuitSaisi;
+    path: {
+        /**
+         * Table du module, comme « depenses ».
+         */
+        module: string;
+    };
+    query?: never;
+    url: '/api/validation/circuits/{module}';
+};
+
+export type ReglerCircuitErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type ReglerCircuitError = ReglerCircuitErrors[keyof ReglerCircuitErrors];
+
+export type ReglerCircuitResponses = {
+    /**
+     * Le circuit, tel qu'il vaut maintenant.
+     */
+    200: CircuitDuModule;
+};
+
+export type ReglerCircuitResponse = ReglerCircuitResponses[keyof ReglerCircuitResponses];
+
+export type EssayerCircuitData = {
+    body: EssaiSaisi;
+    path: {
+        /**
+         * Table du module, comme « depenses ».
+         */
+        module: string;
+    };
+    query?: never;
+    url: '/api/validation/circuits/{module}/essai';
+};
+
+export type EssayerCircuitErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type EssayerCircuitError = EssayerCircuitErrors[keyof EssayerCircuitErrors];
+
+export type EssayerCircuitResponses = {
+    /**
+     * Les étapes, dans l'ordre.
+     */
+    200: Array<EtapeEssayee>;
+};
+
+export type EssayerCircuitResponse = EssayerCircuitResponses[keyof EssayerCircuitResponses];
+
+export type ListerVersionsDuCircuitData = {
+    body?: never;
+    path: {
+        /**
+         * Table du module, comme « depenses ».
+         */
+        module: string;
+    };
+    query?: never;
+    url: '/api/validation/circuits/{module}/versions';
+};
+
+export type ListerVersionsDuCircuitErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type ListerVersionsDuCircuitError = ListerVersionsDuCircuitErrors[keyof ListerVersionsDuCircuitErrors];
+
+export type ListerVersionsDuCircuitResponses = {
+    /**
+     * Les versions.
+     */
+    200: Array<VersionDuCircuit>;
+};
+
+export type ListerVersionsDuCircuitResponse = ListerVersionsDuCircuitResponses[keyof ListerVersionsDuCircuitResponses];
+
+export type LireLeCircuitDeLElementData = {
+    body?: never;
+    path: {
+        /**
+         * Table du module, comme « depenses ».
+         */
+        module: string;
+        element: string;
+    };
+    query?: never;
+    url: '/api/validation/elements/{module}/{element}';
+};
+
+export type LireLeCircuitDeLElementErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type LireLeCircuitDeLElementError = LireLeCircuitDeLElementErrors[keyof LireLeCircuitDeLElementErrors];
+
+export type LireLeCircuitDeLElementResponses = {
+    /**
+     * Son état, et ses demandes.
+     */
+    200: ElementDansSonCircuit;
+};
+
+export type LireLeCircuitDeLElementResponse = LireLeCircuitDeLElementResponses[keyof LireLeCircuitDeLElementResponses];
+
+export type EnvoyerPourValidationData = {
+    body?: never;
+    path: {
+        /**
+         * Table du module, comme « depenses ».
+         */
+        module: string;
+        element: string;
+    };
+    query: {
+        /**
+         * Version de l'élément que la personne a sous les yeux.
+         */
+        version: number;
+    };
+    url: '/api/validation/elements/{module}/{element}';
+};
+
+export type EnvoyerPourValidationErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type EnvoyerPourValidationError = EnvoyerPourValidationErrors[keyof EnvoyerPourValidationErrors];
+
+export type EnvoyerPourValidationResponses = {
+    /**
+     * La demande.
+     */
+    201: Demande;
+};
+
+export type EnvoyerPourValidationResponse = EnvoyerPourValidationResponses[keyof EnvoyerPourValidationResponses];
+
+export type ListerCeQuiAttendData = {
+    body?: never;
+    path?: never;
+    query?: {
+        page?: number;
+        /**
+         * Demandes d'une page. 1 suffit pour connaître le total.
+         */
+        nombre?: number;
+    };
+    url: '/api/validation/demandes';
+};
+
+export type ListerCeQuiAttendErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type ListerCeQuiAttendError = ListerCeQuiAttendErrors[keyof ListerCeQuiAttendErrors];
+
+export type ListerCeQuiAttendResponses = {
+    /**
+     * Une page, la plus ancienne demande d'abord.
+     */
+    200: DemandesListe;
+};
+
+export type ListerCeQuiAttendResponse = ListerCeQuiAttendResponses[keyof ListerCeQuiAttendResponses];
+
+export type LireLaDemandeData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/validation/demandes/{id}';
+};
+
+export type LireLaDemandeErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type LireLaDemandeError = LireLaDemandeErrors[keyof LireLaDemandeErrors];
+
+export type LireLaDemandeResponses = {
+    /**
+     * La demande.
+     */
+    200: Demande;
+};
+
+export type LireLaDemandeResponse = LireLaDemandeResponses[keyof LireLaDemandeResponses];
+
+export type DeciderData = {
+    body: DecisionSaisie;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/validation/demandes/{id}/decision';
+};
+
+export type DeciderErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type DeciderError = DeciderErrors[keyof DeciderErrors];
+
+export type DeciderResponses = {
+    /**
+     * La demande, après la décision.
+     */
+    200: Demande;
+};
+
+export type DeciderResponse = DeciderResponses[keyof DeciderResponses];
+
+export type ReprendreLaDemandeData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/validation/demandes/{id}/reprise';
+};
+
+export type ReprendreLaDemandeErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type ReprendreLaDemandeError = ReprendreLaDemandeErrors[keyof ReprendreLaDemandeErrors];
+
+export type ReprendreLaDemandeResponses = {
+    /**
+     * La demande, reprise.
+     */
+    200: Demande;
+};
+
+export type ReprendreLaDemandeResponse = ReprendreLaDemandeResponses[keyof ReprendreLaDemandeResponses];
+
+export type RouvrirLaDemandeData = {
+    body: Reouverture;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/validation/demandes/{id}/reouverture';
+};
+
+export type RouvrirLaDemandeErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type RouvrirLaDemandeError = RouvrirLaDemandeErrors[keyof RouvrirLaDemandeErrors];
+
+export type RouvrirLaDemandeResponses = {
+    /**
+     * La demande, rouverte.
+     */
+    200: Demande;
+};
+
+export type RouvrirLaDemandeResponse = RouvrirLaDemandeResponses[keyof RouvrirLaDemandeResponses];

@@ -68,6 +68,39 @@ _RESERVES = sa.text(r"""
 """)
 
 
+# Les tables sans le déclencheur d'« app.circuits.tables ». Un nom de table absent y est aussi. Le
+# premier argument compte autant que la fonction : c'est la table où le verrou cherche les demandes,
+# et il ne suit pas une table qui change de nom. Un détail qui en nomme une disparue n'est donc
+# verrouillé par rien.
+_SANS_VERROU = sa.text(r"""
+    with verrous as (
+        select tgrelid as posee_sur, tgfoid as fonction, convert_from(
+            substring(tgargs for position('\x00'::bytea in tgargs) - 1), 'UTF8'
+        ) as cherche
+        from pg_trigger where tgenabled in ('O', 'A') and tgfoid in (
+            to_regproc('public.kora_circuit'), to_regproc('public.kora_circuit_du_detail')
+        )
+    )
+    select nom from (
+        select t as nom, t as cherche, 'public.kora_circuit' as fonction
+        from unnest(cast(:tables as text[])) t
+        union
+        select 'fichiers_de_' || t, t, 'public.kora_circuit_du_detail'
+        from unnest(cast(:tables as text[])) t
+        where to_regclass(format('public.%I', 'fichiers_de_' || t)) is not null
+    ) voulus
+    where not exists (
+        select from verrous where posee_sur = to_regclass(format('public.%I', voulus.nom))
+            and verrous.fonction = to_regproc(voulus.fonction)
+            and verrous.cherche = voulus.cherche
+    )
+    union
+    select relname from verrous join pg_class on pg_class.oid = posee_sur
+    where to_regclass(format('public.%I', cherche)) is null
+    order by nom
+""")
+
+
 class IsolationIncompleteError(Exception):
     """La base ne sépare pas les clients comme il faut.
 
@@ -205,6 +238,45 @@ def reserves_manquantes(connexion: Connection, reserves: Mapping[str, str]) -> l
         return []
     poses = {(droit, f"{table}.{colonne}") for table, (droit, colonne, *_) in _lire(connexion)}
     return sorted(droit for droit, champ in reserves.items() if (droit, champ) not in poses)
+
+
+def verrous_manquants(connexion: Connection, tables: Collection[str]) -> list[str]:
+    """Cherche les circuits de validation que la base laisserait contourner.
+
+    La page dirait « validée », et le montant changerait encore.
+
+    Args:
+        connexion: Connexion ouverte, avec n'importe quel compte de la base.
+        tables: Tables des modules qui suivent un circuit.
+
+    Returns:
+        Les tables sans verrou qui serve, par ordre alphabétique. Celle des fichiers joints d'un
+        module en est une, si elle existe.
+    """
+    if not tables:
+        return []
+    return [*connexion.scalars(_SANS_VERROU, {"tables": [*tables]})]
+
+
+def exiger_les_verrous(manquants: list[str]) -> None:
+    """Refuse de continuer si un élément validé peut encore changer.
+
+    Args:
+        manquants: Ce que « verrous_manquants » a trouvé.
+
+    Raises:
+        IsolationIncompleteError: La liste n'est pas vide.
+    """
+    if manquants:
+        raise IsolationIncompleteError(
+            "Ces tables suivent un circuit de validation, mais la base laisserait changer un "
+            "élément validé :\n"
+            + "\n".join(f"  - {table}" for table in manquants)
+            + "\nDans une migration, appelez « suivre_un_circuit » pour la table du module, et "
+            "« verrouiller_avec » pour celles de ses lignes et de ses fichiers "
+            "(app/circuits/tables.py). Si l'une d'elles a changé de nom, retirez d'abord son "
+            "déclencheur « kora_circuit »."
+        )
 
 
 def exiger_les_reserves(manquants: list[str]) -> None:

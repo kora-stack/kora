@@ -24,6 +24,7 @@ import sqlalchemy as sa
 from alembic import op
 
 from app.base.tables import (
+    AUTEURS,
     CHEMIN,
     COMPTE_COURANT,
     EN_MIGRATION,
@@ -356,6 +357,8 @@ def suivre_un_circuit(table: str, *, libres: Sequence[str] = ()) -> None:
         raise ValueError(f"appelez d'abord « tenir_le_journal » sur « {table} »")
     # Créée ici, comme « kora_suivre » : à jour quel que soit le numéro de la migration.
     op.execute(_VERROUILLER)
+    # « dans_la_portee » la demande à l'envoi, même si aucune table n'appelle « limiter ».
+    op.execute(AUTEURS)
     noms = "{" + ",".join(citer(colonne) for colonne in libres) + "}"
     op.execute(
         f"create trigger kora_circuit before update or delete on {citer(table)} for each row "

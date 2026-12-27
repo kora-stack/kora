@@ -1,0 +1,388 @@
+# Types issus de contrats/validation.yaml : modifiez le contrat, pas ce fichier, puis
+# lancez « kora gen ».
+
+from decimal import Decimal
+from enum import StrEnum
+from typing import Annotated
+from uuid import UUID
+
+from app.forme import Forme
+from pydantic import AwareDatetime, ConfigDict, Field
+
+from . import commun
+
+
+class Choix(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    valeur: str
+    nom: str
+
+
+class SaSaisie(StrEnum):
+    """
+    Ce que peut faire une personne sur ce qu'elle a saisi elle-même : jamais décider, décider si personne d'autre ne le peut, ou décider jusqu'à « plafond ».
+    """
+
+    jamais = 'jamais'
+    seule = 'seule'
+    plafond = 'plafond'
+
+
+class Etape(Forme):
+    """
+    Un accord à obtenir. Celui d'une seule personne suffit.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    nom: str
+    """
+    Ce que la page en dit, comme « Comptabilité ».
+    """
+    roles: Annotated[list[str], Field(max_length=100)]
+    """
+    Clés des rôles qui décident.
+    """
+    comptes: Annotated[list[UUID], Field(max_length=100)]
+    """
+    Personnes qui décident, en plus des rôles.
+    """
+    meme_equipe: bool
+    """
+    Vrai si un rôle ne décide que pour son équipe.
+    """
+    sa_saisie: SaSaisie
+    """
+    Ce que peut faire une personne sur ce qu'elle a saisi elle-même : jamais décider, décider si personne d'autre ne le peut, ou décider jusqu'à « plafond ».
+    """
+    plafond: Decimal | None
+
+
+class Personne(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: UUID
+    nom: str
+    """
+    Vide si la personne ne l'a pas encore donné.
+    """
+    email: str
+
+
+class Decideur(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: str
+    """
+    Clé du rôle, ou identifiant du compte.
+    """
+    nom: str
+
+
+class EtapeEssayee(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    nom: str
+    personnes: list[str]
+    """
+    Celles qui pourraient décider, cinq au plus.
+    """
+    nombre: int
+    """
+    Combien elles sont. 0, la demande resterait bloquée à cette étape.
+    """
+
+
+class EtatDeLElement(StrEnum):
+    en_preparation = 'en_preparation'
+    a_valider = 'a_valider'
+    validee = 'validee'
+    refusee = 'refusee'
+
+
+class DemandeEnAttente(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: UUID
+    titre: str
+    """
+    Nom du module.
+    """
+    adresse: str
+    """
+    Page du module, comme « /depenses/ ».
+    """
+    element: UUID
+    nom: str
+    """
+    Nom de l'élément à l'envoi.
+    """
+    champ: str
+    """
+    Nom du champ qui a choisi les étapes, comme « Montant ».
+    """
+    valeur: str
+    """
+    Son montant, ou le nom de son choix.
+    """
+    choix: bool
+    """
+    Faux si « valeur » est une somme d'argent.
+    """
+    etape: str
+    """
+    Nom de l'étape en cours.
+    """
+    envoyee_le: AwareDatetime
+    envoyee_par: str | None
+    """
+    Nom de qui l'a envoyée. null si l'application a agi seule.
+    """
+
+
+class Geste(StrEnum):
+    valide = 'valide'
+    renvoie = 'renvoie'
+    refuse = 'refuse'
+    reprend = 'reprend'
+    rouvre = 'rouvre'
+
+
+class Etat(StrEnum):
+    a_valider = 'a_valider'
+    validee = 'validee'
+    refusee = 'refusee'
+    renvoyee = 'renvoyee'
+    reprise = 'reprise'
+    rouverte = 'rouverte'
+
+
+class Reponse(StrEnum):
+    """
+    Ce que répond une personne dont l'étape attend la décision.
+    """
+
+    valide = 'valide'
+    renvoie = 'renvoie'
+    refuse = 'refuse'
+
+
+class Decision(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    etape: int
+    geste: Geste
+    motif: str | None
+    le: AwareDatetime
+    par: str | None
+
+
+class DecisionSaisie(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    geste: Reponse
+    etape: Annotated[int, Field(ge=1, le=2147483647)]
+    """
+    Numéro de l'étape que la personne a sous les yeux.
+    """
+    motif: Annotated[str | None, Field(max_length=10000)]
+    """
+    Pourquoi. Obligatoire pour renvoyer et refuser.
+    """
+
+
+class Reouverture(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    motif: Annotated[str, Field(max_length=10000)]
+
+
+class Tranche(Forme):
+    """
+    Les étapes d'une partie des éléments.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    jusqu_a: Decimal | None
+    """
+    Montant jusqu'où elle vaut, compris. null pour la dernière, qui vaut pour tout ce qui dépasse, et pour une liste de choix.
+    """
+    valeur: str | None
+    """
+    Pour une liste de choix, celui à qui elle vaut. null pour un montant.
+    """
+    etapes: Annotated[list[Etape], Field(max_length=100)]
+
+
+class Personnes(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    total: int
+    pages: int
+    elements: list[Personne]
+
+
+class EssaiSaisi(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    tranches: Annotated[list[Tranche], Field(max_length=100)]
+    """
+    Le circuit à essayer, enregistré ou non.
+    """
+    valeur: Annotated[str, Field(max_length=200)]
+    """
+    Un montant, ou l'un des choix.
+    """
+    compte: UUID | None
+    """
+    Personne qui saisirait et enverrait l'élément. null pour soi-même.
+    """
+
+
+class VersionDuCircuit(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    numero: int
+    tranches: list[Tranche]
+    noms: list[Decideur]
+    suivi: commun.Suivi
+
+
+class DemandesListe(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    total: int
+    """
+    Nombre de demandes qui attendent la personne, 1000 au plus.
+    """
+    pages: int
+    elements: list[DemandeEnAttente]
+
+
+class Demande(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: UUID
+    titre: str
+    adresse: str
+    element: UUID
+    nom: str
+    champ: str
+    valeur: str
+    choix: bool
+    etat: Etat
+    etape: int
+    """
+    Numéro de l'étape en cours, ou de la dernière. À rendre avec sa décision.
+    """
+    etapes: list[str]
+    """
+    Nom de chaque étape, dans l'ordre.
+    """
+    attend: list[str]
+    """
+    Personnes qui peuvent décider maintenant, cinq au plus. Vide hors de « a_valider ».
+    """
+    nombre: int
+    """
+    Combien elles sont. 0 pour une demande « a_valider » veut dire qu'elle est bloquée.
+    """
+    envoyee_le: AwareDatetime
+    envoyee_par: str | None
+    decisions: list[Decision]
+    """
+    Ce qui a été décidé, dans l'ordre.
+    """
+    gestes: list[Geste]
+    """
+    Ce que la personne peut faire maintenant.
+    """
+    refus: str | None
+    """
+    Pourquoi elle ne peut pas décider, si la demande est à valider.
+    """
+
+
+class CircuitDuModule(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    module: str
+    """
+    À donner aux autres adresses de ce contrat.
+    """
+    titre: str
+    """
+    Nom du module, comme « Dépenses ».
+    """
+    champ: str
+    """
+    Nom du champ qui choisit les étapes, comme « Montant ».
+    """
+    choix: list[Choix] | None
+    """
+    Les valeurs de ce champ. null s'il s'agit d'une somme d'argent.
+    """
+    version: int
+    """
+    0 si personne ne l'a encore réglé. Rien ne peut alors être envoyé.
+    """
+    tranches: list[Tranche]
+    noms: list[Decideur]
+    """
+    Nom de chaque rôle et de chaque personne cités dans les étapes.
+    """
+
+
+class CircuitSaisi(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    version: Annotated[int, Field(ge=0, le=2147483646)]
+    """
+    Version que la page montrait. 0 pour un premier réglage.
+    """
+    tranches: Annotated[list[Tranche], Field(max_length=100)]
+
+
+class ElementDansSonCircuit(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    etat: EtatDeLElement
+    peut_envoyer: bool
+    """
+    Vrai si la personne peut l'envoyer maintenant.
+    """
+    demandes: list[Demande]
+    """
+    Ses 20 dernières demandes, la plus récente d'abord.
+    """
+
+
+class Circuits(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    circuits: list[CircuitDuModule]
+    roles: list[Decideur]
+    """
+    Les rôles à choisir dans une étape. Vide si la personne ne règle aucun circuit.
+    """

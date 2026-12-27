@@ -1,0 +1,167 @@
+"""Ce qu'un module dit du circuit que suivent ses éléments.
+
+Example:
+    Le fichier app/modules/depenses/__init__.py::
+
+        CIRCUIT = Circuit(
+            depot.LigneDepense,
+            nom="objet",
+            champ="montant",
+            libelle="Montant",
+            adresse="/depenses/",
+            lire=LIRE,
+            modifier=MODIFIER,
+            regler=REGLER,
+            rouvrir=ROUVRIR,
+            annonces=depot.ANNONCES,
+            decrire=depot.lire,
+        )
+
+        MODULE = Module("Dépenses", DROITS, routeur, circuit=CIRCUIT)
+
+    Sa migration appelle aussi « suivre_un_circuit » (app/circuits/tables.py).
+"""
+
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any, cast
+from uuid import UUID
+
+import sqlalchemy as sa
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.base.evenements import Annonces
+from app.base.modeles import Jetable, Modele
+from app.droits.catalogue import Catalogue, DroitMalDeclareError
+
+if TYPE_CHECKING:
+    # À l'exécution, « Module » nomme déjà « Circuit » : chacun attendrait l'autre.
+    from app.module import Module
+
+
+@dataclass(frozen=True, slots=True)
+class Circuit:
+    """Le circuit de validation d'un module.
+
+    Attributes:
+        modele: Sa table, vue par le code. La migration la donne à « suivre_un_circuit ».
+        nom: Champ qui nomme un élément, comme « objet ». Il est toujours rempli.
+        champ: Champ qui choisit les étapes : une somme d'argent, ou une liste de choix. Ni lui ni
+            « nom » ne peut être réservé à un droit : qui décide les voit.
+        libelle: Nom de ce champ pour une personne, comme « Montant ».
+        adresse: Page du module, comme « /depenses/ ».
+        lire: Droit de voir ses éléments : qui ne l'a pas ne décide pas.
+        modifier: Droit de les modifier. Il permet aussi d'envoyer ceux des autres.
+        regler: Droit de régler le circuit. Il est sensible : qui l'a choisit qui valide.
+        rouvrir: Droit de remettre en préparation un élément validé. Sensible aussi.
+        annonces: Ce que le module annonce aux autres. Validé, refusé, renvoyé et rouvert s'y
+            ajoutent.
+        decrire: Lit un élément tel que l'API le rend, pour ces annonces. « depot.lire » convient.
+        choix: Pour une liste de choix, ses valeurs et leur nom. Vide pour une somme d'argent.
+        titre: Nom du module, donné par « reunir_les_circuits ».
+    """
+
+    modele: type[Jetable]
+    nom: str
+    champ: str
+    libelle: str
+    adresse: str
+    lire: str
+    modifier: str
+    regler: str
+    rouvrir: str
+    annonces: Annonces[Any]
+    decrire: Callable[[AsyncSession, UUID], Awaitable[BaseModel | None]]
+    choix: Mapping[str, str] = field(default_factory=dict[str, str])
+    titre: str = ""
+
+    @property
+    def table(self) -> str:
+        """Donne le nom de sa table, qui désigne aussi le circuit dans l'API.
+
+        Returns:
+            Par exemple « depenses ».
+        """
+        return cast("type[Modele]", self.modele).__tablename__
+
+    @property
+    def montant(self) -> bool:
+        """Dit ce qui choisit les étapes.
+
+        Returns:
+            Vrai pour une somme d'argent, faux pour une liste de choix.
+        """
+        return not self.choix
+
+
+type Circuits = Mapping[str, Circuit]
+"""Les circuits de l'application, par table de module, dans l'ordre des modules."""
+
+
+def reunir_les_circuits(modules: Iterable[Module], droits: Catalogue) -> Circuits:
+    """Réunit les circuits de l'application, et refuse celui qui est mal déclaré.
+
+    Args:
+        modules: Ses modules.
+        droits: Les droits qu'ils ont déclarés.
+
+    Returns:
+        Les circuits. Chacun sait de quel module il est.
+
+    Raises:
+        DroitMalDeclareError: Un circuit demande un droit qui n'existe pas, laisse sans protection
+            un droit qui doit en avoir, ou nomme un champ qui n'existe pas, qui est réservé, ou qui
+            n'a pas le genre voulu.
+    """
+    circuits: dict[str, Circuit] = {}
+    for module in modules:
+        if module.circuit is None:
+            continue
+        circuit = replace(module.circuit, titre=module.titre)
+        if raison := _defaut(circuit, droits):
+            raise DroitMalDeclareError(f"Circuit de validation du module {module.titre} : {raison}")
+        if circuit.table in circuits:
+            raise DroitMalDeclareError(
+                f"Les modules {circuits[circuit.table].titre} et {module.titre} donnent un circuit "
+                f"à la même table, « {circuit.table} »."
+            )
+        circuits[circuit.table] = circuit
+    return circuits
+
+
+def _defaut(circuit: Circuit, droits: Catalogue) -> str:
+    """Cherche ce qui ne va pas dans un circuit.
+
+    Args:
+        circuit: Le circuit.
+        droits: Les droits déclarés.
+
+    Returns:
+        La raison du refus, ou un texte vide.
+    """
+    for nom in (circuit.lire, circuit.modifier, circuit.regler, circuit.rouvrir):
+        if nom not in droits:
+            return f"aucun module ne déclare le droit « {nom} »."
+    for nom in (circuit.regler, circuit.rouvrir):
+        if not droits[nom].sensible:
+            return f"le droit « {nom} » doit être déclaré avec « sensible=True »."
+    reserves = {droit.champ for droit in droits.values() if droit.champ}
+    for champ in (circuit.nom, circuit.champ):
+        if champ not in cast("type[Modele]", circuit.modele).__mapper__.columns:
+            return f"la table « {circuit.table} » n'a pas de champ « {champ} »."
+        if f"{circuit.table}.{champ}" in reserves:
+            return f"le champ « {champ} » est réservé, et serait montré à tous ceux qui décident."
+    colonnes = cast("type[Modele]", circuit.modele).__mapper__.columns
+    if colonnes[circuit.nom].nullable:
+        return f"le champ « {circuit.nom} » peut rester vide, et ne nommerait pas l'élément."
+    genre = colonnes[circuit.champ].type
+    if circuit.choix and not isinstance(genre, sa.String):
+        return f"le champ « {circuit.champ} » a une liste de choix, mais n'est pas un texte."
+    # « Float » est aussi un « Numeric » : une somme à virgule flottante serait arrondie.
+    if circuit.montant and (not isinstance(genre, sa.Numeric) or isinstance(genre, sa.Float)):
+        return (
+            f"le champ « {circuit.champ} » n'est pas une somme d'argent (« Numeric »). Pour une "
+            "liste de choix, donnez « choix »."
+        )
+    return ""

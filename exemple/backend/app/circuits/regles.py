@@ -178,27 +178,28 @@ def choisir(regles: Regles, valeur: Valeur) -> tuple[Etape, ...] | None:
     return None
 
 
-def controler(regles: Regles, *, montant: bool) -> None:
+def controler(regles: Regles, *, choix: Collection[str] | None) -> None:
     """Refuse un circuit qui bloquerait, ou qui ne dirait pas ce que l'on croit.
 
     Ne contrôle pas que les rôles et les personnes existent : la base seule le sait.
 
     Args:
         regles: Le circuit.
-        montant: Vrai si le champ qui choisit les étapes est un montant, faux pour une liste.
+        choix: Valeurs du champ qui choisit les étapes. None s'il s'agit d'un montant.
 
     Raises:
         SaisieRefuseeError: Il ne convient pas. Chaque refus porte sa place, comme
             « tranches.0.etapes.1.nom ».
     """
     controle = Controle()
+    montant = choix is None
     if not regles:
         controle.refuser("tranches", "Dites qui valide.")
     vues: set[str] = set()
     precedent = Decimal(0)
     for rang, tranche in enumerate(regles):
         ici = f"tranches.{rang}"
-        if montant:
+        if choix is None:
             derniere = rang == len(regles) - 1
             if tranche.valeur is not None:
                 controle.refuser(f"{ici}.valeur", "Ce circuit suit un montant.")
@@ -208,12 +209,15 @@ def controler(regles: Regles, *, montant: bool) -> None:
                 )
             elif not derniere and (tranche.jusqu_a is None or tranche.jusqu_a <= precedent):
                 controle.refuser(f"{ici}.jusqu_a", "Un montant plus grand que le précédent.")
+            controle.argent(f"{ici}.jusqu_a", tranche.jusqu_a)
             precedent = tranche.jusqu_a or precedent
         else:
             if tranche.jusqu_a is not None:
                 controle.refuser(f"{ici}.jusqu_a", "Ce circuit suit une liste de choix.")
             if not tranche.valeur:
                 controle.refuser(f"{ici}.valeur", "Ce champ est obligatoire.")
+            elif tranche.valeur not in choix:
+                controle.refuser(f"{ici}.valeur", "Ce choix n'existe pas, ou plus.")
             elif tranche.valeur in vues:
                 controle.refuser(f"{ici}.valeur", "Ce choix est déjà réglé plus haut.")
             else:
@@ -246,6 +250,8 @@ def _controler_l_etape(controle: Controle, ici: str, etape: Etape, *, montant: b
         controle.refuser(f"{ici}.sa_saisie", "Ce circuit ne suit pas un montant.")
     elif etape.plafond is None or etape.plafond <= 0:
         controle.refuser(f"{ici}.plafond", "Un montant plus grand que zéro.")
+    else:
+        controle.argent(f"{ici}.plafond", etape.plafond)
 
 
 def candidats(

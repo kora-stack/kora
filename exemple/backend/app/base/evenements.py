@@ -60,6 +60,11 @@ class Geste(StrEnum):
     MODIFIE = "modifié"
     SUPPRIME = "supprimé"
     REMIS = "remis"
+    # Les suivants, pour un module qui suit un circuit de validation (app/circuits/circuit.py).
+    VALIDE = "validé"
+    REFUSE = "refusé"
+    RENVOYE = "renvoyé"
+    ROUVERT = "rouvert"
 
 
 @dataclass(frozen=True, slots=True)

@@ -114,11 +114,19 @@ def test_un_circuit_ecrit_puis_lu_est_le_meme() -> None:
         ((Tranche((replace(CAISSE, sa_saisie=PLAFOND),)),), "tranches.0.etapes.0.plafond"),
         ((Tranche((replace(CAISSE, plafond=Decimal(5)),)),), "tranches.0.etapes.0.plafond"),
         ((Tranche((CAISSE,) * 11),), "tranches.0.etapes"),
+        (
+            (Tranche((CAISSE,), jusqu_a=Decimal("10.001")), Tranche((CAISSE,))),
+            "tranches.0.jusqu_a",
+        ),
+        (
+            (Tranche((replace(CAISSE, sa_saisie=PLAFOND, plafond=Decimal("1e40")),)),),
+            "tranches.0.etapes.0.plafond",
+        ),
     ],
 )
 def test_un_circuit_mal_regle_est_refuse(regles: tuple[Tranche, ...], champ: str) -> None:
     with pytest.raises(SaisieRefuseeError) as refusee:
-        controler(regles, montant=True)
+        controler(regles, choix=None)
     assert champ in refusee.value.refus
 
 
@@ -127,6 +135,7 @@ def test_un_circuit_mal_regle_est_refuse(regles: tuple[Tranche, ...], champ: str
     [
         ((*TYPES, TYPES[0]), "tranches.2.valeur"),
         ((Tranche((CAISSE,)),), "tranches.0.valeur"),
+        ((Tranche((CAISSE,), valeur="Loyer"),), "tranches.0.valeur"),
         ((Tranche((CAISSE,), jusqu_a=Decimal(5), valeur="Voyage"),), "tranches.0.jusqu_a"),
         # Sans montant, « jusqu'à 5 000 F » ne veut rien dire.
         (
@@ -137,13 +146,13 @@ def test_un_circuit_mal_regle_est_refuse(regles: tuple[Tranche, ...], champ: str
 )
 def test_un_circuit_par_choix_mal_regle_est_refuse(regles: tuple[Tranche, ...], champ: str) -> None:
     with pytest.raises(SaisieRefuseeError) as refusee:
-        controler(regles, montant=False)
+        controler(regles, choix=("Fournitures", "Voyage"))
     assert champ in refusee.value.refus
 
 
 def test_un_circuit_bien_regle_passe() -> None:
-    controler(MONTANTS, montant=True)
-    controler(TYPES, montant=False)
+    controler(MONTANTS, choix=None)
+    controler(TYPES, choix=("Fournitures", "Voyage"))
 
 
 def test_un_role_ou_une_personne_designe_qui_decide() -> None:

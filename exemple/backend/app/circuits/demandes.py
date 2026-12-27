@@ -8,7 +8,7 @@ Elles agissent pour la personne de la session (« agir_pour »). Les droits d'un
 """
 
 import contextlib
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Literal, cast
@@ -18,9 +18,11 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.base.evenements import Evenement, Geste
 from app.base.modeles import Jetable
 from app.base.tables import COMPTE
-from app.base.verrous import A_VALIDER, EN_PLACE
+from app.base.verrous import A_VALIDER, EN_PLACE, REFUSEE, RENVOYEE, ROUVERTE, VALIDEE
+from app.circuits.circuit import Circuit
 from app.circuits.modeles import Decision, Demande, VersionDuCircuit
 from app.circuits.regles import (
     Etape,
@@ -41,11 +43,26 @@ from app.droits.politique import Politique
 from app.erreurs import ModifieEntreTempsError, ProblemeError
 from app.saisie import Controle, SaisieRefuseeError
 
+ABSENT = "Cet élément n'existe pas, ou plus."
+"""La même réponse pour celui d'un autre client, ou hors de portée : le dire serait déjà trop."""
+
+ABSENTE = "Cette demande n'existe pas."
+"""De même pour une demande."""
+
 SANS_CIRCUIT = "kora:sans-circuit"
 """Genre du refus d'un envoi que personne n'a dit comment valider. La page montre où le régler."""
 
 type Reponse = Literal["valide", "renvoie", "refuse"]
 """Ce que répond une personne à qui l'étape demande sa décision."""
+
+_GESTES = {
+    VALIDEE: Geste.VALIDE,
+    REFUSEE: Geste.REFUSE,
+    RENVOYEE: Geste.RENVOYE,
+    ROUVERTE: Geste.ROUVERT,
+}
+"""Ce que le module annonce quand une demande arrive à cet état. Passer à l'étape suivante, ou
+reprendre sa demande, ne change rien pour les autres modules."""
 
 _DEJA = {
     "valide": "a déjà validé",
@@ -58,25 +75,6 @@ _DEJA = {
 
 
 @dataclass(frozen=True, slots=True)
-class Circuit:
-    """Ce qu'un module dit du circuit que suivent ses éléments.
-
-    Attributes:
-        table: Sa table, donnée aussi à « suivre_un_circuit ».
-        nom: Champ qui nomme un élément, comme « objet ».
-        champ: Champ qui choisit les étapes : une somme d'argent, ou une liste de choix.
-        lire: Droit de voir ses éléments : qui ne l'a pas ne décide pas.
-        montant: Vrai si « champ » est une somme d'argent.
-    """
-
-    table: str
-    nom: str
-    champ: str
-    lire: str
-    montant: bool = True
-
-
-@dataclass(frozen=True, slots=True)
 class Examen:
     """Où en est une étape.
 
@@ -84,11 +82,32 @@ class Examen:
         etape: L'étape en cours.
         candidats: Comptes que l'étape désigne. Aucun : la demande est bloquée.
         valeur: Montant ou choix de l'élément.
+        auteurs: Comptes de ceux qui ont saisi l'élément.
     """
 
     etape: Etape
     candidats: frozenset[UUID]
     valeur: Decimal | str
+    auteurs: frozenset[UUID]
+
+    def refus(self, compte: UUID) -> str | None:
+        """Dit pourquoi une personne ne peut pas décider maintenant.
+
+        Args:
+            compte: Son compte.
+
+        Returns:
+            La raison, prête à montrer, ou None si elle peut décider.
+        """
+        return refus(self.etape, compte, self.candidats, self.auteurs, self.valeur)
+
+    def decideurs(self) -> list[UUID]:
+        """Donne qui peut décider maintenant, règle sur sa propre saisie comprise.
+
+        Returns:
+            Leurs comptes. Aucun : la demande est bloquée.
+        """
+        return sorted(compte for compte in self.candidats if self.refus(compte) is None)
 
 
 async def en_vigueur(session: AsyncSession, table: str) -> VersionDuCircuit | None:
@@ -126,8 +145,7 @@ async def regler(session: AsyncSession, circuit: Circuit, regles: Regles, *, dep
             client n'a pas.
         ModifieEntreTempsError: Un autre l'a réglé entre-temps.
     """
-    controler(regles, montant=circuit.montant)
-    await _controler_qui_decide(session, regles)
+    await controler_le_circuit(session, circuit, regles)
     en_place = await en_vigueur(session, circuit.table)
     if (en_place.numero if en_place else 0) != depuis:
         raise ModifieEntreTempsError
@@ -143,13 +161,19 @@ async def regler(session: AsyncSession, circuit: Circuit, regles: Regles, *, dep
     return numero
 
 
-async def _controler_qui_decide(session: AsyncSession, regles: Regles) -> None:
-    """Refuse un rôle ou une personne qui n'existe pas : l'étape attendrait pour toujours.
+async def controler_le_circuit(session: AsyncSession, circuit: Circuit, regles: Regles) -> None:
+    """Refuse des règles qui bloqueraient, ou qui ne diraient pas ce que l'on croit.
 
     Args:
         session: Session de la base.
+        circuit: Le circuit du module.
         regles: Les règles.
+
+    Raises:
+        SaisieRefuseeError: Elles ne conviennent pas, ou nomment un rôle ou une personne que ce
+            client n'a pas : l'étape attendrait pour toujours.
     """
+    controler(regles, choix=None if circuit.montant else circuit.choix)
     roles = {*ROLES, *(str(role) for role in await session.scalars(sa.select(Role.id)))}
     nommes = {c for tranche in regles for etape in tranche.etapes for c in etape.comptes}
     comptes = {*await session.scalars(sa.select(Compte.id).where(Compte.id.in_(nommes)))}
@@ -182,13 +206,17 @@ async def en_place(session: AsyncSession, table: str, element: UUID) -> Demande 
     )
 
 
-async def envoyer(session: AsyncSession, circuit: Circuit, ligne: Jetable) -> Demande:
+async def envoyer(
+    session: AsyncSession, circuit: Circuit, ligne: Jetable, *, version: int | None = None
+) -> Demande:
     """Envoie un élément pour validation. Il ne change plus tant que le circuit le tient.
 
     Args:
         session: Session de la base.
         circuit: Le circuit du module.
         ligne: L'élément, lu dans cette session.
+        version: Version que la personne avait sous les yeux : elle n'envoie pas un montant changé
+            entre-temps par une autre. None si c'est le code qui envoie.
 
     Returns:
         La demande, à sa première étape.
@@ -197,6 +225,7 @@ async def envoyer(session: AsyncSession, circuit: Circuit, ligne: Jetable) -> De
         SaisieRefuseeError: Le champ qui choisit les étapes est vide.
         ProblemeError: Il n'existe plus (404), il est déjà envoyé, ou le circuit ne dit pas qui le
             valide (409).
+        ModifieEntreTempsError: Il a changé depuis cette version.
     """
     # Relu et réservé : c'est le montant que la base garde qui choisit les étapes, et non celui
     # d'une page ouverte il y a une heure.
@@ -208,30 +237,34 @@ async def envoyer(session: AsyncSession, circuit: Circuit, ligne: Jetable) -> De
         .execution_options(populate_existing=True)
     )
     if relue is None:
-        raise ProblemeError(404, "Cet élément n'existe pas, ou plus.")
+        raise ProblemeError(404, ABSENT)
     if deja := await en_place(session, circuit.table, ligne.id):
         phrase = {
             A_VALIDER: "Cet élément est déjà envoyé pour validation.",
         }.get(deja.etat, "Cet élément est déjà passé par son circuit de validation.")
         raise ProblemeError(409, phrase)
-    version = await en_vigueur(session, circuit.table)
-    if version is None:
+    if version is not None and relue.version != version:
+        raise ModifieEntreTempsError
+    regle = await en_vigueur(session, circuit.table)
+    if regle is None:
         raise ProblemeError(
             409, "Personne n'a encore dit qui valide ces éléments.", genre=SANS_CIRCUIT
         )
     valeur = cast("Decimal | str | None", getattr(ligne, circuit.champ))
     if valeur is None:
         raise SaisieRefuseeError({circuit.champ: "Remplissez-le : il dit qui valide."})
-    etapes = choisir(lire(version.regles), valeur)
+    etapes = choisir(lire(regle.regles), valeur)
     if etapes is None:
         raise ProblemeError(
-            409, f"Le circuit ne dit pas qui valide « {valeur} ».", genre=SANS_CIRCUIT
+            409,
+            f"Le circuit ne dit pas qui valide « {circuit.choix.get(str(valeur), valeur)} ».",
+            genre=SANS_CIRCUIT,
         )
     demande = Demande(
         module=circuit.table,
         element_id=ligne.id,
         nom=str(getattr(ligne, circuit.nom)),
-        circuit_id=version.id,
+        circuit_id=regle.id,
         etapes=ecrire_les_etapes(etapes),
         valeur=str(valeur),
     )
@@ -255,36 +288,81 @@ async def examiner(
     Returns:
         L'étape, et qui elle désigne.
     """
-    etape = lire_les_etapes(demande.etapes)[demande.etape - 1]
+    return (await examiner_ensemble(session, circuit, droits, [demande]))[0]
+
+
+async def examiner_ensemble(
+    session: AsyncSession, circuit: Circuit, droits: Politique, demandes: Sequence[Demande]
+) -> list[Examen]:
+    """Fait le travail d'« examiner » pour plusieurs demandes, sans une requête pour chacune.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit du module.
+        droits: Droits des rôles du client.
+        demandes: Les demandes de ce module, à valider.
+
+    Returns:
+        Un examen par demande, dans le même ordre.
+    """
+    etapes = [lire_les_etapes(demande.etapes)[demande.etape - 1] for demande in demandes]
     presents = await session.scalars(
         sa.select(Compte.id).where(
             # Une personne invitée qui n'est jamais venue ne peut pas décider.
             Compte.actif,
             Compte.mot_de_passe.is_not(None),
             sa.or_(
-                Compte.id.in_(etape.comptes),
+                Compte.id.in_({compte for etape in etapes for compte in etape.comptes}),
                 Compte.id.in_(
-                    sa.select(RoleDuCompte.compte_id).where(RoleDuCompte.cle.in_(etape.roles))
+                    sa.select(RoleDuCompte.compte_id).where(
+                        RoleDuCompte.cle.in_({role for etape in etapes for role in etape.roles})
+                    )
                 ),
             ),
         )
     )
     trouves = {*presents}
-    saisie = [qui for qui in (demande.ajoute_par, demande.envoyee_par) if qui]
-    personnes = await _connaitre(session, circuit, droits, {*trouves, *saisie})
+    saisies = {qui for demande in demandes for qui in (demande.ajoute_par, demande.envoyee_par)}
+    personnes = await connaitre(session, circuit, droits, trouves | (saisies - {None}))
+    return [
+        regarder(circuit, demande, etape, (personnes[compte] for compte in trouves), personnes)
+        for demande, etape in zip(demandes, etapes, strict=True)
+    ]
+
+
+def regarder(
+    circuit: Circuit,
+    demande: Demande,
+    etape: Etape,
+    presentes: Iterable[Personne],
+    connues: Mapping[UUID | None, Personne],
+) -> Examen:
+    """Cherche qui une étape désigne, avec ce qui est déjà lu dans la base.
+
+    Args:
+        circuit: Le circuit du module.
+        demande: La demande.
+        etape: Son étape en cours.
+        presentes: Personnes parmi lesquelles chercher.
+        connues: Au moins qui a ajouté et envoyé l'élément, par compte.
+
+    Returns:
+        L'étape, et qui elle désigne parmi ces personnes.
+    """
     return Examen(
         etape,
         candidats(
             etape,
-            (personnes[compte] for compte in trouves),
-            ajoute_par=personnes.get(demande.ajoute_par) if demande.ajoute_par else None,
-            envoye_par=personnes.get(demande.envoyee_par) if demande.envoyee_par else None,
+            presentes,
+            ajoute_par=connues.get(demande.ajoute_par),
+            envoye_par=connues.get(demande.envoyee_par),
         ),
-        _relire_la_valeur(circuit, demande.valeur),
+        relire_la_valeur(circuit, demande.valeur),
+        frozenset(demande.auteurs),
     )
 
 
-def _relire_la_valeur(circuit: Circuit, valeur: str) -> Decimal | str:
+def relire_la_valeur(circuit: Circuit, valeur: str) -> Decimal | str:
     """Relit ce qui a choisi les étapes d'une demande.
 
     Args:
@@ -301,21 +379,21 @@ def _relire_la_valeur(circuit: Circuit, valeur: str) -> Decimal | str:
     return valeur
 
 
-async def _connaitre(
-    session: AsyncSession, circuit: Circuit, droits: Politique, comptes: Iterable[UUID]
-) -> dict[UUID, Personne]:
-    """Lit ce qu'il faut savoir de plusieurs personnes.
+async def connaitre(
+    session: AsyncSession, circuit: Circuit, droits: Politique, comptes: Collection[UUID | None]
+) -> dict[UUID | None, Personne]:
+    """Lit ce qu'il faut savoir de plusieurs personnes pour dire si elles décident.
 
     Args:
         session: Session de la base.
         circuit: Le circuit du module.
         droits: Droits des rôles du client.
-        comptes: Leurs comptes.
+        comptes: Leurs comptes. None est ignoré.
 
     Returns:
         Les personnes, par compte.
     """
-    demandes = [*comptes]
+    demandes = [compte for compte in comptes if compte is not None]
     roles: dict[UUID, set[str]] = {compte: set() for compte in demandes}
     for compte, cle in await session.execute(
         sa.select(RoleDuCompte.compte_id, RoleDuCompte.cle).where(
@@ -377,10 +455,11 @@ async def decider(
         raise await _deja_decidee(session, demande)
     moi = _moi(session)
     examen = await examiner(session, circuit, droits, demande)
-    if raison := refus(examen.etape, moi, examen.candidats, demande.auteurs, examen.valeur):
+    if raison := examen.refus(moi):
         raise ProblemeError(403, raison)
     return await _ecrire(
         session,
+        circuit,
         demande,
         geste,
         motif,
@@ -409,7 +488,7 @@ async def reprendre(session: AsyncSession, circuit: Circuit, demande_id: UUID) -
         raise ProblemeError(403, "Seule la personne qui a envoyé cette demande peut la reprendre.")
     if demande.etat != A_VALIDER or demande.etape != 1:
         raise await _deja_decidee(session, demande)
-    return await _ecrire(session, demande, "reprend", None, None)
+    return await _ecrire(session, circuit, demande, "reprend", None, None)
 
 
 async def rouvrir(
@@ -436,7 +515,7 @@ async def rouvrir(
     demande = await _reserver(session, circuit, demande_id)
     if demande.etat not in EN_PLACE:
         raise await _deja_decidee(session, demande)
-    return await _ecrire(session, demande, "rouvre", propre, None)
+    return await _ecrire(session, circuit, demande, "rouvre", propre, None)
 
 
 def _moi(session: AsyncSession) -> UUID:
@@ -498,7 +577,7 @@ async def _reserver(session: AsyncSession, circuit: Circuit, demande_id: UUID) -
         .execution_options(populate_existing=True)
     )
     if demande is None:
-        raise ProblemeError(404, "Cette demande n'existe pas.")
+        raise ProblemeError(404, ABSENTE)
     return demande
 
 
@@ -529,15 +608,17 @@ async def _deja_decidee(session: AsyncSession, demande: Demande) -> ProblemeErro
 
 async def _ecrire(
     session: AsyncSession,
+    circuit: Circuit,
     demande: Demande,
     geste: str,
     motif: str | None,
     peuvent: list[UUID] | None,
 ) -> Demande:
-    """Ajoute une décision. PostgreSQL fait avancer la demande.
+    """Ajoute une décision. PostgreSQL fait avancer la demande, et le module l'annonce.
 
     Args:
         session: Session de la base.
+        circuit: Le circuit du module.
         demande: La demande, réservée.
         geste: Ce que la personne fait.
         motif: Pourquoi.
@@ -557,4 +638,28 @@ async def _ecrire(
     )
     await session.flush()
     await session.refresh(demande)
+    if annonce := _GESTES.get(demande.etat):
+        await _annoncer(session, circuit, annonce, demande.element_id)
+        # Un abonné a pu agir sur l'élément.
+        await session.refresh(demande)
     return demande
+
+
+async def _annoncer(session: AsyncSession, circuit: Circuit, geste: Geste, element: UUID) -> None:
+    """Dit aux autres modules ce qui a été décidé. S'ils ne peuvent pas suivre, rien n'est décidé.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit du module.
+        geste: Ce qui est arrivé.
+        element: L'élément.
+
+    Raises:
+        ProblemeError: La personne ne voit pas cet élément.
+    """
+    if not circuit.annonces.ecoutees(session, geste):
+        return
+    decrit = await circuit.decrire(session, element)
+    if decrit is None:
+        raise ProblemeError(404, ABSENT)
+    await circuit.annonces.annoncer(session, Evenement(geste, decrit))

@@ -10,6 +10,7 @@ from uuid import UUID, uuid7
 import pytest
 import sqlalchemy as sa
 from alembic import op
+from pydantic import BaseModel
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.base.audit import tenir_le_journal
 from app.base.connexion import Base, agir_pour
 from app.base.corbeille import jeter, remettre
+from app.base.evenements import Annonces
 from app.base.modeles import DuClient, Jetable, Modele
 from app.base.portees import SIENNES, dire_les_limites, sans_limite
 from app.base.tables import (
@@ -29,7 +31,7 @@ from app.base.tables import (
 )
 from app.base.verrous import VerrouilleError
 from app.circuits import demandes
-from app.circuits.demandes import Circuit
+from app.circuits.circuit import Circuit
 from app.circuits.modeles import Decision, Demande, VersionDuCircuit
 from app.circuits.regles import SEULE, Etape, Regles, Tranche
 from app.circuits.tables import (
@@ -49,9 +51,15 @@ from tests.scene import Scene
 TABLE = "essai_depenses"
 LIGNES = "essai_lignes_de_depenses"
 LIRE, MODIFIER, SUPPRIMER = "depenses.lire", "depenses.modifier", "depenses.supprimer"
+REGLER, ROUVRIR = "depenses.regler", "depenses.rouvrir"
+DROITS = (
+    Droit(LIRE, "Voir les dépenses", membre=True),
+    Droit(MODIFIER, "Modifier une dépense", membre=True),
+    Droit(REGLER, "Régler le circuit des dépenses", sensible=True),
+    Droit(ROUVRIR, "Rouvrir une dépense", sensible=True),
+)
 CATALOGUE = Catalogue()
-CATALOGUE.declarer("Dépenses", [Droit(LIRE, "Voir les dépenses", membre=True)])
-CIRCUIT = Circuit(TABLE, nom="objet", champ="montant", lire=LIRE)
+CATALOGUE.declarer("Dépenses", DROITS)
 
 
 class Depense(Jetable, Modele):
@@ -86,6 +94,50 @@ class LigneDeDepense(DuClient, Modele):
 
     depense_id: Mapped[UUID]
     texte: Mapped[str]
+
+
+class FicheDeDepense(BaseModel):
+    """Une dépense, telle que l'API la rendrait.
+
+    Attributes:
+        id: Son identifiant.
+        objet: Son nom.
+        payee: Vrai si elle est payée.
+    """
+
+    id: UUID
+    objet: str
+    payee: bool
+
+
+async def decrire(session: AsyncSession, id: UUID) -> FicheDeDepense | None:
+    """Lit une dépense, comme le « depot.py » d'un module.
+
+    Args:
+        session: Session de la base.
+        id: Son identifiant.
+
+    Returns:
+        La dépense, ou None si la personne ne la voit pas.
+    """
+    ligne = await session.scalar(sa.select(Depense).where(Depense.id == id))
+    return ligne and FicheDeDepense(id=ligne.id, objet=ligne.objet, payee=ligne.payee)
+
+
+ANNONCES = Annonces[FicheDeDepense]("Dépenses")
+CIRCUIT = Circuit(
+    Depense,
+    nom="objet",
+    champ="montant",
+    libelle="Montant",
+    adresse="/depenses/",
+    lire=LIRE,
+    modifier=MODIFIER,
+    regler=REGLER,
+    rouvrir=ROUVRIR,
+    annonces=ANNONCES,
+    decrire=decrire,
+)
 
 
 def creer_les_tables() -> None:

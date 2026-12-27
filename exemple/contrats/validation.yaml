@@ -1,0 +1,590 @@
+# Contrat des circuits de validation : qui valide, ce qui attend, et ce qui a été décidé.
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+#
+# « module » est le nom de la table du module, comme « depenses ». Un module qui ne suit aucun
+# circuit donne 404. L'élément d'un autre client, ou que la personne ne peut pas voir, aussi.
+openapi: 3.1.0
+info:
+  title: Circuits de validation
+  description: Réglage des circuits, demandes à valider et décisions.
+  version: 0.1.0
+paths:
+  /api/validation/circuits:
+    get:
+      operationId: listerCircuits
+      summary: Donne les circuits que la personne a le droit de régler.
+      responses:
+        "200":
+          description: Un circuit par module, dans l'ordre des modules. Aucun si elle n'en règle pas.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Circuits" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/validation/decideurs:
+    get:
+      operationId: chercherDecideurs
+      summary: Cherche des personnes, pour les choisir dans une étape.
+      description: Demande le droit de régler au moins un circuit.
+      parameters:
+        - name: recherche
+          in: query
+          description: Mots du nom ou de l'adresse. Accents et majuscules ne comptent pas.
+          schema: { type: string, maxLength: 200, default: "" }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - name: nombre
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Une page, par nom. Jamais un compte désactivé.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Personnes" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/validation/circuits/{module}:
+    put:
+      operationId: reglerCircuit
+      summary: Règle un circuit. Les demandes en cours gardent leurs étapes.
+      description: >-
+        Demande aussi le mot de passe, s'il a été donné il y a plus de 15 minutes. Donne 409 si
+        « version » n'est plus la dernière.
+      parameters: [{ $ref: "#/components/parameters/Module" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CircuitSaisi" }
+      responses:
+        "200":
+          description: Le circuit, tel qu'il vaut maintenant.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CircuitDuModule" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/validation/circuits/{module}/essai:
+    post:
+      operationId: essayerCircuit
+      summary: Dit par qui passerait un élément. N'enregistre rien.
+      parameters: [{ $ref: "#/components/parameters/Module" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EssaiSaisi" }
+      responses:
+        "200":
+          description: Les étapes, dans l'ordre.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/EtapeEssayee" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/validation/circuits/{module}/versions:
+    get:
+      operationId: listerVersionsDuCircuit
+      summary: Donne les 50 dernières versions d'un circuit, la plus récente d'abord.
+      parameters: [{ $ref: "#/components/parameters/Module" }]
+      responses:
+        "200":
+          description: Les versions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/VersionDuCircuit" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/validation/elements/{module}/{element}:
+    get:
+      operationId: lireLeCircuitDeLElement
+      summary: Dit où en est un élément, et tout ce qui a été décidé sur lui.
+      parameters:
+        - { $ref: "#/components/parameters/Module" }
+        - { $ref: "#/components/parameters/Element" }
+      responses:
+        "200":
+          description: Son état, et ses demandes.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ElementDansSonCircuit" }
+        default: { $ref: "#/components/responses/Erreur" }
+    post:
+      operationId: envoyerPourValidation
+      summary: Envoie un élément pour validation. Il ne change plus tant que le circuit le tient.
+      description: >-
+        Permis à qui peut modifier l'élément, et à qui l'a ajouté. Donne 409 si « version » n'est
+        plus la dernière, si l'élément est déjà envoyé, et si le circuit ne dit pas qui le valide.
+      parameters:
+        - { $ref: "#/components/parameters/Module" }
+        - { $ref: "#/components/parameters/Element" }
+        - name: version
+          in: query
+          required: true
+          description: Version de l'élément que la personne a sous les yeux.
+          schema: { type: integer, minimum: 1, maximum: 2147483647 }
+      responses:
+        "201":
+          description: La demande.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Demande" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/validation/demandes:
+    get:
+      operationId: listerCeQuiAttend
+      summary: Donne ce qui attend la décision de la personne, tous modules ensemble.
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - name: nombre
+          in: query
+          description: Demandes d'une page. 1 suffit pour connaître le total.
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Une page, la plus ancienne demande d'abord.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DemandesListe" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/validation/demandes/{id}:
+    get:
+      operationId: lireLaDemande
+      summary: Lit une demande.
+      parameters: [{ $ref: "#/components/parameters/Demande" }]
+      responses:
+        "200":
+          description: La demande.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Demande" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/validation/demandes/{id}/decision:
+    post:
+      operationId: decider
+      summary: Valide, renvoie pour correction, ou refuse.
+      description: >-
+        Donne 403 si l'étape attend une autre personne, et 409 si quelqu'un a décidé entre-temps.
+      parameters: [{ $ref: "#/components/parameters/Demande" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DecisionSaisie" }
+            example: { geste: valide, etape: 1, motif: null }
+      responses:
+        "200":
+          description: La demande, après la décision.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Demande" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/validation/demandes/{id}/reprise:
+    post:
+      operationId: reprendreLaDemande
+      summary: Reprend sa propre demande, tant que personne n'a décidé.
+      description: 403 si une autre personne l'a envoyée, 409 si quelqu'un a déjà décidé.
+      parameters: [{ $ref: "#/components/parameters/Demande" }]
+      responses:
+        "200":
+          description: La demande, reprise.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Demande" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/validation/demandes/{id}/reouverture:
+    post:
+      operationId: rouvrirLaDemande
+      summary: Remet en préparation un élément validé ou refusé par erreur, ou bloqué à une étape.
+      description: Demande le droit de rouvrir, que le module déclare. 409 si l'élément est déjà en
+        préparation.
+      parameters: [{ $ref: "#/components/parameters/Demande" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Reouverture" }
+            example: { motif: Le montant était faux. }
+      responses:
+        "200":
+          description: La demande, rouverte.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Demande" }
+        default: { $ref: "#/components/responses/Erreur" }
+components:
+  parameters:
+    Module:
+      name: module
+      in: path
+      required: true
+      description: Table du module, comme « depenses ».
+      schema: { type: string }
+    Element:
+      name: element
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Demande:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Erreur:
+      description: Erreur.
+      content:
+        application/problem+json:
+          schema: { $ref: "./commun.yaml#/components/schemas/Probleme" }
+  schemas:
+    Circuits:
+      type: object
+      required: [circuits, roles]
+      additionalProperties: false
+      properties:
+        circuits:
+          type: array
+          items: { $ref: "#/components/schemas/CircuitDuModule" }
+        roles:
+          description: Les rôles à choisir dans une étape. Vide si la personne ne règle aucun circuit.
+          type: array
+          items: { $ref: "#/components/schemas/Decideur" }
+    CircuitDuModule:
+      type: object
+      required: [module, titre, champ, choix, version, tranches, noms]
+      additionalProperties: false
+      properties:
+        module:
+          description: À donner aux autres adresses de ce contrat.
+          type: string
+        titre:
+          description: Nom du module, comme « Dépenses ».
+          type: string
+        champ:
+          description: Nom du champ qui choisit les étapes, comme « Montant ».
+          type: string
+        choix:
+          description: Les valeurs de ce champ. null s'il s'agit d'une somme d'argent.
+          type: [array, "null"]
+          items: { $ref: "#/components/schemas/Choix" }
+        version:
+          description: 0 si personne ne l'a encore réglé. Rien ne peut alors être envoyé.
+          type: integer
+        tranches:
+          type: array
+          items: { $ref: "#/components/schemas/Tranche" }
+        noms:
+          description: Nom de chaque rôle et de chaque personne cités dans les étapes.
+          type: array
+          items: { $ref: "#/components/schemas/Decideur" }
+    Choix:
+      type: object
+      required: [valeur, nom]
+      additionalProperties: false
+      properties:
+        valeur: { type: string }
+        nom: { type: string }
+    CircuitSaisi:
+      type: object
+      required: [version, tranches]
+      additionalProperties: false
+      properties:
+        version:
+          description: Version que la page montrait. 0 pour un premier réglage.
+          type: integer
+          minimum: 0
+          maximum: 2147483646
+        tranches:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/Tranche" }
+    Tranche:
+      description: Les étapes d'une partie des éléments.
+      type: object
+      required: [jusqu_a, valeur, etapes]
+      additionalProperties: false
+      properties:
+        jusqu_a:
+          description: >-
+            Montant jusqu'où elle vaut, compris. null pour la dernière, qui vaut pour tout ce qui
+            dépasse, et pour une liste de choix.
+          type: [string, "null"]
+          format: decimal
+        valeur:
+          description: Pour une liste de choix, celui à qui elle vaut. null pour un montant.
+          type: [string, "null"]
+        etapes:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/Etape" }
+    Etape:
+      description: Un accord à obtenir. Celui d'une seule personne suffit.
+      type: object
+      required: [nom, roles, comptes, meme_equipe, sa_saisie, plafond]
+      additionalProperties: false
+      properties:
+        nom:
+          description: Ce que la page en dit, comme « Comptabilité ».
+          type: string
+        roles:
+          description: Clés des rôles qui décident.
+          type: array
+          maxItems: 100
+          items: { type: string }
+        comptes:
+          description: Personnes qui décident, en plus des rôles.
+          type: array
+          maxItems: 100
+          items: { type: string, format: uuid }
+        meme_equipe:
+          description: Vrai si un rôle ne décide que pour son équipe.
+          type: boolean
+        sa_saisie:
+          description: >-
+            Ce que peut faire une personne sur ce qu'elle a saisi elle-même : jamais décider,
+            décider si personne d'autre ne le peut, ou décider jusqu'à « plafond ».
+          type: string
+          enum: [jamais, seule, plafond]
+        plafond:
+          type: [string, "null"]
+          format: decimal
+    Personnes:
+      type: object
+      required: [total, pages, elements]
+      additionalProperties: false
+      properties:
+        total: { type: integer }
+        pages: { type: integer }
+        elements:
+          type: array
+          items: { $ref: "#/components/schemas/Personne" }
+    Personne:
+      type: object
+      required: [id, nom, email]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        nom:
+          description: Vide si la personne ne l'a pas encore donné.
+          type: string
+        email: { type: string }
+    Decideur:
+      type: object
+      required: [id, nom]
+      additionalProperties: false
+      properties:
+        id:
+          description: Clé du rôle, ou identifiant du compte.
+          type: string
+        nom: { type: string }
+    EssaiSaisi:
+      type: object
+      required: [tranches, valeur, compte]
+      additionalProperties: false
+      properties:
+        tranches:
+          description: Le circuit à essayer, enregistré ou non.
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/Tranche" }
+        valeur:
+          description: Un montant, ou l'un des choix.
+          type: string
+          maxLength: 200
+        compte:
+          description: Personne qui saisirait et enverrait l'élément. null pour soi-même.
+          type: [string, "null"]
+          format: uuid
+    EtapeEssayee:
+      type: object
+      required: [nom, personnes, nombre]
+      additionalProperties: false
+      properties:
+        nom: { type: string }
+        personnes:
+          description: Celles qui pourraient décider, cinq au plus.
+          type: array
+          items: { type: string }
+        nombre:
+          description: Combien elles sont. 0, la demande resterait bloquée à cette étape.
+          type: integer
+    VersionDuCircuit:
+      type: object
+      required: [numero, tranches, noms, suivi]
+      additionalProperties: false
+      properties:
+        numero: { type: integer }
+        tranches:
+          type: array
+          items: { $ref: "#/components/schemas/Tranche" }
+        noms:
+          type: array
+          items: { $ref: "#/components/schemas/Decideur" }
+        suivi: { $ref: "./commun.yaml#/components/schemas/Suivi" }
+    ElementDansSonCircuit:
+      type: object
+      required: [etat, peut_envoyer, demandes]
+      additionalProperties: false
+      properties:
+        etat: { $ref: "#/components/schemas/EtatDeLElement" }
+        peut_envoyer:
+          description: Vrai si la personne peut l'envoyer maintenant.
+          type: boolean
+        demandes:
+          description: Ses 20 dernières demandes, la plus récente d'abord.
+          type: array
+          items: { $ref: "#/components/schemas/Demande" }
+    EtatDeLElement:
+      type: string
+      enum: [en_preparation, a_valider, validee, refusee]
+    DemandesListe:
+      type: object
+      required: [total, pages, elements]
+      additionalProperties: false
+      properties:
+        total:
+          description: Nombre de demandes qui attendent la personne, 1000 au plus.
+          type: integer
+        pages: { type: integer }
+        elements:
+          type: array
+          items: { $ref: "#/components/schemas/DemandeEnAttente" }
+    DemandeEnAttente:
+      type: object
+      required:
+        [id, titre, adresse, element, nom, champ, valeur, choix, etape, envoyee_le, envoyee_par]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        titre:
+          description: Nom du module.
+          type: string
+        adresse:
+          description: Page du module, comme « /depenses/ ».
+          type: string
+        element: { type: string, format: uuid }
+        nom:
+          description: Nom de l'élément à l'envoi.
+          type: string
+        champ:
+          description: Nom du champ qui a choisi les étapes, comme « Montant ».
+          type: string
+        valeur:
+          description: Son montant, ou le nom de son choix.
+          type: string
+        choix:
+          description: Faux si « valeur » est une somme d'argent.
+          type: boolean
+        etape:
+          description: Nom de l'étape en cours.
+          type: string
+        envoyee_le: { type: string, format: date-time }
+        envoyee_par:
+          description: Nom de qui l'a envoyée. null si l'application a agi seule.
+          type: [string, "null"]
+    Demande:
+      type: object
+      required:
+        [
+          id,
+          titre,
+          adresse,
+          element,
+          nom,
+          champ,
+          valeur,
+          choix,
+          etat,
+          etape,
+          etapes,
+          attend,
+          nombre,
+          envoyee_le,
+          envoyee_par,
+          decisions,
+          gestes,
+          refus,
+        ]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        titre: { type: string }
+        adresse: { type: string }
+        element: { type: string, format: uuid }
+        nom: { type: string }
+        champ: { type: string }
+        valeur: { type: string }
+        choix: { type: boolean }
+        etat: { $ref: "#/components/schemas/Etat" }
+        etape:
+          description: Numéro de l'étape en cours, ou de la dernière. À rendre avec sa décision.
+          type: integer
+        etapes:
+          description: Nom de chaque étape, dans l'ordre.
+          type: array
+          items: { type: string }
+        attend:
+          description: Personnes qui peuvent décider maintenant, cinq au plus. Vide hors de « a_valider ».
+          type: array
+          items: { type: string }
+        nombre:
+          description: Combien elles sont. 0 pour une demande « a_valider » veut dire qu'elle est bloquée.
+          type: integer
+        envoyee_le: { type: string, format: date-time }
+        envoyee_par: { type: [string, "null"] }
+        decisions:
+          description: Ce qui a été décidé, dans l'ordre.
+          type: array
+          items: { $ref: "#/components/schemas/Decision" }
+        gestes:
+          description: Ce que la personne peut faire maintenant.
+          type: array
+          items: { $ref: "#/components/schemas/Geste" }
+        refus:
+          description: Pourquoi elle ne peut pas décider, si la demande est à valider.
+          type: [string, "null"]
+    Geste:
+      type: string
+      enum: [valide, renvoie, refuse, reprend, rouvre]
+    Etat:
+      type: string
+      enum: [a_valider, validee, refusee, renvoyee, reprise, rouverte]
+    Reponse:
+      description: Ce que répond une personne dont l'étape attend la décision.
+      type: string
+      enum: [valide, renvoie, refuse]
+    Decision:
+      type: object
+      required: [etape, geste, motif, le, par]
+      additionalProperties: false
+      properties:
+        etape: { type: integer }
+        geste: { $ref: "#/components/schemas/Geste" }
+        motif: { type: [string, "null"] }
+        le: { type: string, format: date-time }
+        par: { type: [string, "null"] }
+    DecisionSaisie:
+      type: object
+      required: [geste, etape, motif]
+      additionalProperties: false
+      properties:
+        geste: { $ref: "#/components/schemas/Reponse" }
+        etape:
+          description: Numéro de l'étape que la personne a sous les yeux.
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        motif:
+          description: Pourquoi. Obligatoire pour renvoyer et refuser.
+          type: [string, "null"]
+          maxLength: 10000
+    Reouverture:
+      type: object
+      required: [motif]
+      additionalProperties: false
+      properties:
+        motif: { type: string, maxLength: 10000 }

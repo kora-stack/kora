@@ -4,6 +4,18 @@ Tout ce qui change dans Kora Stack pour celui qui s'en sert, du plus récent au 
 
 Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Pendant les versions d'essai, chaque changement est publié dès qu'il est prêt : les titres ci-dessous sont donc des étapes, et non des numéros de version.
 
+## Alpha.3, en préparation
+
+### Ajouté
+
+- `kora-wrapper https` protège une application servie sur le réseau d'un bureau, sans nom de domaine sur internet. Il demande le nom que taperont les appareils, redémarre le service, contrôle que l'application répond, puis donne l'adresse à ouvrir une fois sur chacun et l'empreinte à y comparer. `--domaine` et `--oui` évitent les questions, `--refaire` remplace l'autorité. Si l'application ne répond pas en HTTPS, les réglages d'avant reviennent.
+- Avec `certificat.source` à `interne`, le port HTTP montre une page qui prépare l'ordinateur ou le téléphone : les gestes pour Windows, Mac, iPhone, Android et Linux, et un contrôle. Un appareil prêt arrive directement dans l'application.
+- La sauvegarde garde l'autorité du bureau, et la restauration la remet si le serveur n'en a pas : les appareils d'un serveur remplacé restent prêts. Une version plus ancienne de Kora ne relit pas une sauvegarde qui en contient une.
+
+### Changé
+
+- L'autorité de la source `interne` ne vaut plus que pour le nom de l'application, et sa clé principale n'est jamais écrite : un serveur volé ne peut pas se faire passer pour un autre site. Une installation qui se sert déjà de celle de Caddy la garde, jusqu'à `kora-wrapper https --refaire`.
+
 ## Alpha.2, en préparation
 
 ### Ajouté

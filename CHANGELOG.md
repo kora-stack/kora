@@ -15,6 +15,9 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Chaque fichier reçu passe par l'antivirus du serveur avant d'être gardé : ClamAV sous Linux, celui de Windows sous Windows. S'il ne répond pas, ne reconnaît pas un faux virus, n'a pas lu le fichier en entier ou n'est pas réglé pour le dire, celui-ci est refusé : ClamAV demande quatre lignes de réglage, que donne le manuel. `fichiers.antivirus` à `systeme` s'en remet à celui qui surveille déjà le serveur, comme Kaspersky ; `aucun` permet de s'en passer, et `fichiers.clamav` donne une autre porte. `kora-wrapper doctor` dit s'il marche, et `status` rappelle qu'on s'en passe.
 - La sauvegarde de nuit copie aussi les fichiers joints, une seule fois chacun, chiffrés, dans le dossier `fichiers` à côté des sauvegardes et dans le second dossier. `sauvegarde restaurer` remet ceux qui manquent, et `kora-wrapper sauvegarde fichiers` le fait à tout moment ; `--relire` remplace aussi les fichiers abîmés. Les photos ne prennent jamais la place des prochaines sauvegardes de la base. L'essai de la semaine contrôle les copies, ici et dans le second dossier, et `doctor` signale un fichier qui n'en a pas. Une version plus ancienne de Kora ne relit pas une sauvegarde qui cite des fichiers joints.
 - `fichiers.place_par_client` règle la place des fichiers joints de chaque client, et `kora-wrapper tenant place dupont 50 Go` celle d'un seul, sans redémarrer. Sans argument, cette commande montre ce que chacun prend. `status` et `doctor` préviennent à partir de 80 %. La migration `0011` du socle garde la limite de chaque client.
+- Le socle des pages a de quoi joindre des fichiers : `ChampFichiers` les choisit, les photographie, montre leur envoi et le reprend après une coupure ; `montrerFichiers` les ouvre depuis une liste. Une photo HEIC devient un JPEG si le navigateur sait la lire. Un formulaire refuse de s'enregistrer tant qu'un envoi n'est pas fini, et un brouillon garde les fichiers déjà partis.
+- `droit("…", ou="…")` accepte l'un de deux droits, et `avec="…"` demande les deux. `reserver_les_fichiers` réserve les fichiers d'un champ à un droit : PostgreSQL refuse les autres, et le journal ne donne pas leur nom.
+- Les tests de l'application (attaques, contrats, charge) savent envoyer un vrai fichier. Un champ le demande avec `x-fichiers` dans son contrat.
 - Manuel : la page « Se servir des outils de Kora dans son code » donne chaque outil à employer dans ses propres pages et routes, et trois exemples à copier.
 
 ### Changé
@@ -23,7 +26,9 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- Fermer le choix d'un fichier sans rien prendre ne ferme plus la fenêtre (`Fenetre`) qui le contient.
 - Avec `kora dev`, une demande de plus de 10 Mo arrive entière à l'API. Next.js la coupait.
+- `pnpm typecheck`, et donc `kora verifier`, n'échoue plus après `kora dev` à cause de fichiers que Next.js écrit dans `.next/dev`. Dans un projet déjà créé, `kora upgrade` apporte `frontend/tsconfig.verifier.json` ; ajoutez ensuite `--project tsconfig.verifier.json` à la fin du script `typecheck` de `frontend/package.json`.
 
 ## Alpha.2, en préparation
 

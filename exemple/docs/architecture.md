@@ -36,7 +36,7 @@ Quatre règles gardent les modules séparés. `kora test` et `pnpm lint` échoue
 
 Un module peut aussi réagir à ce qui arrive dans un autre : il s'abonne à ses annonces par l'argument `abonnements` de `Module` (`backend/app/base/evenements.py`). Celui qui est écouté ne le sait pas. Tout se fait dans la même transaction.
 
-Retirer un module : retirer d'abord les liens des modules qui le désignent (leur champ, et sa colonne par une migration), puis supprimer ses deux dossiers, ses pages dans `frontend/src/app/`, ses tests des deux côtés, son contrat et sa documentation, lancer `kora gen`, puis écrire une migration qui retire sa table, par `op.drop_table("<table>")` : écrit ainsi, `kora module add` sait que le nom est de nouveau libre. Celle qui l'a créée reste.
+Retirer un module : retirer d'abord les liens des modules qui le désignent (leur champ, et sa colonne par une migration), puis supprimer ses deux dossiers, ses pages dans `frontend/src/app/`, ses tests des deux côtés, son contrat et sa documentation, lancer `kora gen`, puis écrire une migration qui retire sa table, par `op.drop_table("<table>")`, précédé de `op.drop_table("fichiers_de_<table>")` s'il reçoit des fichiers : écrit ainsi, `kora module add` sait que le nom est de nouveau libre. Celle qui l'a créée reste.
 
 Deux branches qui ajoutent chacune un module donnent deux migrations du même numéro. Après la fusion, lancez `kora doctor --fix` : il demande laquelle est déjà livrée, change le numéro de l'autre, puis refait les deux registres, même si git y a laissé un conflit. Un développeur qui avait déjà la migration renumérotée efface ensuite sa base de développement (`docs/exploitation.md`).
 

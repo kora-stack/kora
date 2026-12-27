@@ -30,6 +30,7 @@ from pytest_bdd.parser import Feature, Step
 from app.droits.modeles import ADMINISTRATEUR, LECTEUR, MEMBRE
 from app.erreurs import MODIFIE
 from app.modules.registre import MODULES
+from tests.fichiers import envoyer
 from tests.scene import Scene, connecter
 
 QUI = r"(?P<nom>[\w-]+)"
@@ -321,6 +322,34 @@ def designer(
     """
     return {
         champ: liens[champ](coulisses, str(valeur)) if champ in liens and valeur else valeur
+        for champ, valeur in champs.items()
+    }
+
+
+def joindre(
+    champs: dict[str, object], fichiers: Mapping[str, str], visite: TestClient
+) -> dict[str, object]:
+    """Envoie chaque fichier nommé, et le remplace par son identifiant.
+
+    Une phrase dit « dont « Scan » vaut « page 1.pdf, page 2.pdf » ». Le contenu est inventé, du
+    genre que dit l'extension.
+
+    Args:
+        champs: Ce que « remplir » a lu.
+        fichiers: Pour chaque champ qui en reçoit, où ils s'envoient : « FICHIERS » de la fabrique.
+        visite: Le navigateur de la personne.
+
+    Returns:
+        Les champs, prêts à être envoyés. Un champ sans fichier vaut une liste vide.
+    """
+    return {
+        champ: [
+            envoyer(visite, fichiers[champ], nom.strip())["id"]
+            for nom in str(valeur or "").split(",")
+            if nom.strip()
+        ]
+        if champ in fichiers
+        else valeur
         for champ, valeur in champs.items()
     }
 

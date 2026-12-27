@@ -89,6 +89,8 @@ def test_les_dates_se_tiennent() -> None:
 def test_un_champ_facultatif_reste_parfois_vide_un_autre_jamais() -> None:
     assert None in valeurs(Champ("x", "Remarque", "texte-long", facultatif=True))
     assert None not in valeurs(Champ("x", "Remarque", "texte-long"))
+    # « null » garderait les fichiers d'avant : le contrat veut une liste.
+    assert valeurs(Champ("x", "Scan", "fichier", facultatif=True))[0] == []
 
 
 def test_un_lien_designe_ce_qui_existe() -> None:

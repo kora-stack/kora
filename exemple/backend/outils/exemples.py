@@ -197,8 +197,12 @@ class Tirage:
             liens: Identifiants que les liens peuvent désigner.
 
         Returns:
-            La valeur, en JSON. « null » pour un champ facultatif laissé vide.
+            La valeur, en JSON. « null » pour un champ facultatif laissé vide, une liste vide pour
+            un champ de fichiers.
         """
+        if champ.type == "fichier":
+            # Un exemple n'en joint aucun : inventé, un scan ne ressemblerait à rien.
+            return list[str]()
         # Tiré même s'il ne sert pas : un champ devenu obligatoire ne décale pas la suite.
         vide = self._hasard.random() < 0.2
         cles = list(liens.get(champ.cible, ()))

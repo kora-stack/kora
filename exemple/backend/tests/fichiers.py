@@ -4,6 +4,10 @@ import io
 import struct
 import zipfile
 from collections.abc import Mapping
+from typing import Any
+from urllib.parse import quote
+
+from fastapi.testclient import TestClient
 
 from app.fichiers import genres
 
@@ -40,6 +44,59 @@ def document(*noms: str) -> bytes:
         Le document.
     """
     return archive({"[Content_Types].xml": "", **dict.fromkeys(noms, "")})
+
+
+def noms_acceptes(visite: TestClient, adresse: str) -> list[str]:
+    """Donne deux noms de fichiers qu'un champ accepte, d'après ses propres limites.
+
+    Un module qui ne veut plus que des photos, ou un seul fichier, garde ainsi ses tests.
+
+    Args:
+        visite: Navigateur de qui a le droit d'envoyer.
+        adresse: Où le champ reçoit ses fichiers.
+
+    Returns:
+        « page 1.pdf » et « page 2.pdf », avec la fin du premier genre accepté. Un seul nom si le
+        champ ne reçoit qu'un fichier.
+    """
+    regles = visite.get(adresse).json()
+    fin = regles["genres"][0]["extensions"][0]
+    return [f"page {rang}{fin}" for rang in range(1, min(regles["nombre"], 2) + 1)]
+
+
+def envoyer(visite: TestClient, adresse: str, nom: str | None = None) -> dict[str, Any]:
+    """Envoie un fichier d'essai, comme le fait la page dès qu'on le choisit.
+
+    Args:
+        visite: Navigateur de qui a le droit de l'envoyer.
+        adresse: Où le champ reçoit ses fichiers : « FICHIERS », dans la fabrique du module.
+        nom: Nom du fichier. Son extension choisit le contenu. Sans lui, le premier que rend
+            « noms_acceptes ».
+
+    Returns:
+        Le fichier, tel que l'API le rend. Son « id » va dans la saisie.
+    """
+    nom = nom or noms_acceptes(visite, adresse)[0]
+    reponse = visite.post(adresse, **corps_du_fichier(nom))
+    assert reponse.status_code == 201, reponse.text
+    return reponse.json()
+
+
+def corps_du_fichier(nom: str) -> dict[str, Any]:
+    """Donne le corps d'un envoi, sans l'envoyer. Pour un envoi qui doit être refusé.
+
+    Args:
+        nom: Nom du fichier. Une extension inconnue vaut un PDF.
+
+    Returns:
+        « content » et « headers », à donner à « post ».
+    """
+    extension = "." + nom.rpartition(".")[2].lower()
+    connus = (genre.mime for genre in genres.PAR_MIME.values() if extension in genre.extensions)
+    mime = next(connus, genres.PDF.mime)
+    # Un en-tête n'admet pas les accents : la page écrit le nom de la même façon.
+    entetes = {"Content-Type": mime, "X-Nom-Du-Fichier": quote(nom)}
+    return {"content": fichier_d_essai(mime)[1], "headers": entetes}
 
 
 def fichier_d_essai(mime: str) -> tuple[str, bytes]:

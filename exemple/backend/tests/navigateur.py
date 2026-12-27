@@ -22,7 +22,7 @@ import shutil
 import socket
 import threading
 import time
-from collections.abc import Generator, Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -53,6 +53,7 @@ from app.principal import creer
 from app.reglages import RACINE
 from outils.navigateur import NavigateurAbsentError, ouvrir
 from tests.donnees import creer_role
+from tests.fichiers import corps_du_fichier
 from tests.scene import MOT_DE_PASSE, Scene, connecter
 
 PAGES = RACINE / "frontend" / "out"
@@ -220,7 +221,8 @@ class Ecran:
             saisie: La valeur de chaque champ, par son nom à l'écran, sans « (facultatif) ».
                 Une date s'écrit « 31/01/2026 ». Une case à cocher vaut « oui » ou « non ».
                 Une liste vaut le texte du choix. Un lien vaut le nom de l'élément, qui
-                existe déjà.
+                existe déjà. Des fichiers valent leurs noms, « page 1.pdf, page 2.pdf » : leur
+                contenu est inventé.
 
         Raises:
             AssertionError: Aucun champ ne porte ce nom, ou plusieurs.
@@ -398,6 +400,8 @@ def _ecrire(champ: Locator, valeur: str) -> None:
             if valeur not in ("oui", "non"):
                 raise AssertionError(f"« {valeur} » : une case vaut « oui » ou « non »")
             champ.set_checked(valeur == "oui")
+        case "file":
+            _joindre(champ, [nom.strip() for nom in valeur.split(",")])
         case "select-one":
             proposes = champ.locator("option").all_inner_texts()
             if valeur not in proposes:
@@ -409,6 +413,37 @@ def _ecrire(champ: Locator, valeur: str) -> None:
             champ.fill(re.sub(r"^(\d\d)/(\d\d)/(\d{4})$", r"\3-\2-\1", valeur))
         case _:
             champ.fill(valeur)
+
+
+def _joindre(champ: Locator, noms: Sequence[str]) -> None:
+    """Choisit des fichiers inventés, et attend qu'ils soient arrivés.
+
+    Args:
+        champ: Le champ.
+        noms: Leurs noms. L'extension choisit le contenu.
+
+    Raises:
+        AssertionError: Un fichier n'est pas arrivé. La page dit pourquoi à côté de son nom.
+    """
+    __tracebackhide__ = True
+    # La page demande d'abord à l'API ce que le champ accepte.
+    expect(champ).to_have_attribute("aria-disabled", "false", timeout=ATTENTE)
+    corps = [(nom, corps_du_fichier(nom)) for nom in noms]
+    champ.set_input_files(
+        [
+            {"name": nom, "mimeType": envoi["headers"]["Content-Type"], "buffer": envoi["content"]}
+            for nom, envoi in corps
+        ]
+    )
+    # Deux champs peuvent recevoir le même nom : l'annonce attendue est celle de ce champ.
+    cadre = champ.locator("xpath=ancestor::div[.//*[@role='status']][1]")
+    dernier = cadre.get_by_text(f"« {noms[-1]} » est envoyé.", exact=True)
+    try:
+        expect(dernier).to_be_visible(timeout=ATTENTE)
+    except AssertionError:
+        vus = cadre.get_by_role("listitem").all_inner_texts()
+        liste = " ; ".join(" ".join(vu.split()) for vu in vus) or "rien"
+        raise AssertionError(f"« {noms[-1]} » n'est pas arrivé. La page montre : {liste}") from None
 
 
 def _choisir(champ: Locator, nom: str) -> None:
@@ -446,7 +481,7 @@ def ecran(scene: Scene, tmp_path: Path, request: pytest.FixtureRequest) -> Itera
 
     Args:
         scene: L'application, avec ses deux clients.
-        tmp_path: Reçoit le certificat du serveur.
+        tmp_path: Reçoit le certificat du serveur, et les fichiers envoyés.
         request: Le test, dont le résultat décide de garder une image.
 
     Yields:
@@ -462,7 +497,10 @@ def ecran(scene: Scene, tmp_path: Path, request: pytest.FixtureRequest) -> Itera
         pytest.fail(
             "Les pages ne sont pas compilées : lancez « kora test --navigateur ».", pytrace=False
         )
-    application = creer(replace(scene.reglages, front=PAGES))
+    # Comme l'application livrée, elle a un dossier pour les fichiers reçus.
+    donnees = tmp_path / "donnees"
+    donnees.mkdir()
+    application = creer(replace(scene.reglages, front=PAGES, donnees=donnees))
     defauts: list[str] = []
     with _servir(application, tmp_path) as port, sync_playwright() as playwright:
         try:

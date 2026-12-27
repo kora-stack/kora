@@ -216,6 +216,36 @@ class Stockage:
             rendus["content-range"] = bornes
         return _Transmise(self._lire(reponse, reponse.length), reponse.status, rendus, fermer)
 
+    async def copier(self, client: UUID, id: UUID, vers: Path) -> bool:
+        """Voir « Rangement.copier ».
+
+        Args:
+            client: Client à qui il est.
+            id: Son identifiant.
+            vers: Où écrire la copie.
+
+        Returns:
+            Faux s'il n'est plus là.
+
+        Raises:
+            RangementIndisponibleError: Le stockage ne répond pas, refuse, ou coupe au milieu.
+        """
+        connexion, reponse = await self._a_part(
+            lambda: self._demander("GET", self._chemin(client, id), {}, attendus=_LECTURE)
+        )
+        try:
+            if reponse.status == 404:
+                return False
+            if reponse.length is None:
+                raise RangementIndisponibleError("ne dit pas la taille du fichier")
+            with await asyncio.to_thread(vers.open, "wb") as copie:
+                async for morceau in self._lire(reponse, reponse.length):
+                    await asyncio.to_thread(copie.write, morceau)
+            return True
+        finally:
+            # Dans un fil : fermer attendrait la fin d'une lecture en cours.
+            Thread(target=_fermer, args=(connexion, reponse), daemon=True).start()
+
     async def effacer(self, client: UUID, id: UUID) -> None:
         """Voir « Rangement.effacer ».
 

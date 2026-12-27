@@ -1,0 +1,141 @@
+# Contrat de la page « Données personnelles », pour qui a « donnees-personnelles.chercher ».
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+#
+# Les champs où chercher ne sont pas ici : chaque module les coche, dans sa migration
+# (« personnels » et « fichiers » de backend/app/base/audit.py).
+openapi: 3.1.0
+info:
+  title: Données personnelles
+  description: Trouver ce que l'application sait d'une personne, et le lui remettre.
+  version: 0.1.0
+paths:
+  /api/donnees-personnelles/recherche:
+    post:
+      operationId: chercherUnePersonne
+      summary: Cherche une personne dans les champs personnels de tous les modules.
+      description: >-
+        Corbeille comprise. Une demande « POST », car une adresse reste dans les journaux du serveur
+        et dans l'historique du navigateur.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PersonneCherchee" }
+      responses:
+        "200":
+          description: Les fiches trouvées.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FichesTrouvees" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/donnees-personnelles/dossier:
+    post:
+      operationId: remettreLesDonnees
+      summary: Réunit des fiches dans un dossier compressé, à remettre à la personne.
+      description: Le journal d'audit note qui l'a demandé et combien de fiches, jamais de qui.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FichesChoisies" }
+      responses:
+        "200":
+          description: >-
+            Une page à lire, les mêmes données pour un autre logiciel, et les fichiers joints.
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Erreur" }
+components:
+  responses:
+    Erreur:
+      description: Erreur.
+      content:
+        application/problem+json:
+          schema: { $ref: "./commun.yaml#/components/schemas/Probleme" }
+  schemas:
+    PersonneCherchee:
+      type: object
+      required: [recherche]
+      additionalProperties: false
+      properties:
+        recherche:
+          description: Un nom, un téléphone ou un e-mail. Tous les mots doivent être dans la fiche.
+          type: string
+          minLength: 2
+          maxLength: 200
+    FichesTrouvees:
+      type: object
+      required: [fiches, suites, absents, reserves]
+      additionalProperties: false
+      properties:
+        fiches:
+          description: 50 au plus par module.
+          type: array
+          items: { $ref: "#/components/schemas/FichePersonnelle" }
+        suites:
+          description: Noms des modules qui ont d'autres fiches. Un mot de plus les ferait paraître.
+          type: array
+          items: { type: string }
+        absents:
+          description: Noms des modules qui n'ont pas pu répondre. Rien ne dit que la personne n'y est pas.
+          type: array
+          items: { type: string }
+        reserves:
+          description: Champs personnels que l'on n'a pas le droit de voir. Rien n'y a été cherché.
+          type: array
+          items: { type: string }
+    FichePersonnelle:
+      type: object
+      required: [source, id, module, nom, supprimee, champs, fichiers]
+      additionalProperties: false
+      properties:
+        source: { type: string, description: Table où est la fiche. }
+        id: { type: string, format: uuid }
+        module: { type: string, description: Nom du module. }
+        nom:
+          description: Ce qui nomme la fiche. Null si l'on n'a pas le droit de le voir.
+          type: [string, "null"]
+        supprimee:
+          description: Vrai si elle est dans la corbeille.
+          type: boolean
+        champs:
+          description: Ses champs personnels remplis.
+          type: array
+          items: { $ref: "#/components/schemas/ChampPersonnel" }
+        fichiers:
+          description: Les fichiers joints à ses champs personnels.
+          type: array
+          items: { $ref: "#/components/schemas/FichierPersonnel" }
+    ChampPersonnel:
+      type: object
+      required: [libelle, valeur]
+      additionalProperties: false
+      properties:
+        libelle: { type: string }
+        valeur: { type: string, description: "La valeur, écrite comme on la lit." }
+    FichierPersonnel:
+      type: object
+      required: [libelle, nom]
+      additionalProperties: false
+      properties:
+        libelle: { type: string, description: Nom du champ. }
+        nom: { type: string, description: Nom du fichier. }
+    FichesChoisies:
+      type: object
+      required: [fiches]
+      additionalProperties: false
+      properties:
+        fiches:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: "#/components/schemas/FicheChoisie" }
+    FicheChoisie:
+      type: object
+      required: [source, id]
+      additionalProperties: false
+      properties:
+        source: { type: string, maxLength: 63 }
+        id: { type: string, format: uuid }

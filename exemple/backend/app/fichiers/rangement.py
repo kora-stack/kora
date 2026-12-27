@@ -149,6 +149,22 @@ class Rangement(Protocol):
         """
         ...
 
+    async def copier(self, client: UUID, id: UUID, vers: Path) -> bool:
+        """Copie un fichier sur le disque du serveur, pour le mettre dans un dossier compressé.
+
+        Args:
+            client: Client à qui il est.
+            id: Son identifiant.
+            vers: Où écrire la copie. Après une erreur, il peut y en avoir une partie.
+
+        Returns:
+            Faux s'il n'est plus là.
+
+        Raises:
+            RangementIndisponibleError: Le rangement ne répond pas.
+        """
+        ...
+
     async def effacer(self, client: UUID, id: UUID) -> None:
         """Efface un fichier. Sans effet s'il n'est plus là.
 
@@ -206,6 +222,23 @@ class Disque:
         if not await asyncio.to_thread(chemin.is_file):
             return None
         return FileResponse(chemin, headers=entetes)
+
+    async def copier(self, client: UUID, id: UUID, vers: Path) -> bool:
+        """Voir « Rangement.copier ».
+
+        Args:
+            client: Client à qui il est.
+            id: Son identifiant.
+            vers: Où écrire la copie.
+
+        Returns:
+            Faux s'il n'est plus là.
+        """
+        try:
+            await asyncio.to_thread(shutil.copyfile, self.chemin(client, id), vers)
+        except FileNotFoundError:
+            return False
+        return True
 
     async def effacer(self, client: UUID, id: UUID) -> None:
         """Voir « Rangement.effacer ».

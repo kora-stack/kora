@@ -23,6 +23,8 @@ export const VALIDATION = "/validation/";
 export const CIRCUITS = "/validation/circuits/";
 /** Page où l'on lit qui a fait quoi, avec le droit « journal.lire ». */
 export const JOURNAL = "/journal/";
+/** Page où l'on trouve ce que l'application sait d'une personne, avec « donnees-personnelles.chercher ». */
+export const DONNEES_PERSONNELLES = "/donnees-personnelles/";
 
 /**
  * Mène à une page de l'application, sauf si l'on y est déjà.

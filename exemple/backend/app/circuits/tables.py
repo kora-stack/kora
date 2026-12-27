@@ -265,7 +265,9 @@ begin
     end if;
     if tg_when = 'BEFORE' then
         new.element_id := demande.element_id;
-        new.nom := demande.nom;
+        -- Une décision ne s'efface jamais : elle ne recopie pas le nom d'une personne.
+        new.nom := case when public.kora_personnel(demande.module) then demande.id::text
+            else demande.nom end;
         new.le := clock_timestamp();
         new.par := {COMPTE_COURANT};
     end if;
@@ -298,8 +300,7 @@ $$
 
 def installer_les_gardes() -> None:
     """Fait tenir l'histoire des circuits par PostgreSQL. La migration 0012 l'appelle."""
-    for fonction in (_GARDER, _DEMANDER, _DECIDER):
-        op.execute(fonction)
+    refaire_les_gardes()
     for table in ("circuits_de_validation", "decisions_de_validation"):
         op.execute(
             f"create trigger kora_garder before update or delete on {table} "
@@ -314,6 +315,16 @@ def installer_les_gardes() -> None:
             f"create trigger kora_decider_{moment} {moment} insert on decisions_de_validation "
             "for each row execute function public.kora_decider()"
         )
+
+
+def refaire_les_gardes() -> None:
+    """Remplace dans la base les fonctions des circuits par celles d'aujourd'hui.
+
+    À appeler dans une migration du socle quand l'une d'elles change : sinon, une base déjà créée
+    garderait l'ancienne.
+    """
+    for fonction in (_GARDER, _DEMANDER, _DECIDER):
+        op.execute(fonction)
 
 
 def retirer_les_gardes() -> None:

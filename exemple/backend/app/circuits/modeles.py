@@ -73,7 +73,8 @@ class Decision(DuClient, Modele):
     Attributes:
         demande_id: La demande.
         element_id: L'élément. PostgreSQL le recopie de la demande, comme « nom ».
-        nom: Le nom de l'élément, pour le journal.
+        nom: Le nom de l'élément, pour le journal. L'identifiant de la demande, si ce nom est
+            personnel : une décision ne s'efface pas.
         etape: L'étape où elle a décidé.
         geste: « valide », « renvoie », « refuse », « reprend » ou « rouvre ».
         motif: Pourquoi. Obligatoire pour renvoyer, refuser et rouvrir.

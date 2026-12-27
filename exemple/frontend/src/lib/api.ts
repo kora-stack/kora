@@ -174,6 +174,44 @@ export async function envoyerFichier<Reponse>(
 }
 
 /**
+ * Demande un fichier à l'API et l'enregistre dans les téléchargements du navigateur.
+ *
+ * Pour un fichier que l'API fabrique d'après ce qu'on lui envoie. Un fichier qui a sa propre adresse
+ * se télécharge par un lien ordinaire.
+ *
+ * @param chemin - Adresse sans nom de serveur.
+ * @param corps - Données à envoyer, dans la forme que le contrat leur donne.
+ * @param nom - Nom du fichier enregistré.
+ * @throws {@link ErreurApi} dans les mêmes cas que {@link lire}.
+ * @example
+ * ```ts
+ * await telecharger("/api/factures/export", { mois: "2026-12" }, "factures.zip");
+ * ```
+ */
+export async function telecharger(chemin: string, corps: object, nom: string): Promise<void> {
+  const reponse = await atteindre(chemin, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(corps),
+  });
+  if (!reponse.ok) throw await refuser(reponse);
+  let contenu: Blob;
+  try {
+    contenu = await reponse.blob();
+  } catch (cause) {
+    throw new ErreurApi("Le téléchargement a été coupé.", undefined, { cause });
+  }
+  const lien = document.createElement("a");
+  lien.href = URL.createObjectURL(contenu);
+  lien.download = nom;
+  lien.click();
+  // Pas tout de suite : Safari lit l'adresse après le clic.
+  setTimeout(() => {
+    URL.revokeObjectURL(lien.href);
+  }, 60_000);
+}
+
+/**
  * Crée le numéro d'un envoi, que personne d'autre n'aura.
  *
  * `crypto.randomUUID` ferait la même chose, mais le navigateur ne le donne qu'en HTTPS : il
@@ -201,40 +239,56 @@ export function nouvelleCle(): string {
  * @throws {@link ErreurApi} si la demande n'aboutit pas.
  */
 async function demander(chemin: string, options: RequestInit): Promise<unknown> {
-  let reponse: Response;
+  return lireLaReponse(await atteindre(chemin, options));
+}
+
+/**
+ * Fait une demande à l'API, sans lire sa réponse.
+ *
+ * @param chemin - Adresse sans nom de serveur.
+ * @param options - Méthode, corps et signal, comme pour `fetch`.
+ * @returns La réponse, même si elle dit un refus.
+ * @throws {@link ErreurApi} si le serveur ne répond pas.
+ */
+async function atteindre(chemin: string, options: RequestInit): Promise<Response> {
   try {
-    reponse = await fetch(chemin, options);
+    return await fetch(chemin, options);
   } catch (cause) {
     // fetch n'échoue qu'ici : coupure du réseau, serveur arrêté, ou demande annulée.
     throw new ErreurApi("Le serveur ne répond pas.", undefined, { cause });
   }
-  return lireLaReponse(reponse);
 }
 
 /**
- * Lit la réponse à une demande. Un refus qui change la suite, comme une session finie, est suivi
- * d'effet.
+ * Lit la réponse à une demande.
  *
  * @param reponse - La réponse.
  * @returns Son contenu, ou `undefined` si elle est vide.
  * @throws {@link ErreurApi} si elle dit un refus, ou si elle est illisible.
  */
 async function lireLaReponse(reponse: Response): Promise<unknown> {
-  if (!reponse.ok) {
-    const erreur = await expliquer(reponse);
-    // L'erreur est rendue quand même : la page garde la main jusqu'à son départ.
-    if (erreur.probleme?.type === CONNEXION) allerALaConnexion();
-    if (erreur.probleme?.type === PROTECTION) aller(COMPTE);
-    if (erreur.probleme?.type === DROIT) window.dispatchEvent(new Event(DROITS_CHANGES));
-    if (erreur.probleme?.type === SECOURS) window.dispatchEvent(new Event(BASE_ARRETEE));
-    throw erreur;
-  }
+  if (!reponse.ok) throw await refuser(reponse);
   if (reponse.status === 204) return undefined;
   try {
     return await reponse.json();
   } catch (cause) {
     throw new ErreurApi("La réponse du serveur est illisible.", undefined, { cause });
   }
+}
+
+/**
+ * Explique un refus de l'API. S'il change la suite, comme une session finie, il est suivi d'effet.
+ *
+ * @param reponse - Réponse dont le code annonce une erreur.
+ * @returns L'erreur, à lancer : la page garde la main jusqu'à son départ.
+ */
+async function refuser(reponse: Response): Promise<ErreurApi> {
+  const erreur = await expliquer(reponse);
+  if (erreur.probleme?.type === CONNEXION) allerALaConnexion();
+  if (erreur.probleme?.type === PROTECTION) aller(COMPTE);
+  if (erreur.probleme?.type === DROIT) window.dispatchEvent(new Event(DROITS_CHANGES));
+  if (erreur.probleme?.type === SECOURS) window.dispatchEvent(new Event(BASE_ARRETEE));
+  return erreur;
 }
 
 /**

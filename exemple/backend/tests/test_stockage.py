@@ -271,6 +271,32 @@ def test_une_partie_sans_ses_bornes_est_refusee(service: FauxStockage) -> None:
         ouvrir(service, "bytes=0-9")
 
 
+@pytest.mark.anyio
+async def test_un_fichier_se_copie_sur_le_serveur(service: FauxStockage, tmp_path: Path) -> None:
+    garder(service)
+    stockage = Stockage(service.acces)
+    copie = tmp_path / "copie"
+    assert await stockage.copier(CLIENT, ID, copie)
+    assert await asyncio.to_thread(copie.read_bytes) == CONTENU
+
+    absente = tmp_path / "absente"
+    assert not await stockage.copier(CLIENT, uuid4(), absente)
+    assert not absente.exists()
+
+
+@pytest.mark.parametrize(
+    ("defaut", "dit"), [("coupe", "au milieu"), ("discret", "taille"), ("muet", "a coupé")]
+)
+@pytest.mark.anyio
+async def test_une_copie_incomplete_ne_passe_pas_pour_entiere(
+    service: FauxStockage, tmp_path: Path, defaut: str, dit: str
+) -> None:
+    garder(service)
+    setattr(service, defaut, True)
+    with pytest.raises(RangementIndisponibleError, match=dit):
+        await Stockage(service.acces).copier(CLIENT, ID, tmp_path / "copie")
+
+
 def test_l_arret_n_attend_pas_le_stockage() -> None:
     # Il accepte la connexion, et ne répond jamais : comme SeaweedFS qui démarre.
     with socket.create_server(("127.0.0.1", 0)) as porte:

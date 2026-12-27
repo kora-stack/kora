@@ -189,8 +189,9 @@ class Base:
         portees: Droits qu'un rôle peut limiter à certains éléments, donnés par « creer_api ».
         reserves: Droit de chaque champ réservé, avec ce champ, donnés de même.
             La base doit savoir appliquer chacun.
-        verrous: Tables dont les éléments suivent un circuit de validation, données de même. La
-            base doit refuser d'y changer un élément validé.
+        verrous: Tables dont les éléments suivent un circuit de validation, données de même, avec
+            les deux champs que le circuit recopie : celui qui nomme l'élément, et celui qui choisit
+            les étapes. La base doit refuser d'y changer un élément validé.
         abonnements: Qui écoute les modules, donné par « creer_api ». None tant que personne ne
             l'a dit : un module refuse alors d'enregistrer, plutôt que d'oublier un abonné.
     """
@@ -205,7 +206,7 @@ class Base:
         self.prete = False
         self.portees: Collection[str] = ()
         self.reserves: Mapping[str, str] = {}
-        self.verrous: Collection[str] = ()
+        self.verrous: Mapping[str, tuple[str, str]] = {}
         self.au_retour: Callable[[OuvrirSession], Awaitable[None]] | None = None
         self.abonnements: Sequence[Abonnement] | None = None
         self._adresse = adresse
@@ -317,6 +318,9 @@ class Base:
                     )
                     isolation.exiger_les_verrous(
                         await connexion.run_sync(isolation.verrous_manquants, self.verrous)
+                    )
+                    isolation.exiger_les_secrets(
+                        await connexion.run_sync(isolation.personnels_recopies, self.verrous)
                     )
         except Exception as erreur:
             if not est_une_perte(erreur):

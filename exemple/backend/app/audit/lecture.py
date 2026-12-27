@@ -16,10 +16,12 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.audit import TableSuivie, Trace, tables_suivies
+from app.base.corbeille import ouvrir_la_corbeille
 from app.base.listes import PAR_PAGE, compter_les_pages, lire_page
+from app.base.portees import sans_limite
 from app.base.recherche import contient, sans_accent
 from app.base.tables import citer
-from app.circuits.modeles import Remplacement
+from app.circuits.modeles import Decision, Demande, Remplacement
 from app.comptes.modeles import Compte, RoleDuCompte
 from app.contrats.journal import (
     GesteDuJournal,
@@ -68,6 +70,9 @@ _GROUPES = {
 }
 """Tables dont une ligne relie une personne à un groupe ou à une autre, et la table qui nomme
 l'autre bout."""
+
+_NOMMEES_AILLEURS = {Decision.__tablename__: Demande.__tablename__}
+"""Tables dont une ligne garde, à la place d'un nom personnel, l'identifiant d'une autre table."""
 
 _LIENS_RETIRES = {COMPTES: {"role_id": Role.__tablename__}}
 """Colonnes qui n'existent plus, et la table que désignent leurs valeurs dans d'anciennes lignes.
@@ -216,9 +221,15 @@ async def _decrire(
     designes = {trace.id: _designer(trace, suivies.get(trace.source)) for trace in traces}
     fiches = {trace.id: _fiche(trace, suivies.get(trace.source)) for trace in traces}
     groupes = {trace.id: groupe for trace in traces if (groupe := _groupe_nomme(trace)) is not None}
+    vivants = {
+        trace.id: vivant
+        for trace in traces
+        if (vivant := _nom_a_relire(trace, suivies.get(trace.source))) is not None
+    }
     noms = await _nommer(
         session,
         {
+            *vivants.values(),
             *(d for groupe in designes.values() for d in groupe),
             *(f for f in fiches.values() if f),
             *groupes.values(),
@@ -240,13 +251,22 @@ async def _decrire(
             and trace.auteur == trace.element,
             source=trace.source,
             element=trace.element,
-            nom=du_jour.get(trace.id) or None if trace.id in groupes else _nom(trace, qui, phrases),
+            nom=du_jour.get(trace.id) or None
+            if trace.id in groupes
+            else noms.get(vivants[trace.id])
+            if trace.id in vivants
+            else _nom(trace, qui, phrases),
             fiche=noms.get(fiche) if (fiche := fiches[trace.id]) else None,
             source_de_la_fiche=fiche[0] if fiche else None,
             geste=GesteDuJournal(trace.geste),
             fait=trace.fait,
             avant=_en_textes(trace.avant),
-            apres=_en_textes(trace.apres),
+            apres={
+                colonne: valeur
+                for colonne, valeur in _en_textes(trace.apres).items()
+                # Le nom relu est déjà dit : sa clé, elle, ne dirait rien.
+                if colonne != "nom" or trace.id not in vivants
+            },
             caches=trace.caches or [],
             noms={
                 str(d[1]): du_jour[trace.id] if d == groupes.get(trace.id) else noms[d]
@@ -350,8 +370,26 @@ def _groupe_nomme(trace: Trace) -> Designe | None:
         Le rôle créé par le client, ou l'équipe. None pour un rôle fourni et pour toute autre ligne.
     """
     table = _GROUPES.get(trace.source)
-    id = None if table is None else _identifiant(trace.nom)
+    id = None if table is None else identifiant(trace.nom)
     return None if table is None or id is None else (table, id)
+
+
+def _nom_a_relire(trace: Trace, suivie: TableSuivie | None) -> Designe | None:
+    """Trouve où lire le nom d'une ligne, quand le journal n'a gardé qu'un identifiant.
+
+    Args:
+        trace: La ligne.
+        suivie: Sa table, ou None si elle n'existe plus.
+
+    Returns:
+        La ligne qui porte encore ce nom, s'il n'a pas été effacé. None si le journal a le nom.
+    """
+    id = identifiant(trace.nom)
+    if id is None or suivie is None:
+        return None
+    if ailleurs := _NOMMEES_AILLEURS.get(trace.source):
+        return ailleurs, id
+    return (trace.source, id) if suivie.nom_personnel or suivie.selon else None
 
 
 async def _nommer_des_comptes(session: AsyncSession, ids: Collection[UUID]) -> dict[UUID, str]:
@@ -370,7 +408,7 @@ async def _nommer_des_comptes(session: AsyncSession, ids: Collection[UUID]) -> d
     return {id: nom or email for id, nom, email in lus}
 
 
-def _identifiant(valeur: object) -> UUID | None:
+def identifiant(valeur: object) -> UUID | None:
     """Lit un identifiant dans une valeur du journal.
 
     Args:
@@ -406,7 +444,7 @@ def _designer(trace: Trace, suivie: TableSuivie | None) -> set[Designe]:
         (cible, id)
         for valeurs in (trace.avant, trace.apres)
         for colonne, cible in liens.items()
-        if (id := _identifiant((valeurs or {}).get(colonne))) is not None
+        if (id := identifiant((valeurs or {}).get(colonne))) is not None
     }
 
 
@@ -445,7 +483,8 @@ async def _nommer(
     noms: dict[Designe, str] = {}
     for table, ids in par_table.items():
         lus = await session.execute(_NOMS_DU_JOURNAL, {"source": table, "ids": [*ids]})
-        noms |= {(table, id): nom for id, nom in lus if nom}
+        # Un nom personnel n'est pas dans le journal : l'identifiant y est à sa place.
+        noms |= {(table, id): nom for id, nom in lus if nom and nom != str(id)}
         inconnus = [id for id in ids if (table, id) not in noms]
         suivie = suivies.get(table)
         if not inconnus or suivie is None:
@@ -454,12 +493,16 @@ async def _nommer(
             lus = await _nommer_des_comptes(session, inconnus)
             noms |= {(table, id): nom for id, nom in lus.items()}
             continue
-        # Ajoutés avant que la table tienne son journal, et jamais changés depuis.
+        # Ajoutés avant que la table tienne son journal, et jamais changés depuis. Ou leur nom est
+        # personnel, et seule leur fiche le dit.
         colonne, source = citer(suivie.nom), citer(table)
         requete = sa.text(
             f"select id, {colonne}::text from {source} where id = any(cast(:ids as uuid[]))"  # noqa: S608
         )
-        lus = await session.execute(requete, {"ids": inconnus})
+        # Le journal montre à qui le lit ce que chacun a fait, sans limite : un nom qu'il ne garde
+        # pas se lit donc de même.
+        async with ouvrir_la_corbeille(session), sans_limite(session):
+            lus = (await session.execute(requete, {"ids": inconnus})).all()
         noms |= {(table, id): nom for id, nom in lus if nom}
     return noms
 

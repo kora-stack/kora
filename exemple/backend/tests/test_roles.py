@@ -33,6 +33,7 @@ from app.droits.modeles import (
 )
 from app.droits.politique import Politique
 from app.erreurs import ProblemeError
+from app.personnes.droits import CHERCHER
 from app.principal import assembler
 from tests.donnees import Horloge, creer_role, navigateur, ouverte, socle
 from tests.scene import EMAIL, MOT_DE_PASSE, Scene, connecter
@@ -114,15 +115,21 @@ def liste(visite: TestClient) -> dict[str, dict[str, Any]]:
 
 def test_les_droits_se_lisent_par_module(chef: TestClient) -> None:
     modules = chef.get("/api/droits").json()
-    assert [m["titre"] for m in modules] == ["Utilisateurs", "Journal", "Factures", "Autres"]
-    assert modules[2]["droits"][0] == {
+    assert [m["titre"] for m in modules] == [
+        "Utilisateurs",
+        "Journal",
+        "Données personnelles",
+        "Factures",
+        "Autres",
+    ]
+    assert modules[3]["droits"][0] == {
         "nom": LIRE,
         "phrase": "Voir les factures",
         "sensible": False,
         "permis": True,
         "portee": "toutes",
     }
-    assert all(d["sensible"] for m in modules[:2] for d in m["droits"])
+    assert all(d["sensible"] for m in modules[:3] for d in m["droits"])
 
 
 def test_creer_modifier_et_supprimer_un_role(scene: Scene, chef: TestClient) -> None:
@@ -574,6 +581,7 @@ def test_on_ne_donne_pas_un_droit_que_l_on_n_a_pas(scene: Scene, chef: TestClien
             GERER_LES_ROLES: True,
             GERER_LES_EQUIPES: False,
             LIRE_LE_JOURNAL: False,
+            CHERCHER: False,
             LIRE: True,
             REGLER: False,
         }

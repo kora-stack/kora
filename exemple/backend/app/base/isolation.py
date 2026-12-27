@@ -101,6 +101,20 @@ _SANS_VERROU = sa.text(r"""
 """)
 
 
+# Ce que « tenir_le_journal » et « cacher_au_journal » disent être personnel. « affiche » est la
+# colonne qui nomme l'élément, quand elle l'est.
+_PERSONNELS = sa.text("""
+    select c.relname::text, r.reglages -> 'personnels', r.reglages ->> 'affiche'
+    from pg_trigger t join pg_class c on c.oid = t.tgrelid
+        -- « case » : les arguments d'un autre déclencheur ne se liraient pas.
+        cross join lateral (select case when t.tgname = 'kora_journaliser' then convert_from(
+            substring(t.tgargs for octet_length(t.tgargs) - 1), getdatabaseencoding()
+        )::jsonb end) r (reglages)
+    where t.tgname = 'kora_journaliser' and c.relnamespace = 'public'::regnamespace
+        and c.relname = any(cast(:tables as text[]))
+""")
+
+
 class IsolationIncompleteError(Exception):
     """La base ne sépare pas les clients comme il faut.
 
@@ -236,8 +250,20 @@ def reserves_manquantes(connexion: Connection, reserves: Mapping[str, str]) -> l
     """
     if not reserves:
         return []
-    poses = {(droit, f"{table}.{colonne}") for table, (droit, colonne, *_) in _lire(connexion)}
+    poses = champs_reserves(connexion)
     return sorted(droit for droit, champ in reserves.items() if (droit, champ) not in poses)
+
+
+def champs_reserves(connexion: Connection) -> set[tuple[str, str]]:
+    """Lit les champs que la base garde pour un droit.
+
+    Args:
+        connexion: Connexion ouverte, avec n'importe quel compte de la base.
+
+    Returns:
+        Le droit et le champ de chacun, comme « factures.marge ».
+    """
+    return {(droit, f"{table}.{colonne}") for table, (droit, colonne, *_) in _lire(connexion)}
 
 
 def verrous_manquants(connexion: Connection, tables: Collection[str]) -> list[str]:
@@ -276,6 +302,50 @@ def exiger_les_verrous(manquants: list[str]) -> None:
             "« verrouiller_avec » pour celles de ses lignes et de ses fichiers "
             "(app/circuits/tables.py). Si l'une d'elles a changé de nom, retirez d'abord son "
             "déclencheur « kora_circuit »."
+        )
+
+
+def personnels_recopies(
+    connexion: Connection, circuits: Mapping[str, tuple[str, str]]
+) -> list[str]:
+    """Cherche les champs personnels qu'un circuit de validation écrirait dans le journal.
+
+    Une demande recopie le nom de l'élément et le champ qui choisit les étapes. Le journal ne cache
+    ce nom que s'il est aussi celui qu'il donne à l'élément, et ne cache jamais l'autre champ.
+
+    Args:
+        connexion: Connexion ouverte, avec n'importe quel compte de la base.
+        circuits: Ces deux champs, par table de module qui suit un circuit.
+
+    Returns:
+        Les champs, comme « patients.genre », par ordre alphabétique.
+    """
+    if not circuits:
+        return []
+    return sorted(
+        f"{table}.{champ}"
+        for table, personnels, affiche in connexion.execute(_PERSONNELS, {"tables": [*circuits]})
+        for champ in {circuits[table][1], *({circuits[table][0]} - {affiche})}
+        if champ in (personnels or ())
+    )
+
+
+def exiger_les_secrets(recopies: list[str]) -> None:
+    """Refuse de continuer si un champ personnel entrerait dans le journal, d'où rien ne sort.
+
+    Args:
+        recopies: Ce que « personnels_recopies » a trouvé.
+
+    Raises:
+        IsolationIncompleteError: La liste n'est pas vide.
+    """
+    if recopies:
+        raise IsolationIncompleteError(
+            "Ces champs parlent d'une personne, mais le circuit de validation de leur module les "
+            "écrirait dans le journal d'audit :\n"
+            + "\n".join(f"  - {champ}" for champ in recopies)
+            + "\nDans « Circuit », donnez pour « nom » le même champ qu'à « tenir_le_journal », et "
+            "pour « champ » un champ qui n'est pas personnel (app/circuits/circuit.py)."
         )
 
 

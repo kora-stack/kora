@@ -1,6 +1,13 @@
 import type { AideDuModule } from "@/lib/aide";
 import type { EntreeDeMenu } from "@/lib/menu";
-import { EQUIPES, JOURNAL, ROLES, UTILISATEURS, VALIDATION } from "@/lib/navigation";
+import {
+  DONNEES_PERSONNELLES,
+  EQUIPES,
+  JOURNAL,
+  ROLES,
+  UTILISATEURS,
+  VALIDATION,
+} from "@/lib/navigation";
 
 /** Ce qui ne dépend pas d'une page. `recherche` marque ce qui demande d'en avoir une à ouvrir. */
 export const PARTOUT: readonly { titre: string; dit: string; recherche?: true }[] = [
@@ -125,6 +132,25 @@ export const PAGES_DE_KORA: readonly AideDuModule[] = [
     gestes: [
       { dit: "Filtrer par personne, par module ou par date", droit: "journal.lire" },
       { dit: "Voir la valeur d'avant et celle d'après", droit: "journal.lire" },
+    ],
+  },
+  {
+    adresse: DONNEES_PERSONNELLES,
+    titre: "Données personnelles",
+    droit: "donnees-personnelles.chercher",
+    resume: "Tout ce que l'application sait d'une personne, quand elle le demande.",
+    gestes: [
+      {
+        dit: "Chercher une personne dans tous les modules, corbeille comprise",
+        droit: "donnees-personnelles.chercher",
+      },
+      {
+        dit: "Télécharger ses fiches et ses fichiers, pour les lui remettre",
+        droit: "donnees-personnelles.chercher",
+      },
+    ],
+    aSavoir: [
+      "Deux personnes portent parfois le même nom : vérifiez chaque fiche avant de la cocher.",
     ],
   },
 ];

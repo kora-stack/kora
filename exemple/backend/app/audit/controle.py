@@ -12,6 +12,7 @@ from typing import Literal
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.audit.lecture import identifiant
 from app.base.audit import DERNIER_MOMENT, PREMIER_MOMENT, calculer_l_empreinte
 
 type Genre = Literal["changee", "retiree", "trou", "glissee"]
@@ -147,8 +148,10 @@ def _defaut(vue: sa.Row[tuple[object, ...]]) -> Defaut:
         vue: La ligne rendue par « _CONTROLER ».
 
     Returns:
-        La retouche. Pour un trou, les lignes qui manquent, et non celle qui les suit.
+        La retouche. Pour un trou, les lignes qui manquent, et non celle qui les suit. Sans nom si
+        le journal n'en garde que la clé, comme pour une personne.
     """
     if vue.genre == "trou":
         return Defaut("trou", vue.attendu, vue.numero - 1)
-    return Defaut(vue.genre, vue.numero, vue.numero, vue.le, vue.source, vue.nom)
+    nom = None if identifiant(vue.nom) else vue.nom
+    return Defaut(vue.genre, vue.numero, vue.numero, vue.le, vue.source, nom)

@@ -18,6 +18,7 @@ from httpx2 import Cookies
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.base.audit import tenir_le_journal
 from app.base.connexion import Base, agir_pour
 from app.base.evenements import Evenement, Geste
 from app.base.isolation import IsolationIncompleteError
@@ -1000,7 +1001,7 @@ async def test_sans_verrou_dans_la_base_l_application_refuse_de_demarrer(
     # Ce que « creer_api » demande à la base.
     voulus = creer_api(replace(REGLAGES, base=base_a_jour.application), modules=[MODULE])
     verrous = voulus.state.base.verrous
-    assert verrous == [TABLE]
+    assert verrous == {TABLE: ("objet", "montant")}
 
     async def demarrer() -> bool:
         """Ouvre la base comme l'application.
@@ -1028,6 +1029,43 @@ async def test_sans_verrou_dans_la_base_l_application_refuse_de_demarrer(
     jouer(base_a_jour, oublier)
     with pytest.raises(IsolationIncompleteError, match=f"  - {sans}\n"):
         await demarrer()
+
+
+@pytest.mark.parametrize(
+    ("nom", "personnels", "cites"),
+    [
+        ("objet", ("montant",), ["montant"]),
+        ("ref", ("objet", "montant"), ["montant", "objet"]),
+        # Le nom des éléments peut l'être : le journal le lit alors dans leur fiche.
+        ("objet", ("objet",), []),
+    ],
+)
+@pytest.mark.anyio
+async def test_un_champ_personnel_recopie_par_un_circuit_empeche_de_demarrer(
+    base_a_jour: Adresses, nom: str, personnels: tuple[str, ...], cites: list[str]
+) -> None:
+    def refaire() -> None:
+        """Pose un journal où ces champs sont personnels."""
+        creer_les_tables()
+        op.execute(f"drop trigger kora_journaliser on {TABLE}")
+        op.execute(f"alter table {TABLE} add ref text")
+        tenir_le_journal(TABLE, nom=nom, personnels=personnels)
+
+    jouer(base_a_jour, refaire)
+    base = Base(base_a_jour.application)
+    base.verrous = {TABLE: ("objet", "montant")}
+    try:
+        if cites:
+            with pytest.raises(IsolationIncompleteError) as refus:
+                await base.ouvrir()
+            assert [f"  - {TABLE}.{c}" for c in cites] == [
+                ligne for ligne in str(refus.value).splitlines() if ligne.startswith("  - ")
+            ]
+        else:
+            await base.ouvrir()
+            assert base.prete
+    finally:
+        await base.fermer()
 
 
 def test_un_circuit_par_choix_montre_le_nom_du_choix(c: Clinique) -> None:

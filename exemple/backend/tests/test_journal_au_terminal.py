@@ -297,6 +297,15 @@ async def test_une_retouche_se_voit(
     assert (await controler(adresses, globex))["defauts"] == 0
 
 
+async def test_une_retouche_ne_montre_pas_un_identifiant(adresses: Adresses) -> None:
+    acme = creer_client(adresses, "acme")
+    await remplir(adresses, acme, 2)
+    # Le journal garde la clé d'une fiche à la place d'un nom personnel : elle ne dit rien à lire.
+    toucher(adresses, acme, f"update audit set nom = '{acme}' where nom = 'C-2'")  # noqa: S608
+    premier = (await controler(adresses, acme))["premier"]
+    assert (premier["genre"], premier["numero"], premier["nom"]) == ("changee", 2, None)
+
+
 async def test_le_controle_ne_croit_pas_les_fonctions_de_la_base(adresses: Adresses) -> None:
     acme = creer_client(adresses, "acme")
     await remplir(adresses, acme, 3)

@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.orm import Mapped
 
-from app.base.audit import tenir_le_journal
+from app.base.audit import cacher_le_nom_selon, tenir_le_journal
 from app.base.modeles import DuClient
 from app.base.tables import (
     CHEMIN,
@@ -109,6 +109,8 @@ def creer_les_fichiers(table: str) -> None:
     op.create_index(None, nom, ["tenant_id", "element_id"])
     # Dans l'histoire de l'élément : « a ajouté scan2.jpg ».
     tenir_le_journal(nom, nom="nom", element="element_id", ignores=("rang",))
+    # Sauf ceux d'un champ personnel : « ordonnance de Fatou.pdf » en dit déjà trop.
+    cacher_le_nom_selon(nom, "champ", de=table)
 
 
 def reserver_les_fichiers(table: str, champ: str, *, droit: str) -> None:

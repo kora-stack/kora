@@ -27,6 +27,8 @@ from app.fichiers.stockage import Stockage, annoncer
 from app.front import Aiguillage, creer_front
 from app.module import Module, reunir
 from app.modules import registre
+from app.personnes import droits as droits_des_personnes
+from app.personnes import routes as routes_des_personnes
 from app.reglages import Reglages
 from app.secours.fichiers import Fichiers
 from app.secours.mode import Secours
@@ -138,13 +140,16 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     api.include_router(routes_equipes.routeur)
     declarer(api, "Journal", droits_du_journal.DROITS)
     api.include_router(routes_du_journal.routeur)
+    declarer(api, "Données personnelles", droits_des_personnes.DROITS)
+    api.include_router(routes_des_personnes.routeur)
     branches = registre.MODULES if modules is None else modules
     base.abonnements = reunir(branches)
     for module in branches:
         declarer(api, module.titre, module.droits)
         api.include_router(module.routeur)
     recherche_rapide.installer(api, branches)
-    base.verrous = [*routes_des_circuits.installer(api, branches)]
+    circuits = routes_des_circuits.installer(api, branches)
+    base.verrous = {table: (c.nom, c.champ) for table, c in circuits.items()}
     base.portees = [droit.nom for droit in catalogue.values() if droit.portee]
     base.reserves = {droit.nom: droit.champ for droit in catalogue.values() if droit.champ}
     return api

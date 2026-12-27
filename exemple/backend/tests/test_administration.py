@@ -25,6 +25,7 @@ from app.comptes.modeles import Compte, Echecs, RoleDuCompte
 from app.droits.catalogue import Catalogue, Droit, declarer
 from app.droits.modeles import ADMINISTRATEUR, LECTEUR, MEMBRE, VersionDesDroits
 from app.droits.politique import composer
+from app.personnes.droits import CHERCHER
 from app.principal import assembler
 from tests.donnees import Horloge, creer_role, ouverte, socle
 from tests.scene import EMAIL, MOT_DE_PASSE, Scene, connecter
@@ -526,7 +527,13 @@ def test_le_dernier_administrateur_reste(scene: Scene, chef: TestClient) -> None
     assert "dernier administrateur" in refus.json()["detail"]
     # Qui a tous les droits sans être administrateur ne le retire pas non plus.
     tout = creer(
-        scene, "Tout", GERER_LES_COMPTES, GERER_LES_ROLES, GERER_LES_EQUIPES, LIRE_LE_JOURNAL
+        scene,
+        "Tout",
+        GERER_LES_COMPTES,
+        GERER_LES_ROLES,
+        GERER_LES_EQUIPES,
+        LIRE_LE_JOURNAL,
+        CHERCHER,
     )
     scene.inscrire(role=tout)
     with scene.ouvrir(developpement=True) as visite:

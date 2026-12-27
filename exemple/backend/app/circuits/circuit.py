@@ -51,9 +51,11 @@ class Circuit:
 
     Attributes:
         modele: Sa table, vue par le code. La migration la donne à « suivre_un_circuit ».
-        nom: Champ qui nomme un élément, comme « objet ». Il est toujours rempli.
+        nom: Champ qui nomme un élément, comme « objet ». Il est toujours rempli. S'il parle d'une
+            personne, donnez le même à « tenir_le_journal », ou l'application ne démarre pas.
         champ: Champ qui choisit les étapes : une somme d'argent, ou une liste de choix. Ni lui ni
-            « nom » ne peut être réservé à un droit : qui décide les voit.
+            « nom » ne peut être réservé à un droit : qui décide les voit. Il ne peut pas non plus
+            être personnel : chaque demande l'écrit dans le journal.
         libelle: Nom de ce champ pour une personne, comme « Montant ».
         adresse: Page du module, comme « /depenses/ ».
         lire: Droit de voir ses éléments : qui ne l'a pas ne décide pas.

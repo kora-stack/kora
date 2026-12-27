@@ -21,7 +21,7 @@ Example:
 
 import json
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -190,6 +190,8 @@ $$
 # import.
 #
 # « extra_float_digits » : deux nombres proches ne doivent pas s'écrire pareil.
+#
+# « selon » : les noms de cette table viennent d'une autre, qui dit s'ils sont personnels.
 _JOURNALISER = f"""
 create or replace function public.kora_journaliser() returns trigger
 language plpgsql {CHEMIN} set bytea_output = 'hex' set extra_float_digits = 1
@@ -197,7 +199,7 @@ as $$
 declare
     a_part text[] := array['tenant_id', 'ajoute_le', 'ajoute_par', 'modifie_le', 'modifie_par',
         'supprime_le', 'supprime_par', '{RECHERCHE}'];
-    reglages constant jsonb := tg_argv[0]::jsonb;
+    reglages jsonb := tg_argv[0]::jsonb;
     -- Chacune avec la valeur « null ».
     binaires constant jsonb := reglages -> 'binaires';
     vieux jsonb := '{{}}';
@@ -229,6 +231,13 @@ begin
         a_part := a_part || 'id'::text;
     end if;
     ligne := case when tg_op = 'DELETE' then vieux else neuf end;
+    if reglages ? 'selon' and public.kora_personnel(
+        coalesce(reglages #>> '{{selon,table}}' || '.', '')
+            || (ligne ->> (reglages #>> '{{selon,colonne}}')))
+    then
+        reglages := reglages || jsonb_build_object(
+            'nom', 'id', 'caches', reglages -> 'caches' || (reglages -> 'nom'));
+    end if;
     fait := case
         when tg_op = 'INSERT' then 'ajoute'
         when tg_op = 'DELETE' and vieux ->> 'supprime_le' is not null then 'efface'
@@ -247,6 +256,7 @@ begin
         from (
             select n.key as cle, coalesce(vieux -> n.key, 'null') as avant, n.value as apres,
                 reglages -> 'caches' ? n.key
+                    or coalesce(reglages -> 'personnels' ? n.key, false)
                     or starts_with(coalesce(neuf ->> n.key, vieux ->> n.key, ''), '\\x')
                     and exists (
                         select from pg_attribute a where a.attrelid = tg_relid
@@ -284,6 +294,29 @@ begin
     );
     return null;
 end
+$$
+"""  # noqa: S608
+
+# « factures.scan » demande si ce champ de fichiers est personnel ; « patients », si le nom d'un
+# patient l'est. La réponse est dans le réglage de la table, que « tenir_le_journal » a écrit : la
+# liste n'est ainsi qu'à un endroit.
+#
+# Dans le doute, oui : une table retirée ne dit plus rien, et ses fichiers s'effacent après elle.
+_PERSONNEL = f"""
+create or replace function public.kora_personnel(reference text) returns boolean
+language sql stable {CHEMIN}
+as $$
+    select coalesce((
+        select case when strpos(reference, '.') = 0 then lu.reglages ? 'affiche'
+            else coalesce(lu.reglages -> 'fichiers' ? split_part(reference, '.', 2), false) end
+        from pg_trigger t join pg_class c on c.oid = t.tgrelid
+            -- « case » : les arguments d'un autre déclencheur ne se liraient pas.
+            cross join lateral (select case when t.tgname = 'kora_journaliser' then convert_from(
+                substring(t.tgargs for octet_length(t.tgargs) - 1), getdatabaseencoding()
+            )::jsonb end) lu (reglages)
+        where t.tgname = 'kora_journaliser' and c.relnamespace = 'public'::regnamespace
+            and c.relname = split_part(reference, '.', 1)
+    ), true)
 $$
 """  # noqa: S608
 
@@ -421,6 +454,7 @@ _FONCTIONS = (
     "kora_proteger()",
     "kora_empreinte(public.audit, bigint, bytea)",
     "kora_abreger(jsonb)",
+    "kora_personnel(text)",
 )
 
 _SANS_TRACE = sa.text("""
@@ -453,6 +487,11 @@ _REGLAGES = sa.text(f"""
     order by 1
 """)  # noqa: S608
 
+_REGLAGE = sa.text("""
+    select tgargs from pg_trigger
+    where tgrelid = to_regclass(:table) and tgname = 'kora_journaliser'
+""")
+
 _SUIVIES = sa.text("""
     select c.relname::text, t.tgargs, (
             select jsonb_object_agg(a.attname, v.relname)
@@ -475,11 +514,20 @@ class TableSuivie:
         nom: Colonne qui nomme un élément.
         element: Colonne qui dit de quel élément la ligne fait partie.
         liens: Table désignée par chaque colonne qui garde l'identifiant d'un élément.
+        nom_personnel: Vrai si le journal garde l'identifiant d'un élément à la place de son nom.
+        selon: Colonne qui dit, ligne par ligne, si le nom est personnel, et la table à laquelle
+            elle se rapporte. None si la question ne se pose pas.
+        personnels: Colonnes personnelles.
+        fichiers: Champs de fichiers personnels.
     """
 
     nom: str
     element: str
     liens: Mapping[str, str]
+    nom_personnel: bool
+    selon: tuple[str, str | None] | None
+    personnels: Sequence[str]
+    fichiers: Sequence[str]
 
 
 async def tables_suivies(session: AsyncSession) -> dict[str, TableSuivie]:
@@ -494,7 +542,16 @@ async def tables_suivies(session: AsyncSession) -> dict[str, TableSuivie]:
     suivies: dict[str, TableSuivie] = {}
     for table, brut, liens in await session.execute(_SUIVIES):
         reglages = _lire_les_reglages(brut)
-        suivies[table] = TableSuivie(reglages["nom"], reglages["element"], liens or {})
+        selon = reglages.get("selon")
+        suivies[table] = TableSuivie(
+            nom=reglages.get("affiche", reglages["nom"]),
+            element=reglages["element"],
+            liens=liens or {},
+            nom_personnel="affiche" in reglages,
+            selon=selon and (selon["colonne"], selon.get("table")),
+            personnels=reglages.get("personnels", ()),
+            fichiers=reglages.get("fichiers", ()),
+        )
     return suivies
 
 
@@ -535,11 +592,19 @@ async def noter(session: AsyncSession, fait: str, ligne: DuClient) -> None:
     colonnes = correspondance.local_table.c
     lues = {
         champ: correspondance.get_property_by_column(colonnes[champ]).key
-        for champ in (suivie.nom, suivie.element)
+        for champ in (suivie.nom, suivie.element, *(suivie.selon or ())[:1])
     }
     if depassees := {*lues.values()} & sa.inspect(ligne).expired_attributes:
         await session.refresh(ligne, depassees)
     nom = getattr(ligne, lues[suivie.nom])
+    if suivie.selon is not None:
+        colonne, de = suivie.selon
+        reference = ".".join(filter(None, (de, getattr(ligne, lues[colonne]))))
+        personnel = await session.scalar(sa.select(sa.func.public.kora_personnel(reference)))
+    else:
+        personnel = suivie.nom_personnel
+    if personnel:
+        nom = ligne.id
     await session.execute(
         sa.insert(Trace).values(
             source=table,
@@ -598,7 +663,15 @@ def creer_le_journal() -> None:
         sa.Column("empreinte", sa.LargeBinary, nullable=False),
         sa.UniqueConstraint("tenant_id", "numero"),
     )
-    for fonction in (_ABREGER, _JOURNALISER, _DATER, _PROTEGER, _EMPREINTE, _SCELLER):
+    for fonction in (
+        _ABREGER,
+        _PERSONNEL,
+        _JOURNALISER,
+        _DATER,
+        _PROTEGER,
+        _EMPREINTE,
+        _SCELLER,
+    ):
         op.execute(fonction)
     op.execute(
         "create trigger kora_dater before insert on audit "
@@ -628,6 +701,7 @@ def refaire_la_fonction_du_journal() -> None:
     À appeler dans une migration du socle quand « _JOURNALISER » change : sinon, une base déjà créée
     garderait l'ancienne.
     """
+    op.execute(_PERSONNEL)
     op.execute(_JOURNALISER)
 
 
@@ -648,6 +722,8 @@ def tenir_le_journal(
     element: str = "id",
     caches: Sequence[str] = (),
     ignores: Sequence[str] = (),
+    personnels: Sequence[str] = (),
+    fichiers: Sequence[str] = (),
 ) -> None:
     """Fait écrire au journal chaque changement d'une table.
 
@@ -665,24 +741,27 @@ def tenir_le_journal(
         caches: Colonnes dont le journal dit qu'elles ont changé, sans donner la valeur. Une
             colonne binaire l'est d'office.
         ignores: Colonnes techniques, qui changent sans que personne n'ait rien fait.
+        personnels: Colonnes qui parlent d'une personne, comme « telephone ». Le journal cache leur
+            valeur, comme pour « caches ». La colonne « nom » peut en être : le journal garde alors
+            l'identifiant de l'élément, et la page lit son nom dans sa fiche. Une fois la fiche
+            vidée, plus rien ne le dit.
+        fichiers: Champs de fichiers dont le nom parle d'une personne, comme « ordonnance ».
 
     Raises:
         ValueError: La table n'a pas l'une de ces colonnes : mal écrite, une colonne à cacher ne
-            le serait pas. Ou la colonne qui nomme l'élément est cachée. Ou « element » n'est pas
-            un identifiant.
+            le serait pas. Ou une colonne personnelle est l'identifiant de la ligne. Ou la colonne
+            qui nomme l'élément est cachée. Ou « element » n'est pas un identifiant.
 
     Example:
         ::
 
-            tenir_le_journal("patients", nom="dossier", caches=("diagnostic",))
+            tenir_le_journal("patients", nom="nom", personnels=("nom", "telephone"))
     """
     connexion = op.get_bind()
     types = {
         colonne["name"]: colonne["type"] for colonne in sa.inspect(connexion).get_columns(table)
     }
-    for colonne in (nom, element, *caches, *ignores):
-        if colonne not in types:
-            raise ValueError(f"la table « {table} » n'a pas de colonne « {colonne} »")
+    _exiger_les_colonnes(table, types, (nom, element, *caches, *ignores), personnels)
     binaires = [*connexion.scalars(_BINAIRES, {"table": citer(table)})]
     if nom in caches or nom in binaires:
         raise ValueError(
@@ -701,7 +780,153 @@ def tenir_le_journal(
         "caches": [*caches],
         "ignores": [*ignores, *(["version"] if comptees else [])],
         "binaires": dict.fromkeys(binaires),
+        "personnels": [*personnels],
+        "fichiers": [*fichiers],
     }
+    if nom in personnels:
+        reglages |= {"nom": "id", "affiche": nom}
+    _poser_le_journal(table, reglages)
+
+
+def cacher_au_journal(table: str, *colonnes: str, fichiers: Sequence[str] = ()) -> None:
+    """Dit que des champs parlent d'une personne : le journal n'en garde plus la valeur.
+
+    À appeler dans une migration, pour un champ ajouté après la création du module, ou qu'on avait
+    oublié. Ce que le journal a déjà écrit y reste.
+
+    Args:
+        table: Nom de la table, qui tient déjà son journal.
+        *colonnes: Colonnes à cacher. Voir « personnels », dans « tenir_le_journal ».
+        fichiers: Champs de fichiers dont cacher le nom des fichiers.
+
+    Example:
+        ::
+
+            cacher_au_journal("patients", "telephone", fichiers=("ordonnance",))
+    """
+    types = {colonne["name"] for colonne in sa.inspect(op.get_bind()).get_columns(table)}
+    _exiger_les_colonnes(table, types, (), colonnes)
+    reglages = _reglages_de(table)
+    for cle, ajoutes in (("personnels", colonnes), ("fichiers", fichiers)):
+        # Un dictionnaire garde l'ordre, et chaque nom une seule fois.
+        reglages[cle] = [*dict.fromkeys((*reglages.get(cle, ()), *ajoutes))]
+    if (nom := reglages["nom"]) in colonnes:
+        reglages |= {"nom": "id", "affiche": nom}
+    _reposer_le_journal(table, reglages)
+
+
+def ne_plus_cacher_au_journal(table: str, *colonnes: str, fichiers: Sequence[str] = ()) -> None:
+    """Défait « cacher_au_journal ». Une colonne de « caches » reste cachée.
+
+    À appeler dans « downgrade ». Inutile si la même migration retire la table.
+
+    Gardez « fichiers » pour un champ coché par erreur. Quand le champ s'en va, laissez-les cachés :
+    ses fichiers s'effacent plus tard, et leur nom entrerait ce jour-là dans le journal.
+
+    Args:
+        table: Nom de la table.
+        *colonnes: Colonnes dont le journal garde de nouveau la valeur.
+        fichiers: Champs de fichiers dont il garde de nouveau le nom des fichiers.
+    """
+    reglages = _reglages_de(table)
+    for cle, retires in (("personnels", colonnes), ("fichiers", fichiers)):
+        reglages[cle] = [nom for nom in reglages.get(cle, ()) if nom not in retires]
+    if reglages.get("affiche") in colonnes:
+        reglages["nom"] = reglages.pop("affiche")
+    _reposer_le_journal(table, reglages)
+
+
+def cacher_le_nom_selon(table: str, colonne: str, *, de: str | None = None) -> None:
+    """Fait dépendre le nom gardé par le journal de ce qu'une autre table dit être personnel.
+
+    Pour une table qui recopie des noms : ceux des fichiers joints, ou des éléments à valider. Le
+    journal demande à chaque ligne, donc un champ coché plus tard est caché sans rien refaire ici.
+
+    Args:
+        table: Nom de la table qui recopie des noms.
+        colonne: Colonne qui dit d'où vient le nom : « patients » pour le nom d'un patient, ou
+            « patients.ordonnance » pour celui d'un fichier.
+        de: Table à ajouter devant, quand la colonne ne contient que « ordonnance ».
+    """
+    reglages = _reglages_de(table)
+    reglages["selon"] = {"colonne": colonne} | ({} if de is None else {"table": de})
+    _reposer_le_journal(table, reglages)
+
+
+def ne_plus_cacher_le_nom_selon(table: str) -> None:
+    """Défait « cacher_le_nom_selon ».
+
+    Args:
+        table: Nom de la table.
+    """
+    reglages = _reglages_de(table)
+    reglages.pop("selon", None)
+    _reposer_le_journal(table, reglages)
+
+
+def _exiger_les_colonnes(
+    table: str, connues: Collection[str], voulues: Sequence[str], personnels: Sequence[str]
+) -> None:
+    """Refuse une colonne mal écrite : sa valeur entrerait dans le journal sans que rien le dise.
+
+    Args:
+        table: Nom de la table.
+        connues: Ses colonnes.
+        voulues: Celles que la migration nomme.
+        personnels: Celles qu'elle dit personnelles.
+
+    Raises:
+        ValueError: L'une d'elles n'existe pas, ou une colonne personnelle identifie la ligne.
+    """
+    for colonne in (*voulues, *personnels):
+        if colonne not in connues:
+            raise ValueError(f"la table « {table} » n'a pas de colonne « {colonne} »")
+    for colonne in ("id", "tenant_id"):
+        if colonne in personnels:
+            raise ValueError(
+                f"« {colonne} » ne peut pas être personnel : le journal ne saurait plus de quelle"
+                " ligne il parle"
+            )
+
+
+def _reglages_de(table: str) -> dict[str, Any]:
+    """Lit comment une table tient son journal.
+
+    Args:
+        table: Nom de la table.
+
+    Returns:
+        Ses réglages.
+
+    Raises:
+        ValueError: Elle n'en tient pas.
+    """
+    brut = op.get_bind().scalar(_REGLAGE, {"table": citer(table)})
+    if brut is None:
+        raise ValueError(
+            f"la table « {table} » ne tient pas de journal : appelez d'abord « tenir_le_journal »"
+        )
+    return _lire_les_reglages(brut)
+
+
+def _reposer_le_journal(table: str, reglages: Mapping[str, Any]) -> None:
+    """Change la façon dont une table tient son journal. Les lignes déjà écrites restent.
+
+    Args:
+        table: Nom de la table.
+        reglages: Ses nouveaux réglages.
+    """
+    ne_plus_tenir_le_journal(table)
+    _poser_le_journal(table, reglages)
+
+
+def _poser_le_journal(table: str, reglages: Mapping[str, Any]) -> None:
+    """Crée le déclencheur qui écrit au journal chaque changement d'une table.
+
+    Args:
+        table: Nom de la table.
+        reglages: Ce que « kora_journaliser » lit à chaque changement.
+    """
     texte = json.dumps(reglages, ensure_ascii=False).replace("'", "''")
     op.execute(
         sa.text(
@@ -770,6 +995,7 @@ def colonnes_a_revoir(connexion: Connection) -> list[str]:
     for table, colonnes, binaires, brut in connexion.execute(_REGLAGES):
         reglages = _lire_les_reglages(brut)
         nommees = {reglages["nom"], reglages["element"], *reglages["caches"], *reglages["ignores"]}
+        nommees |= {*reglages.get("personnels", ())}
         inconnues = nommees - {*colonnes} | {*binaires} ^ {*reglages["binaires"]}
         a_revoir += [f"{table}.{colonne}" for colonne in sorted(inconnues)]
     return a_revoir

@@ -105,6 +105,7 @@ source_modules = [
     "app.horloge",
     "app.journal",
     "app.module",
+    "app.personnes",
     "app.principal",
     "app.projet",
     "app.rechargement",

@@ -19,6 +19,7 @@ import {
   CIRCUITS,
   COMPTE,
   CONNEXION,
+  DONNEES_PERSONNELLES,
   EQUIPES,
   JOURNAL,
   ROLES,
@@ -36,6 +37,11 @@ const GESTION: EntreeDeMenu[] = [
   { adresse: ROLES, titre: "Rôles", droit: "roles.gerer" },
   { adresse: EQUIPES, titre: "Équipes", droit: "equipes.gerer" },
   { adresse: JOURNAL, titre: "Journal", droit: "journal.lire" },
+  {
+    adresse: DONNEES_PERSONNELLES,
+    titre: "Données personnelles",
+    droit: "donnees-personnelles.chercher",
+  },
 ];
 
 /**

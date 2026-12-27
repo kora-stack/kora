@@ -47,7 +47,7 @@ def test_le_registre_nomme_chaque_dossier() -> None:
 def test_les_modules_du_registre_sont_branches(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(registre, "MODULES", (module("ventes"),))
     droits = [titre for titre, _ in creer_api(REGLAGES).state.droits.modules()]
-    assert droits == ["Utilisateurs", "Journal", "Ventes"]
+    assert droits == ["Utilisateurs", "Journal", "Données personnelles", "Ventes"]
 
 
 def test_un_module_apporte_ses_routes_et_ses_droits(scene: Scene) -> None:
@@ -65,7 +65,7 @@ def test_un_module_apporte_ses_routes_et_ses_droits(scene: Scene) -> None:
         connecter(chef, "chef@exemple.ci")
         # Après le socle, dans l'ordre du registre.
         titres = [groupe["titre"] for groupe in chef.get("/api/droits").json()]
-    assert titres == ["Utilisateurs", "Journal", "Ventes", "Achats"]
+    assert titres == ["Utilisateurs", "Journal", "Données personnelles", "Ventes", "Achats"]
 
 
 def test_une_route_qui_ne_dit_pas_qui_entre_empeche_de_demarrer() -> None:

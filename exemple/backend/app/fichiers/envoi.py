@@ -227,7 +227,7 @@ class ReceptionDeFichier:
                         sa.delete(LigneFichier).where(LigneFichier.id == ligne.id)
                     )
                     await self._session.commit()
-                raise ProblemeError(503, _expliquer(panne, "Ce fichier n'est pas gardé.")) from None
+                raise ProblemeError(503, expliquer(panne, "Ce fichier n'est pas gardé.")) from None
         except VirusError as virus:
             journal.warning(
                 "✗ Virus refusé : %s, envoyé par le compte %s, client %s, pour %s",
@@ -456,7 +456,7 @@ class OuvertureDeFichier:
             reponse = await self._rangement.rendre(self._client, ligne.id, entetes, self._plage)
         except RangementIndisponibleError as panne:
             raise ProblemeError(
-                503, _expliquer(panne, "Ce fichier ne s'ouvre pas pour le moment.")
+                503, expliquer(panne, "Ce fichier ne s'ouvre pas pour le moment.")
             ) from None
         if reponse is None:
             journal.error("✗ Fichier %s absent du rangement, pour %s", ligne.id, ligne.champ)
@@ -466,7 +466,7 @@ class OuvertureDeFichier:
         return reponse
 
 
-def _expliquer(panne: RangementIndisponibleError, suite: str) -> str:
+def expliquer(panne: RangementIndisponibleError, suite: str) -> str:
     """Note une panne du stockage, et l'explique à la personne.
 
     Args:

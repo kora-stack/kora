@@ -124,6 +124,12 @@ describe("raconter", () => {
   });
 });
 
+it("dit ce que fait l'administrateur du serveur", () => {
+  const serveur = TABLES.find(({ table }) => table === "serveur");
+  const ligne = { ...LIGNE, geste: "fait", fait: "Clé changée", auteur: null, nom: null } as const;
+  expect(raconter(ligne, serveur)).toBe("L'administrateur du serveur : Clé changée");
+});
+
 it("nomme un élément comme les pages de son module", () => {
   const releves = { ...FACTURES, nom: "jour" };
   expect(raconter({ ...LIGNE, nom: "2026-01-31" }, releves)).toBe("Awa a modifié « 31/01/2026 »");

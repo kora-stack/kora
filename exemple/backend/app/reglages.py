@@ -231,12 +231,6 @@ class Reglages:
             raise ReglageInvalideError(
                 f"KORA_ANTIVIRUS vaut « {antivirus} ». Valeurs admises : exige, systeme, aucun."
             )
-        stockage = AccesAuStockage.lire(environnement)
-        if stockage and environnement.get("KORA_DEV") != "1":
-            raise ReglageInvalideError(
-                "KORA_STOCKAGE ne sert encore qu'avec « kora dev » : la sauvegarde ne copie pas "
-                "les fichiers d'un stockage à part. Retirez-le."
-            )
         return cls(
             hote=environnement.get("KORA_HOTE", "127.0.0.1"),
             port=int(port),
@@ -249,6 +243,6 @@ class Reglages:
             place_par_client=(int(place) or None) if place else PLACE_PAR_CLIENT,
             antivirus=antivirus,
             clamav=environnement.get("KORA_CLAMAV") or None,
-            stockage=stockage,
+            stockage=AccesAuStockage.lire(environnement),
             domaine=environnement.get("KORA_DOMAINE") or None,
         )

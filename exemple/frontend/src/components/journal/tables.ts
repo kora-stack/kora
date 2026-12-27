@@ -78,4 +78,6 @@ export const TABLES: TableDuJournal[] = [
     },
     champs: { equipe_id: null, compte_id: null },
   },
+  // Pas une table : ce que fait « kora-wrapper », sur le serveur, hors de l'application.
+  { table: "serveur", titre: "Serveur", auteur: "L'administrateur du serveur", champs: {} },
 ];

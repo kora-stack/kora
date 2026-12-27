@@ -38,7 +38,7 @@ from app.base.tables import (
 )
 from app.comptes.acces import connecte
 from app.contrats.commun import FichierJoint
-from app.fichiers import antivirus, genres
+from app.fichiers import antivirus, genres, place
 from app.fichiers import envoi as envois
 from app.fichiers import menage as menages
 from app.fichiers.antivirus import FAUX_VIRUS
@@ -801,7 +801,10 @@ def test_la_limite_suivie_est_ecrite(
 ) -> None:
     # « kora-wrapper tenant place » la lit : voir TestLimiteCommune, dans Kora.
     with ouvrir(place_par_client=limite):
-        assert json.loads((donnees / "place.json").read_text()) == {"par_client": ecrite}
+        assert json.loads((donnees / "place.json").read_text()) == {
+            "par_client": ecrite,
+            "rangement": "disque",
+        }
 
 
 def test_un_client_a_sa_propre_place(ouvrir: Callable[..., Ouverture], scene: Scene) -> None:
@@ -1200,3 +1203,10 @@ def test_le_menage_s_arrete_quand_le_stockage_ne_repond_pas(
         # Un seul essai, et non trois : chacun peut durer.
         assert [demande.split()[0] for demande in stockage.demandes] == ["DELETE", "PUT"]
         assert len(lire_la_base(scene, "select id from fichiers_joints")) == 4
+
+
+def test_le_rangement_suivi_est_ecrit(tmp_path: Path) -> None:
+    # « kora-wrapper stockage » le lit : voir RangementSuivi, dans Kora.
+    adresse = "https://fichiers.exemple.ci:8333/kora"
+    asyncio.run(place.noter(tmp_path, None, adresse))
+    assert json.loads((tmp_path / place.ETAT).read_text())["rangement"] == adresse

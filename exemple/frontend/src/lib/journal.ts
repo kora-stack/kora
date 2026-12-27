@@ -46,6 +46,8 @@ export interface TableDuJournal {
    * {fiche} y sont remplacés : « a donné le rôle {nom} à {fiche} ».
    */
   phrases?: Partial<Record<keyof typeof VERBES, string>>;
+  /** Qui agit quand la ligne ne nomme personne, à la place de « L'application ». Le reste de la phrase suffit alors. */
+  auteur?: string;
   /** Ses colonnes. « null » en cache une, si une personne n'a rien à y lire. */
   champs: Readonly<Record<string, ChampDuJournal | null>>;
 }
@@ -183,11 +185,12 @@ export function raconter(
 ): string {
   const { geste, fait, fiche, soi } = ligne;
   const nom = ligne.nom && nommer(ligne.nom, table);
-  const qui = ligne.auteur ?? "L'application";
+  const qui = ligne.auteur ?? table?.auteur ?? "L'application";
   const quoi = nom ? `« ${nom} »` : "un élément sans nom";
   const deQui = fiche === null ? "" : `« ${nommer(fiche, tableDeLaFiche)} »`;
   const ou = deQui && ` dans ${deQui}`;
-  if (geste === "fait") return `${qui}${soi ? "" : `, ${quoi}${ou}`} : ${fait ?? ""}`;
+  const seul = soi || (table?.auteur !== undefined && ligne.nom === null);
+  if (geste === "fait") return `${qui}${seul ? "" : `, ${quoi}${ou}`} : ${fait ?? ""}`;
   const phrase = deQui && table?.phrases?.[geste];
   if (phrase) {
     // En une fois, et par une fonction : un nom peut contenir « {fiche} » ou « $& ».

@@ -72,7 +72,6 @@ def test_lit_l_antivirus() -> None:
 
 
 STOCKAGE = {
-    "KORA_DEV": "1",
     "KORA_STOCKAGE": "https://fichiers.exemple.ci:8333/kora",
     "KORA_STOCKAGE_CLE": "cle",
     "KORA_STOCKAGE_SECRET": "tres-cache",
@@ -80,7 +79,7 @@ STOCKAGE = {
 
 
 def test_lit_le_stockage() -> None:
-    assert lire(KORA_DEV="1").stockage is None
+    assert lire().stockage is None
     lus = lire(**STOCKAGE)
     assert lus.stockage is not None
     assert lus.stockage == AccesAuStockage(STOCKAGE["KORA_STOCKAGE"], "cle", "tres-cache")
@@ -117,7 +116,6 @@ def test_lit_le_stockage() -> None:
         ({"KORA_STOCKAGE_SECRET": "tres-cache’"}, "KORA_STOCKAGE_SECRET"),
         ({"KORA_STOCKAGE_REGION": "us\neast"}, "KORA_STOCKAGE_REGION"),
         ({"KORA_STOCKAGE_SECRET": ""}, "KORA_STOCKAGE_SECRET"),
-        ({"KORA_DEV": ""}, "sauvegarde"),
     ],
 )
 def test_refuse_un_stockage_mal_regle(change: dict[str, str], raison: str) -> None:

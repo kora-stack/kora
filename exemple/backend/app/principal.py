@@ -101,7 +101,11 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
         if attente is not None:
             await asyncio.to_thread(attente.vider)
         if reglages.donnees is not None:
-            await place.noter(reglages.donnees, reglages.place_par_client)
+            await place.noter(
+                reglages.donnees,
+                reglages.place_par_client,
+                reglages.stockage.adresse if reglages.stockage else None,
+            )
         await veille.demarrer()
         # À part : un stockage qui démarre met quinze secondes à savoir écrire.
         essai = asyncio.create_task(annoncer(stockage)) if stockage else None

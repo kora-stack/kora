@@ -506,3 +506,32 @@ def test_un_essai_rate_n_est_pas_une_connexion(scene: Scene, horloge: Horloge) -
         assert connecter(ailleurs, CHEF).json()["manque"] == "code"
         assert ailleurs.post("/api/session/code", json={"code": "000000"}).is_client_error
         assert lire(visite) == avant
+
+
+def test_un_geste_du_serveur_se_lit(scene: Scene, chef: TestClient) -> None:
+    # Ce qu'écrit « kora-wrapper stockage » : voir NoterPourTous, dans Kora. Ni auteur, ni élément.
+    async def ecrire(base: Base) -> None:
+        """Ajoute au journal un geste fait depuis le serveur.
+
+        Args:
+            base: Base du test.
+        """
+        async with base.session(scene.acme) as session:
+            await session.execute(
+                sa.text(
+                    "insert into audit (tenant_id, id, source, geste, fait)"
+                    " values (:client, :id, 'serveur', 'fait', 'Fichiers déplacés')"
+                ),
+                {"client": scene.acme, "id": uuid7()},
+            )
+
+    scene.faire(ecrire)
+    ligne = lire(chef)[0]
+    assert (ligne["source"], ligne["fait"]) == ("serveur", "Fichiers déplacés")
+    assert (ligne["auteur"], ligne["nom"], ligne["element"], ligne["soi"]) == (
+        None,
+        None,
+        None,
+        False,
+    )
+    assert lire(chef, source="serveur") == [ligne]

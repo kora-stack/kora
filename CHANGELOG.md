@@ -18,6 +18,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Un champ de module peut recevoir des fichiers : `--champ "Facture scannée:fichier"`, avec `kora module add` ou `kora module champ`. Plusieurs par champ, dans l'ordre, et réservés à un droit avec `:reserve`. Le module créé a ses routes, sa page, ses tests et sa documentation.
 - Le socle des pages a de quoi joindre des fichiers : `ChampFichiers` les choisit, les photographie, montre leur envoi et le reprend après une coupure ; `montrerFichiers` les ouvre depuis une liste. Une photo HEIC devient un JPEG si le navigateur sait la lire. Un formulaire refuse de s'enregistrer tant qu'un envoi n'est pas fini, et un brouillon garde les fichiers déjà partis.
 - `droit("…", ou="…")` accepte l'un de deux droits, et `avec="…"` demande les deux. `reserver_les_fichiers` réserve les fichiers d'un champ à un droit : PostgreSQL refuse les autres, et le journal ne donne pas leur nom.
+- L'application sait ranger ses fichiers dans un stockage S3 à part, comme SeaweedFS ou Garage (`KORA_STOCKAGE`, `KORA_STOCKAGE_CLE`, `KORA_STOCKAGE_SECRET`, `KORA_STOCKAGE_REGION`). C'est un essai, sous `kora dev` seulement : une application installée le refuse tant que la sauvegarde ne copie pas ce stockage.
 - Les tests de l'application (attaques, contrats, charge) savent envoyer un vrai fichier. Un champ le demande avec `x-fichiers` dans son contrat.
 - Manuel : la page « Se servir des outils de Kora dans son code » donne chaque outil à employer dans ses propres pages et routes, et trois exemples à copier.
 
@@ -27,6 +28,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- Ouvrir un fichier ne retient plus de connexion à la base pendant qu'il s'envoie : dix personnes sur une connexion lente ne privent plus les autres pages.
 - Fermer le choix d'un fichier sans rien prendre ne ferme plus la fenêtre (`Fenetre`) qui le contient.
 - Avec `kora dev`, une demande de plus de 10 Mo arrive entière à l'API. Next.js la coupait.
 - `pnpm typecheck`, et donc `kora verifier`, n'échoue plus après `kora dev` à cause de fichiers que Next.js écrit dans `.next/dev`. Dans un projet déjà créé, `kora upgrade` apporte `frontend/tsconfig.verifier.json` ; ajoutez ensuite `--project tsconfig.verifier.json` à la fin du script `typecheck` de `frontend/package.json`.

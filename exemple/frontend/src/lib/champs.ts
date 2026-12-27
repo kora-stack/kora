@@ -225,6 +225,21 @@ export function montrerDate(date: string): string {
 }
 
 /**
+ * Donne le début d'un jour, à l'heure de ce poste.
+ *
+ * @param jour - Le jour, comme « 2026-12-25 ».
+ * @param plus - Nombre de jours à ajouter.
+ * @returns Le moment, tel que l'API l'attend.
+ */
+export function debutDuJour(jour: string, plus = 0): string {
+  const [annee = 0, mois = 1, date = 1] = jour.split("-").map(Number);
+  const moment = new Date(annee, mois - 1, date + plus);
+  // « new Date(99, …) » serait en 1999.
+  moment.setFullYear(annee, mois - 1, date + plus);
+  return moment.toISOString();
+}
+
+/**
  * Écrit l'heure d'un moment.
  *
  * @param date - Le moment.

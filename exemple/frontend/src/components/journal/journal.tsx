@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Champ, Choix, Formulaire } from "@/components/ui/formulaire";
 import type { LigneDuJournal, PageDuJournal, PersonneDuJournal } from "@/contrats/journal";
 import { ErreurApi, lire } from "@/lib/api";
-import { montrerMoment } from "@/lib/champs";
+import { debutDuJour, montrerMoment } from "@/lib/champs";
 import { detailler, nommer, raconter } from "@/lib/journal";
 import { JOURNAL } from "@/lib/navigation";
 
@@ -47,21 +47,6 @@ interface Lue {
 const trouver = (source: string | null) => TABLES.find(({ table }) => table === source);
 
 /**
- * Donne le début d'un jour, à l'heure de ce poste.
- *
- * @param jour - Le jour, comme « 2026-12-25 ».
- * @param plus - Nombre de jours à ajouter.
- * @returns Le moment, tel que l'API l'attend.
- */
-function minuit(jour: string, plus = 0): string {
-  const [annee = 0, mois = 1, date = 1] = jour.split("-").map(Number);
-  const moment = new Date(annee, mois - 1, date + plus);
-  // « new Date(99, …) » serait en 1999.
-  moment.setFullYear(annee, mois - 1, date + plus);
-  return moment.toISOString();
-}
-
-/**
  * Écrit ce que la personne a choisi comme l'API l'attend.
  *
  * @param valeurs - Les champs du filtre.
@@ -73,9 +58,9 @@ function demander(valeurs: Record<string, string>): string {
   if (personne) demande.set("personne", personne);
   for (const { table, titre } of TABLES) if (titre === module) demande.append("source", table);
   if (geste) demande.set("geste", geste);
-  if (depuis) demande.set("depuis", minuit(depuis));
+  if (depuis) demande.set("depuis", debutDuJour(depuis));
   // Le dernier jour est compris.
-  if (jusque) demande.set("jusqu_a", minuit(jusque, 1));
+  if (jusque) demande.set("jusqu_a", debutDuJour(jusque, 1));
   return demande.toString();
 }
 

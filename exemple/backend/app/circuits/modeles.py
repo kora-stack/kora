@@ -1,4 +1,4 @@
-"""Tables des circuits de validation, vues par le code. La migration 0012 les crée."""
+"""Tables des circuits de validation, vues par le code. Les migrations 0012 et 0014 les créent."""
 
 from datetime import datetime
 from typing import Any
@@ -80,6 +80,7 @@ class Decision(DuClient, Modele):
         candidats: Qui pouvait décider ce jour-là, quand elle a décidé sur sa propre saisie.
         le: Date de la décision.
         par: La personne. PostgreSQL l'écrit : on ne signe pas du nom d'un autre.
+        a_la_place_de: Personne absente qu'elle remplaçait. None si l'étape la désigne elle-même.
     """
 
     __tablename__ = "decisions_de_validation"
@@ -93,3 +94,24 @@ class Decision(DuClient, Modele):
     candidats: Mapped[list[UUID] | None] = mapped_column(ARRAY(sa.Uuid))
     le: Mapped[datetime] = mapped_column(_Heure, server_default=sa.FetchedValue())
     par: Mapped[UUID | None]
+    a_la_place_de: Mapped[UUID | None]
+
+
+class Remplacement(Suivie, DuClient, Modele):
+    """Une personne qui décide à la place d'une autre, pendant son absence.
+
+    Aucun ne se modifie : on le retire, puis on en ajoute un autre.
+
+    Attributes:
+        absent_id: Personne absente.
+        remplacant_id: Personne qui décide à sa place.
+        du: Premier moment.
+        jusqu_a: Moment où cela s'arrête, exclu.
+    """
+
+    __tablename__ = "remplacements"
+
+    absent_id: Mapped[UUID]
+    remplacant_id: Mapped[UUID]
+    du: Mapped[datetime] = mapped_column(_Heure)
+    jusqu_a: Mapped[datetime] = mapped_column(_Heure)

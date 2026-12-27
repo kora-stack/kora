@@ -147,6 +147,40 @@ export function raconterLEtape(etape: Etape, noms: readonly Decideur[]): string 
 }
 
 /**
+ * Dit pour qui l'on décide.
+ *
+ * @param nom - Nom de la personne absente.
+ * @returns « à la place de Mariam », ou « à la place d'Awa ».
+ */
+export function aLaPlaceDe(nom: string): string {
+  // Sans les accents : « É » est une voyelle aussi.
+  return /^[aeiou]/i.test(nom.normalize("NFD")) ? `à la place d'${nom}` : `à la place de ${nom}`;
+}
+
+/**
+ * Dit quels jours dure un remplacement.
+ *
+ * @param remplacement - Ses deux moments, tels que l'API les donne.
+ * @param remplacement.du - Le premier.
+ * @param remplacement.jusqu_a - Celui où il s'arrête, exclu.
+ * @returns « du 03/01/2026 au 10/01/2026 », ou « le 03/01/2026 » s'il ne dure qu'un jour. Avec
+ * l'heure si l'un des deux n'est pas à minuit ici : il a été choisi dans un autre pays, et le jour
+ * seul serait faux.
+ */
+export function raconterLesJours({ du, jusqu_a }: { du: string; jusqu_a: string }): string {
+  const bornes = [new Date(du), new Date(jusqu_a)] as const;
+  if (bornes.some((moment) => moment.getHours() + moment.getMinutes() > 0)) {
+    const enHeures = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" });
+    return `du ${enHeures.format(bornes[0])} au ${enHeures.format(bornes[1])}`;
+  }
+  const enJours = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short" });
+  const premier = enJours.format(bornes[0]);
+  // Il s'arrête à minuit : le dernier jour est celui d'avant.
+  const dernier = enJours.format(new Date(bornes[1].getTime() - 1));
+  return premier === dernier ? `le ${premier}` : `du ${premier} au ${dernier}`;
+}
+
+/**
  * Donne la place d'une étape dans la saisie. Ses champs portent ce nom, et l'API y place ses refus.
  *
  * @param tranche - Rang de la partie du circuit.

@@ -23,12 +23,14 @@ from app.base.evenements import Evenement, Geste
 from app.base.modeles import Jetable
 from app.base.tables import COMPTE
 from app.base.verrous import A_VALIDER, EN_PLACE, REFUSEE, RENVOYEE, ROUVERTE, VALIDEE
+from app.circuits import remplacants
 from app.circuits.circuit import Circuit
 from app.circuits.modeles import Decision, Demande, VersionDuCircuit
 from app.circuits.regles import (
     Etape,
     Personne,
     Regles,
+    Suppleance,
     candidats,
     choisir,
     controler,
@@ -37,6 +39,7 @@ from app.circuits.regles import (
     lire,
     lire_les_etapes,
     refus,
+    suppleants,
 )
 from app.comptes.modeles import Compte, RoleDuCompte
 from app.droits.modeles import ROLES, MembreDeLEquipe, Role
@@ -55,6 +58,9 @@ EN_PREPARATION = "en_preparation"
 
 SANS_CIRCUIT = "kora:sans-circuit"
 """Genre du refus d'un envoi que personne n'a dit comment valider. La page montre où le régler."""
+
+type Accord = tuple[UUID | None, UUID | None]
+"""Qui a validé une étape, puis la personne absente qu'il remplaçait, s'il y en avait une."""
 
 type Reponse = Literal["valide", "renvoie", "refuse"]
 """Ce que répond une personne à qui l'étape demande sa décision."""
@@ -84,15 +90,21 @@ class Examen:
 
     Attributes:
         etape: L'étape en cours.
-        candidats: Comptes que l'étape désigne. Aucun : la demande est bloquée.
+        candidats: Comptes que l'étape désigne, et ceux qui les remplacent. Aucun : la demande est
+            bloquée.
         valeur: Montant ou choix de l'élément.
         auteurs: Comptes de ceux qui ont saisi l'élément.
+        remplaces: Pour chaque remplaçant, la personne absente à la place de qui il décide.
+        ecartes: Comptes que l'étape désigne, mais qu'un remplacement ferait décider deux fois sur
+            cette demande. Ils ne sont pas parmi les candidats.
     """
 
     etape: Etape
     candidats: frozenset[UUID]
     valeur: Decimal | str
     auteurs: frozenset[UUID]
+    remplaces: Mapping[UUID, UUID]
+    ecartes: frozenset[UUID] = frozenset()
 
     def refus(self, compte: UUID) -> str | None:
         """Dit pourquoi une personne ne peut pas décider maintenant.
@@ -103,7 +115,19 @@ class Examen:
         Returns:
             La raison, prête à montrer, ou None si elle peut décider.
         """
-        return refus(self.etape, compte, self.candidats, self.auteurs, self.valeur)
+        if compte in self.ecartes:
+            return (
+                "Vous avez déjà validé une étape de cette demande. Avec un remplacement, une autre"
+                " personne doit décider ici."
+            )
+        return refus(
+            self.etape,
+            compte,
+            self.candidats,
+            self.auteurs,
+            self.valeur,
+            remplace=compte in self.remplaces,
+        )
 
     def decideurs(self) -> list[UUID]:
         """Donne qui peut décider maintenant, règle sur sa propre saisie comprise.
@@ -384,11 +408,47 @@ async def examiner_ensemble(
     )
     trouves = {*presents}
     saisies = {qui for demande in demandes for qui in (demande.ajoute_par, demande.envoyee_par)}
-    personnes = await connaitre(session, circuit, droits, trouves | (saisies - {None}))
+    couples = await remplacants.en_cours(session, absents=trouves)
+    remplacent = {couple.remplacant for couple in couples}
+    accords = await lire_les_accords(session, demandes)
+    personnes = await connaitre(session, circuit, droits, trouves | remplacent | (saisies - {None}))
     return [
-        regarder(circuit, demande, etape, (personnes[compte] for compte in trouves), personnes)
+        regarder(
+            circuit,
+            demande,
+            etape,
+            [personnes[compte] for compte in trouves],
+            personnes,
+            couples,
+            accords.get(demande.id, ()),
+        )
         for demande, etape in zip(demandes, etapes, strict=True)
     ]
+
+
+async def lire_les_accords(
+    session: AsyncSession, demandes: Iterable[Demande]
+) -> dict[UUID, list[Accord]]:
+    """Lit qui a déjà validé une étape de chaque demande.
+
+    Args:
+        session: Session de la base.
+        demandes: Les demandes. À leur première étape, elles n'ont aucun accord : si toutes y sont,
+            rien n'est demandé à la base.
+
+    Returns:
+        Les accords, par demande. Une demande sans accord n'y est pas.
+    """
+    avancees = [demande.id for demande in demandes if demande.etape > 1]
+    accords: dict[UUID, list[Accord]] = {}
+    if avancees:
+        for demande, par, absent in await session.execute(
+            sa.select(Decision.demande_id, Decision.par, Decision.a_la_place_de).where(
+                Decision.demande_id.in_(avancees), Decision.geste == "valide"
+            )
+        ):
+            accords.setdefault(demande, []).append((par, absent))
+    return accords
 
 
 def regarder(
@@ -397,6 +457,8 @@ def regarder(
     etape: Etape,
     presentes: Iterable[Personne],
     connues: Mapping[UUID | None, Personne],
+    remplacements: Iterable[Suppleance],
+    accords: Collection[Accord],
 ) -> Examen:
     """Cherche qui une étape désigne, avec ce qui est déjà lu dans la base.
 
@@ -405,21 +467,31 @@ def regarder(
         demande: La demande.
         etape: Son étape en cours.
         presentes: Personnes parmi lesquelles chercher.
-        connues: Au moins qui a ajouté et envoyé l'élément, par compte.
+        connues: Au moins qui a ajouté et envoyé l'élément, et qui remplace, par compte.
+        remplacements: Ceux qui sont en cours, parmi ces personnes.
+        accords: Ceux que la demande a déjà reçus.
 
     Returns:
         L'étape, et qui elle désigne parmi ces personnes.
     """
+    ajoute_par = connues.get(demande.ajoute_par)
+    designes = candidats(
+        etape, presentes, ajoute_par=ajoute_par, envoye_par=connues.get(demande.envoyee_par)
+    )
+    remplaces = suppleants(
+        designes, remplacements, connues, ajoute_par=ajoute_par, auteurs=demande.auteurs
+    )
+    # Deux étapes veulent deux regards. Une absence ne doit pas en laisser un seul.
+    ont_valide = {par for par, _ in accords}
+    ont_remplace = {par for par, absent in accords if absent is not None}
+    ecartes = (remplaces.keys() & ont_valide) | (designes & ont_remplace)
     return Examen(
         etape,
-        candidats(
-            etape,
-            presentes,
-            ajoute_par=connues.get(demande.ajoute_par),
-            envoye_par=connues.get(demande.envoyee_par),
-        ),
+        (designes | remplaces.keys()) - ecartes,
         relire_la_valeur(circuit, demande.valeur),
         frozenset(demande.auteurs),
+        remplaces,
+        frozenset(ecartes),
     )
 
 
@@ -526,6 +598,7 @@ async def decider(
         motif,
         # Seulement pour sa propre saisie : ailleurs, qui d'autre le pouvait n'apprend rien.
         sorted(examen.candidats) if moi in demande.auteurs else None,
+        examen.remplaces.get(moi),
     )
 
 
@@ -549,7 +622,7 @@ async def reprendre(session: AsyncSession, circuit: Circuit, demande_id: UUID) -
         raise ProblemeError(403, "Seule la personne qui a envoyé cette demande peut la reprendre.")
     if demande.etat != A_VALIDER or demande.etape != 1:
         raise await _deja_decidee(session, demande)
-    return await _ecrire(session, circuit, demande, "reprend", None, None)
+    return await _ecrire(session, circuit, demande, "reprend")
 
 
 async def rouvrir(
@@ -585,7 +658,7 @@ async def rouvrir(
     demande = await _reserver(session, circuit, demande_id)
     if demande.etat not in EN_PLACE or (demande.etat, demande.etape) != (etat, etape):
         raise await _deja_decidee(session, demande)
-    return await _ecrire(session, circuit, demande, "rouvre", propre, None)
+    return await _ecrire(session, circuit, demande, "rouvre", propre)
 
 
 def _moi(session: AsyncSession) -> UUID:
@@ -681,8 +754,9 @@ async def _ecrire(
     circuit: Circuit,
     demande: Demande,
     geste: str,
-    motif: str | None,
-    peuvent: list[UUID] | None,
+    motif: str | None = None,
+    peuvent: list[UUID] | None = None,
+    remplace: UUID | None = None,
 ) -> Demande:
     """Ajoute une décision. PostgreSQL fait avancer la demande, et le module l'annonce.
 
@@ -693,6 +767,7 @@ async def _ecrire(
         geste: Ce que la personne fait.
         motif: Pourquoi.
         peuvent: Qui pouvait décider, si c'est à garder.
+        remplace: Personne absente à la place de qui elle décide.
 
     Returns:
         La demande, relue.
@@ -704,6 +779,7 @@ async def _ecrire(
             geste=geste,
             motif=motif,
             candidats=peuvent,
+            a_la_place_de=remplace,
         )
     )
     await session.flush()

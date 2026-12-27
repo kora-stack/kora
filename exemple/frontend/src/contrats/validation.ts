@@ -118,6 +118,69 @@ export type Decideur = {
     nom: string;
 };
 
+export type Remplacements = {
+    /**
+     * Vrai si un circuit, ou une demande en cours, désigne la personne. Se faire remplacer lui sert donc.
+     */
+    peut_decider: boolean;
+    /**
+     * Vrai si elle peut faire remplacer n'importe qui.
+     */
+    tous: boolean;
+    elements: Array<Remplacement>;
+};
+
+export type Remplacement = {
+    id: string;
+    /**
+     * Personne absente.
+     */
+    absent: Decideur;
+    /**
+     * Personne qui décide à sa place.
+     */
+    remplacant: Decideur;
+    moi: PlaceDansUnRemplacement;
+    du: string;
+    /**
+     * Moment où cela s'arrête, exclu.
+     */
+    jusqu_a: string;
+    /**
+     * Nom de qui l'a demandé.
+     */
+    choisi_par: string | null;
+    /**
+     * Modules où la personne absente décide, et que son remplaçant n'a pas le droit de voir. Il n'y décidera pas.
+     */
+    ne_voit_pas: Array<string>;
+    /**
+     * Modules où la personne absente décide, et où son remplaçant ne voit que ce que son équipe a ajouté. Il ne décidera que pour elle.
+     */
+    voit_son_equipe: Array<string>;
+};
+
+/**
+ * Ce que la personne connectée est dans ce remplacement.
+ */
+export type PlaceDansUnRemplacement = 'absent' | 'remplacant' | 'aucun';
+
+export type RemplacementSaisi = {
+    /**
+     * Personne absente. null pour soi-même.
+     */
+    absent: string | null;
+    remplacant: string;
+    /**
+     * Premier moment, dans un an au plus.
+     */
+    du: string;
+    /**
+     * Moment où cela s'arrête, exclu. Un an après « du », au plus.
+     */
+    jusqu_a: string;
+};
+
 export type EssaiSaisi = {
     /**
      * Le circuit à essayer, enregistré ou non.
@@ -227,6 +290,10 @@ export type DemandeEnAttente = {
      * Nom de qui l'a envoyée. null si l'application a agi seule.
      */
     envoyee_par: string | null;
+    /**
+     * Nom de la personne absente à la place de qui elle déciderait, ou null.
+     */
+    remplace: string | null;
 };
 
 export type Demande = {
@@ -248,7 +315,7 @@ export type Demande = {
      */
     etapes: Array<string>;
     /**
-     * Personnes qui peuvent décider maintenant, cinq au plus. Vide hors de « a_valider ».
+     * Personnes qui peuvent décider maintenant, cinq au plus. Un remplaçant y est écrit « Awa (pour Mariam) ». Vide hors de « a_valider ».
      */
     attend: Array<string>;
     /**
@@ -269,6 +336,10 @@ export type Demande = {
      * Pourquoi elle ne peut pas décider, si la demande est à valider.
      */
     refus: string | null;
+    /**
+     * Nom de la personne absente à la place de qui elle déciderait, ou null.
+     */
+    remplace: string | null;
 };
 
 export type Geste = 'valide' | 'renvoie' | 'refuse' | 'reprend' | 'rouvre';
@@ -286,6 +357,10 @@ export type Decision = {
     motif: string | null;
     le: string;
     par: string | null;
+    /**
+     * Nom de la personne absente qu'elle remplaçait, ou null.
+     */
+    a_la_place_de: string | null;
 };
 
 export type DecisionSaisie = {
@@ -403,6 +478,8 @@ export type Element = string;
 
 export type Demande2 = string;
 
+export type Remplacement2 = string;
+
 export type ListerLesCircuitsData = {
     body?: never;
     path?: never;
@@ -459,6 +536,83 @@ export type ChercherDecideursResponses = {
 };
 
 export type ChercherDecideursResponse = ChercherDecideursResponses[keyof ChercherDecideursResponses];
+
+export type ListerLesRemplacementsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/validation/remplacements';
+};
+
+export type ListerLesRemplacementsErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type ListerLesRemplacementsError = ListerLesRemplacementsErrors[keyof ListerLesRemplacementsErrors];
+
+export type ListerLesRemplacementsResponses = {
+    /**
+     * Les remplacements, le premier à commencer d'abord.
+     */
+    200: Remplacements;
+};
+
+export type ListerLesRemplacementsResponse = ListerLesRemplacementsResponses[keyof ListerLesRemplacementsResponses];
+
+export type ChoisirUnRemplacantData = {
+    body: RemplacementSaisi;
+    path?: never;
+    query?: never;
+    url: '/api/validation/remplacements';
+};
+
+export type ChoisirUnRemplacantErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type ChoisirUnRemplacantError = ChoisirUnRemplacantErrors[keyof ChoisirUnRemplacantErrors];
+
+export type ChoisirUnRemplacantResponses = {
+    /**
+     * Le remplacement.
+     */
+    201: Remplacement;
+};
+
+export type ChoisirUnRemplacantResponse = ChoisirUnRemplacantResponses[keyof ChoisirUnRemplacantResponses];
+
+export type RetirerUnRemplacantData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/validation/remplacements/{id}';
+};
+
+export type RetirerUnRemplacantErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type RetirerUnRemplacantError = RetirerUnRemplacantErrors[keyof RetirerUnRemplacantErrors];
+
+export type RetirerUnRemplacantResponses = {
+    /**
+     * Il est retiré.
+     */
+    204: void;
+};
+
+export type RetirerUnRemplacantResponse = RetirerUnRemplacantResponses[keyof RetirerUnRemplacantResponses];
 
 export type ReglerCircuitData = {
     body: CircuitSaisi;

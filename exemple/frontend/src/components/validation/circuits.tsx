@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePersonne } from "@/components/connecte";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
+import { Remplacants } from "@/components/validation/remplacants";
 import { FenetreDeReglage } from "@/components/validation/reglage";
 import { EtapesDuCircuit } from "@/components/validation/resume";
 import { VersionsDuCircuit } from "@/components/validation/versions";
@@ -123,6 +124,7 @@ export function Circuits() {
           ))}
         </ul>
       )}
+      <Remplacants autres />
       {ouverte?.genre === "reglage" && lus && (
         <FenetreDeReglage
           circuit={ouverte.circuit}

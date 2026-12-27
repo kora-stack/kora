@@ -123,11 +123,14 @@ describe("Pendant une panne de la base", () => {
     expect(await screen.findByRole("heading", { name: "Double authentification" })).toBeDefined();
     expect(screen.queryByText(/reviendra avec la base/)).toBeNull();
     // La liste des navigateurs vient de la base : elle n'est demandée qu'à son retour.
-    expect(essai.recues.map(([demande]) => demande)).toEqual([
+    // Celle des remplaçants aussi, si un module du projet suit un circuit de validation.
+    const demandes = essai.recues.map(([demande]) => demande);
+    expect(demandes.filter((demande) => !demande.includes("/validation/"))).toEqual([
       "GET /api/session",
       "GET /api/session",
       "GET /api/compte/sessions",
     ]);
+    expect(demandes.lastIndexOf("GET /api/session")).toBe(1);
   });
 
   it("la page de connexion le dit, sans effacer la saisie", async () => {

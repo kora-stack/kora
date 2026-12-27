@@ -12,10 +12,12 @@ import { Preuve } from "@/components/compte/preuve";
 import { usePersonne } from "@/components/connecte";
 import { Alerte } from "@/components/ui/alerte";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Remplacants } from "@/components/validation/remplacants";
+import { MODULES } from "@/modules/registre";
 
 /**
- * Tout ce qu'une personne règle elle-même : double authentification, mot de passe et
- * sessions ouvertes. À placer sous `Connecte`.
+ * Tout ce qu'une personne règle elle-même : double authentification, mot de passe, qui la
+ * remplace et sessions ouvertes. À placer sous `Connecte`.
  *
  * @returns Les cartes, l'une sous l'autre.
  */
@@ -58,6 +60,9 @@ export function MonCompte() {
           }}
         />
       </div>
+      {!secours && !protectionManquante && MODULES.some(({ circuit }) => circuit) && (
+        <Remplacants />
+      )}
       {!secours && <Navigateurs key={changements} />}
     </Preuve>
   );

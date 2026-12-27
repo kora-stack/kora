@@ -24,8 +24,8 @@ paths:
   /api/validation/decideurs:
     get:
       operationId: chercherDecideurs
-      summary: Cherche des personnes, pour les choisir dans une étape.
-      description: Demande le droit de régler au moins un circuit.
+      summary: Cherche des personnes, pour les choisir dans une étape ou comme remplaçant.
+      description: Demande le droit de régler au moins un circuit, ou de décider à l'une des étapes.
       parameters:
         - name: recherche
           in: query
@@ -43,6 +43,48 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Personnes" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/validation/remplacements:
+    get:
+      operationId: listerLesRemplacements
+      summary: Donne les remplacements en cours et à venir.
+      description: >-
+        Ceux où la personne est remplacée ou remplace. Tous, si elle a le droit de régler tous les
+        circuits.
+      responses:
+        "200":
+          description: Les remplacements, le premier à commencer d'abord.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Remplacements" }
+        default: { $ref: "#/components/responses/Erreur" }
+    post:
+      operationId: choisirUnRemplacant
+      summary: Fait décider une personne à la place d'une autre, pendant une absence.
+      description: >-
+        Pour soi-même, ou pour une autre personne avec le droit de régler tous les circuits. Demande
+        aussi le mot de passe, s'il a été donné il y a plus de 15 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RemplacementSaisi" }
+      responses:
+        "201":
+          description: Le remplacement.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Remplacement" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/validation/remplacements/{id}:
+    delete:
+      operationId: retirerUnRemplacant
+      summary: Arrête un remplacement. Ce qui a été décidé reste décidé.
+      description: 404 s'il ne concerne pas la personne, 403 si c'est elle qui remplace.
+      parameters: [{ $ref: "#/components/parameters/Remplacement" }]
+      responses:
+        "204":
+          description: Il est retiré.
         default: { $ref: "#/components/responses/Erreur" }
   /api/validation/circuits/{module}:
     put:
@@ -234,6 +276,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    Remplacement:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   responses:
     Erreur:
       description: Erreur.
@@ -381,6 +428,77 @@ components:
           description: Clé du rôle, ou identifiant du compte.
           type: string
         nom: { type: string }
+    Remplacements:
+      type: object
+      required: [peut_decider, tous, elements]
+      additionalProperties: false
+      properties:
+        peut_decider:
+          description: >-
+            Vrai si un circuit, ou une demande en cours, désigne la personne. Se faire remplacer lui
+            sert donc.
+          type: boolean
+        tous:
+          description: Vrai si elle peut faire remplacer n'importe qui.
+          type: boolean
+        elements:
+          type: array
+          items: { $ref: "#/components/schemas/Remplacement" }
+    Remplacement:
+      type: object
+      required: [id, absent, remplacant, moi, du, jusqu_a, choisi_par, ne_voit_pas, voit_son_equipe]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        absent:
+          description: Personne absente.
+          $ref: "#/components/schemas/Decideur"
+        remplacant:
+          description: Personne qui décide à sa place.
+          $ref: "#/components/schemas/Decideur"
+        moi: { $ref: "#/components/schemas/PlaceDansUnRemplacement" }
+        du: { type: string, format: date-time }
+        jusqu_a:
+          description: Moment où cela s'arrête, exclu.
+          type: string
+          format: date-time
+        choisi_par:
+          description: Nom de qui l'a demandé.
+          type: [string, "null"]
+        ne_voit_pas:
+          description: >-
+            Modules où la personne absente décide, et que son remplaçant n'a pas le droit de voir.
+            Il n'y décidera pas.
+          type: array
+          items: { type: string }
+        voit_son_equipe:
+          description: >-
+            Modules où la personne absente décide, et où son remplaçant ne voit que ce que son
+            équipe a ajouté. Il ne décidera que pour elle.
+          type: array
+          items: { type: string }
+    PlaceDansUnRemplacement:
+      description: Ce que la personne connectée est dans ce remplacement.
+      type: string
+      enum: [absent, remplacant, aucun]
+    RemplacementSaisi:
+      type: object
+      required: [absent, remplacant, du, jusqu_a]
+      additionalProperties: false
+      properties:
+        absent:
+          description: Personne absente. null pour soi-même.
+          type: [string, "null"]
+          format: uuid
+        remplacant: { type: string, format: uuid }
+        du:
+          description: Premier moment, dans un an au plus.
+          type: string
+          format: date-time
+        jusqu_a:
+          description: Moment où cela s'arrête, exclu. Un an après « du », au plus.
+          type: string
+          format: date-time
     EssaiSaisi:
       type: object
       required: [tranches, valeur, compte]
@@ -468,7 +586,20 @@ components:
     DemandeEnAttente:
       type: object
       required:
-        [id, titre, adresse, element, nom, champ, valeur, choix, etape, envoyee_le, envoyee_par]
+        [
+          id,
+          titre,
+          adresse,
+          element,
+          nom,
+          champ,
+          valeur,
+          choix,
+          etape,
+          envoyee_le,
+          envoyee_par,
+          remplace,
+        ]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -498,6 +629,9 @@ components:
         envoyee_par:
           description: Nom de qui l'a envoyée. null si l'application a agi seule.
           type: [string, "null"]
+        remplace:
+          description: Nom de la personne absente à la place de qui elle déciderait, ou null.
+          type: [string, "null"]
     Demande:
       type: object
       required:
@@ -520,6 +654,7 @@ components:
           decisions,
           gestes,
           refus,
+          remplace,
         ]
       additionalProperties: false
       properties:
@@ -540,7 +675,9 @@ components:
           type: array
           items: { type: string }
         attend:
-          description: Personnes qui peuvent décider maintenant, cinq au plus. Vide hors de « a_valider ».
+          description: >-
+            Personnes qui peuvent décider maintenant, cinq au plus. Un remplaçant y est écrit « Awa
+            (pour Mariam) ». Vide hors de « a_valider ».
           type: array
           items: { type: string }
         nombre:
@@ -559,6 +696,9 @@ components:
         refus:
           description: Pourquoi elle ne peut pas décider, si la demande est à valider.
           type: [string, "null"]
+        remplace:
+          description: Nom de la personne absente à la place de qui elle déciderait, ou null.
+          type: [string, "null"]
     Geste:
       type: string
       enum: [valide, renvoie, refuse, reprend, rouvre]
@@ -571,7 +711,7 @@ components:
       enum: [valide, renvoie, refuse]
     Decision:
       type: object
-      required: [etape, geste, motif, le, par]
+      required: [etape, geste, motif, le, par, a_la_place_de]
       additionalProperties: false
       properties:
         etape: { type: integer }
@@ -579,6 +719,9 @@ components:
         motif: { type: [string, "null"] }
         le: { type: string, format: date-time }
         par: { type: [string, "null"] }
+        a_la_place_de:
+          description: Nom de la personne absente qu'elle remplaçait, ou null.
+          type: [string, "null"]
     DecisionSaisie:
       type: object
       required: [geste, etape, motif]

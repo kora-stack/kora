@@ -248,7 +248,12 @@ beforeEach(() => {
   sessionStorage.clear();
   essai.recues = [];
   essai.departs = [];
-  essai.reponses = { "GET /api/session": json(CONNECTEE), "GET /api/compte/sessions": json([]) };
+  essai.reponses = {
+    "GET /api/session": json(CONNECTEE),
+    "GET /api/compte/sessions": json([]),
+    // « Mon compte » la demande dès qu'un module du projet suit un circuit de validation.
+    "GET /api/validation/remplacements": json({ peut_decider: false, tous: false, elements: [] }),
+  };
   vi.stubGlobal(
     "fetch",
     vi.fn((chemin: string, options: RequestInit = {}) => {

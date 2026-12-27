@@ -15,12 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.base.client import SessionDuClient
 from app.base.listes import PAR_PAGE, Nombre, Page, compter_les_pages, lire_page
 from app.base.modeles import Jetable
-from app.base.portees import dans_la_portee
+from app.base.portees import EQUIPE, SIENNES, Portee, dans_la_portee
 from app.base.recherche import contient, sans_accent
 from app.base.verrous import A_VALIDER, EN_PLACE
-from app.circuits import attente, demandes, essai
+from app.circuits import attente, demandes, essai, remplacants
 from app.circuits.circuit import Circuit, Circuits, reunir_les_circuits
-from app.circuits.modeles import Decision, Demande, VersionDuCircuit
+from app.circuits.modeles import Decision, Demande, Remplacement, VersionDuCircuit
 from app.circuits.regles import Etape, Regles, Tranche, ecrire, lire, lire_les_etapes
 from app.comptes.acces import DroitManquantError, LesDroits, Moi, Peut, connecte
 from app.comptes.connexion import exiger_du_texte
@@ -151,16 +151,18 @@ async def chercher_decideurs(
     session: SessionDuClient,
     circuits: LesCircuits,
     peut: Peut,
+    moi: Moi,
     recherche: Annotated[str, Query(max_length=200)] = "",
     page: Page = 1,
     nombre: Nombre = PAR_PAGE,
 ) -> contrat.Personnes:
-    """Cherche des personnes, pour les choisir dans une étape.
+    """Cherche des personnes, pour les choisir dans une étape ou comme remplaçant.
 
     Args:
         session: Session de la base.
         circuits: Les circuits de l'application.
         peut: Dit si la personne a un droit.
+        moi: Session de la personne.
         recherche: Mots du nom ou de l'adresse, avec ou sans accents.
         page: Numéro de la page.
         nombre: Nombre de personnes d'une page.
@@ -169,10 +171,13 @@ async def chercher_decideurs(
         La page des personnes trouvées. Jamais un compte désactivé.
 
     Raises:
-        ProblemeError: La personne ne règle aucun circuit.
+        ProblemeError: La personne ne règle aucun circuit, et n'y décide pas : la liste des comptes
+            ne la regarde pas.
     """
-    if not any(peut(circuit.regler) for circuit in circuits.values()):
-        raise ProblemeError(403, "Vos rôles ne vous laissent régler aucun circuit.")
+    if not any(peut(circuit.regler) for circuit in circuits.values()) and not (
+        await remplacants.decide(session, circuits, moi.compte)
+    ):
+        raise ProblemeError(403, "Vous ne réglez aucun circuit, et vous n'y décidez pas.")
     exiger_du_texte("recherche", recherche, place="query")
     voulues = (
         sa.select(Compte)
@@ -191,6 +196,103 @@ async def chercher_decideurs(
             contrat.Personne(id=compte.id, nom=compte.nom, email=compte.email) for compte in comptes
         ],
     )
+
+
+@routeur.get("/remplacements", operation_id="listerLesRemplacements", dependencies=[connecte()])
+async def lister_les_remplacements(
+    session: SessionDuClient, circuits: LesCircuits, droits: LesDroits, peut: Peut, moi: Moi
+) -> contrat.Remplacements:
+    """Donne les remplacements en cours et à venir.
+
+    Args:
+        session: Session de la base.
+        circuits: Les circuits de l'application.
+        droits: Droits des rôles du client.
+        peut: Dit si la personne a un droit.
+        moi: Session de la personne.
+
+    Returns:
+        Ceux qui la concernent, ou tous si elle peut faire remplacer n'importe qui.
+    """
+    tous = _regle_tout(circuits, peut)
+    lus = await remplacants.lister(session, pour=None if tous else moi.compte.id)
+    return contrat.Remplacements(
+        peut_decider=await remplacants.decide(session, circuits, moi.compte),
+        tous=tous,
+        elements=await _decrire_les_remplacements(session, circuits, droits, moi.compte.id, lus),
+    )
+
+
+@routeur.post(
+    "/remplacements",
+    operation_id="choisirUnRemplacant",
+    status_code=201,
+    dependencies=[connecte(preuve=True)],
+)
+async def choisir_un_remplacant(
+    session: SessionDuClient,
+    circuits: LesCircuits,
+    droits: LesDroits,
+    peut: Peut,
+    moi: Moi,
+    recu: contrat.RemplacementSaisi,
+) -> contrat.Remplacement:
+    """Fait décider une personne à la place d'une autre, pendant une absence.
+
+    Args:
+        session: Session de la base.
+        circuits: Les circuits de l'application.
+        droits: Droits des rôles du client.
+        peut: Dit si la personne a un droit.
+        moi: Session de la personne.
+        recu: Qui, et quand.
+
+    Returns:
+        Le remplacement.
+
+    Raises:
+        ProblemeError: Elle le demande pour une autre sans régler tous les circuits. Un
+            remplacement vaut pour tous : il changerait qui valide dans un module qui n'est pas à
+            elle.
+    """
+    absent = recu.absent or moi.compte.id
+    if absent != moi.compte.id and not _regle_tout(circuits, peut):
+        raise ProblemeError(
+            403,
+            "Pour faire remplacer une autre personne, il faut pouvoir régler tous les circuits.",
+        )
+    choisi = await remplacants.choisir(session, absent, recu.remplacant, recu.du, recu.jusqu_a)
+    return (await _decrire_les_remplacements(session, circuits, droits, moi.compte.id, [choisi]))[0]
+
+
+@routeur.delete(
+    "/remplacements/{id}",
+    operation_id="retirerUnRemplacant",
+    status_code=204,
+    dependencies=[connecte()],
+)
+async def retirer_un_remplacant(
+    session: SessionDuClient, circuits: LesCircuits, peut: Peut, moi: Moi, id: UUID
+) -> None:
+    """Arrête un remplacement. Ce qui a été décidé reste décidé.
+
+    Args:
+        session: Session de la base.
+        circuits: Les circuits de l'application.
+        peut: Dit si la personne a un droit.
+        moi: Session de la personne.
+        id: Le remplacement.
+
+    Raises:
+        ProblemeError: Il n'existe pas pour elle (404), ou c'est elle qui remplace (403).
+    """
+    tous = _regle_tout(circuits, peut)
+    lu = await session.scalar(sa.select(Remplacement).where(Remplacement.id == id))
+    if lu is None or not (tous or moi.compte.id in (lu.absent_id, lu.remplacant_id)):
+        raise ProblemeError(404, "Ce remplacement n'existe pas, ou plus.")
+    if not tous and lu.absent_id != moi.compte.id:
+        raise ProblemeError(403, "Seule la personne que vous remplacez peut l'arrêter.")
+    await session.delete(lu)
 
 
 @routeur.put(
@@ -405,9 +507,12 @@ async def lister_ce_qui_attend(
     """
     toutes = await attente.lister(session, circuits, droits, moi.compte)
     montrees = toutes[(page - 1) * nombre : page * nombre]
-    noms = await _nommer(session, {demande.envoyee_par for demande in montrees})
+    noms = await _nommer(
+        session, {qui for a in montrees for qui in (a.demande.envoyee_par, a.remplace)}
+    )
     elements: list[contrat.DemandeEnAttente] = []
-    for demande in montrees:
+    for attendue in montrees:
+        demande = attendue.demande
         circuit = circuits[demande.module]
         valeur, choix = _montrer_la_valeur(circuit, demande.valeur)
         elements.append(
@@ -423,6 +528,7 @@ async def lister_ce_qui_attend(
                 etape=lire_les_etapes(demande.etapes)[demande.etape - 1].nom,
                 envoyee_le=demande.envoyee_le,
                 envoyee_par=noms.get(demande.envoyee_par),
+                remplace=noms.get(attendue.remplace),
             )
         )
     return contrat.DemandesListe(
@@ -566,6 +672,83 @@ async def rouvrir(
         session, circuit, demande.id, etat=recu.etat, etape=recu.etape, motif=recu.motif
     )
     return (await _decrire(session, circuit, droits, moi.compte, [rouverte]))[0]
+
+
+def _regle_tout(circuits: Circuits, peut: Peut) -> bool:
+    """Dit si une personne règle tous les circuits, et choisit donc déjà qui valide partout.
+
+    Args:
+        circuits: Les circuits de l'application.
+        peut: Dit si la personne a un droit.
+
+    Returns:
+        Vrai si c'est le cas. Faux si aucun module ne suit de circuit.
+    """
+    return bool(circuits) and all(peut(circuit.regler) for circuit in circuits.values())
+
+
+async def _decrire_les_remplacements(
+    session: AsyncSession,
+    circuits: Circuits,
+    droits: Politique,
+    moi: UUID,
+    lus: Sequence[Remplacement],
+) -> list[contrat.Remplacement]:
+    """Met des remplacements dans la forme du contrat.
+
+    Args:
+        session: Session de la base.
+        circuits: Les circuits de l'application.
+        droits: Droits des rôles du client.
+        moi: Compte de la personne connectée.
+        lus: Les remplacements.
+
+    Returns:
+        Les remplacements, dans le même ordre.
+    """
+    if not lus:
+        return []
+    noms = await _nommer(
+        session, {qui for r in lus for qui in (r.absent_id, r.remplacant_id, r.ajoute_par)}
+    )
+    etapes = await remplacants.etapes_de(session, circuits, {r.absent_id for r in lus})
+    voulus = sa.select(Compte.id, Compte.roles).where(Compte.id.in_({r.remplacant_id for r in lus}))
+    roles = dict((await session.execute(voulus)).all())
+
+    def lisibles_par(r: Remplacement, *portees: Portee | None) -> list[str]:
+        """Cherche les modules dont le remplaçant voit les éléments d'une certaine façon.
+
+        Args:
+            r: Le remplacement.
+            *portees: Ce que son droit de lire lui montre. None s'il ne l'a pas.
+
+        Returns:
+            Leurs titres, parmi ceux où la personne absente décide.
+        """
+        vues = droits.portees(roles[r.remplacant_id])
+        return [
+            circuits[table].titre
+            for table in etapes[r.absent_id]
+            if vues.get(circuits[table].lire) in portees
+        ]
+
+    return [
+        contrat.Remplacement(
+            id=r.id,
+            absent=contrat.Decideur(id=str(r.absent_id), nom=noms[r.absent_id]),
+            remplacant=contrat.Decideur(id=str(r.remplacant_id), nom=noms[r.remplacant_id]),
+            moi=contrat.PlaceDansUnRemplacement(
+                {r.absent_id: "absent", r.remplacant_id: "remplacant"}.get(moi, "aucun")
+            ),
+            du=r.du,
+            jusqu_a=r.jusqu_a,
+            choisi_par=noms.get(r.ajoute_par),
+            # Qui ne voit que ses propres éléments n'y décide jamais : ce serait sa saisie.
+            ne_voit_pas=lisibles_par(r, None, SIENNES),
+            voit_son_equipe=lisibles_par(r, EQUIPE),
+        )
+        for r in lus
+    ]
 
 
 async def _voir(
@@ -741,7 +924,13 @@ async def _decrire(
     noms = await _nommer(
         session,
         {demande.envoyee_par for demande in lues}
-        | {decision.par for prises in decisions.values() for decision in prises}
+        | {
+            qui
+            for prises in decisions.values()
+            for decision in prises
+            for qui in (decision.par, decision.a_la_place_de)
+        }
+        | {qui for examen in examens.values() for qui in examen.remplaces.values()}
         | {compte for comptes in attendus.values() for compte in comptes[:NOMS]},
     )
     peut_rouvrir = droits.permet(moi.roles, circuit.rouvrir)
@@ -771,7 +960,12 @@ async def _decrire(
                 etat=contrat.Etat(demande.etat),
                 etape=demande.etape,
                 etapes=[etape.nom for etape in lire_les_etapes(demande.etapes)],
-                attend=[noms[compte] for compte in attendent[:NOMS]],
+                attend=[
+                    f"{noms[compte]} (pour {noms[examen.remplaces[compte]]})"
+                    if examen and compte in examen.remplaces
+                    else noms[compte]
+                    for compte in attendent[:NOMS]
+                ],
                 nombre=len(attendent),
                 envoyee_le=demande.envoyee_le,
                 envoyee_par=noms.get(demande.envoyee_par),
@@ -782,11 +976,13 @@ async def _decrire(
                         motif=decision.motif,
                         le=decision.le,
                         par=noms.get(decision.par),
+                        a_la_place_de=noms.get(decision.a_la_place_de),
                     )
                     for decision in decisions[demande.id]
                 ],
                 gestes=gestes,
                 refus=refus,
+                remplace=noms.get(examen.remplaces.get(moi.id)) if examen else None,
             )
         )
     return rendues

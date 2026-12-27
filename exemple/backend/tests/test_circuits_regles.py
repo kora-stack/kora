@@ -16,6 +16,7 @@ from app.circuits.regles import (
     SEULE,
     Etape,
     Personne,
+    Suppleance,
     Tranche,
     candidats,
     choisir,
@@ -23,6 +24,7 @@ from app.circuits.regles import (
     ecrire,
     lire,
     refus,
+    suppleants,
 )
 from app.saisie import SaisieRefuseeError
 
@@ -240,3 +242,62 @@ def test_un_plafond_sans_montant_ne_permet_rien() -> None:
     awa = uuid7()
     etape = replace(CAISSE, sa_saisie=PLAFOND, plafond=Decimal(5000))
     assert refus(etape, awa, frozenset([awa]), frozenset([awa]), "Voyage") is not None
+
+
+def test_un_remplacant_decide_pour_qui_l_etape_designe() -> None:
+    koffi, awa, fatou, yao = personne(), personne("caisse"), personne(), personne(voit=SIENNES)
+    connues: dict[UUID | None, Personne] = {p.compte: p for p in (koffi, awa, fatou, yao)}
+
+    def trouver(
+        *couples: tuple[Personne, Personne],
+        auteur: Personne = koffi,
+        choisi_par: UUID | None = None,
+    ) -> dict[UUID, UUID]:
+        """Cherche les remplaçants d'une étape que seule Awa décide.
+
+        Args:
+            *couples: Une personne absente, puis celle qui la remplace.
+            auteur: Qui a saisi l'élément.
+            choisi_par: Qui a choisi les remplaçants.
+
+        Returns:
+            Pour chaque remplaçant, qui il remplace.
+        """
+        return suppleants(
+            {awa.compte},
+            [Suppleance(absent.compte, autre.compte, choisi_par) for absent, autre in couples],
+            connues,
+            ajoute_par=auteur,
+            auteurs={auteur.compte},
+        )
+
+    assert trouver((awa, fatou)) == {fatou.compte: awa.compte}
+    # Un remplaçant n'est pas remplacé à son tour, et l'étape ne désigne pas Koffi.
+    assert trouver((fatou, koffi), (koffi, fatou)) == {}
+    # Yao ne voit que ses propres éléments.
+    assert trouver((awa, yao)) == {}
+    # Awa choisirait qui valide sa propre saisie.
+    assert trouver((awa, fatou), auteur=awa) == {}
+    # Koffi aussi, en faisant remplacer Awa.
+    assert trouver((awa, fatou), auteur=koffi, choisi_par=koffi.compte) == {}
+    assert trouver((awa, fatou), auteur=koffi, choisi_par=awa.compte) == {fatou.compte: awa.compte}
+
+
+def test_le_plafond_ne_sert_pas_a_qui_remplace() -> None:
+    awa, fatou = uuid7(), uuid7()
+    etape = replace(CAISSE, sa_saisie=PLAFOND, plafond=Decimal(100_000))
+    tous = frozenset([awa, fatou])
+    assert refus(etape, fatou, tous, frozenset([fatou]), Decimal(1), remplace=True) is not None
+    assert refus(etape, fatou, tous, frozenset(), Decimal(1), remplace=True) is None
+
+
+def test_qui_est_deja_de_l_etape_decide_en_son_nom() -> None:
+    awa, fatou = personne("caisse"), personne("caisse")
+    trouves = suppleants(
+        {awa.compte, fatou.compte},
+        [Suppleance(awa.compte, fatou.compte, None)],
+        {fatou.compte: fatou},
+        ajoute_par=None,
+        auteurs=(),
+    )
+    assert trouves == {}

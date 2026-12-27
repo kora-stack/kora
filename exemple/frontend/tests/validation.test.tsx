@@ -72,6 +72,7 @@ const ATTENDUE: DemandeEnAttente = {
   etape: "Direction",
   envoyee_le: "2026-12-26T10:00:00Z",
   envoyee_par: "Koffi",
+  remplace: null,
 };
 
 const COMPLETE: Demande = {
@@ -81,7 +82,16 @@ const COMPLETE: Demande = {
   etapes: ["Comptabilité", "Direction"],
   attend: ["Mariam"],
   nombre: 1,
-  decisions: [{ etape: 1, geste: "valide", motif: null, le: "2026-12-26T11:00:00Z", par: "Awa" }],
+  decisions: [
+    {
+      etape: 1,
+      geste: "valide",
+      motif: null,
+      le: "2026-12-26T11:00:00Z",
+      par: "Awa",
+      a_la_place_de: null,
+    },
+  ],
   gestes: ["valide", "renvoie", "refuse"],
   refus: null,
 };
@@ -386,6 +396,25 @@ describe("AValider", () => {
     await cliquer("Examiner Groupe électrogène");
     expect(await screen.findByText("Cette demande n'existe pas.")).toBeDefined();
   });
+
+  it("dit à la place de qui l'on décide, et qui a décidé pour un autre", async () => {
+    essai.reponses[LISTE] = page({ ...ATTENDUE, remplace: "Mariam" });
+    const [premiere] = COMPLETE.decisions;
+    essai.reponses[DEMANDE] = json({
+      ...COMPLETE,
+      remplace: "Mariam",
+      decisions: [{ ...premiere, a_la_place_de: "Yao" }],
+    });
+    render(
+      <Connecte>
+        <AValider />
+      </Connecte>,
+    );
+    expect(await screen.findByText(/à la place de Mariam/)).toBeDefined();
+    await cliquer("Examiner Groupe électrogène");
+    expect(await screen.findByText(/Vous décidez à la place de Mariam/)).toBeDefined();
+    expect(screen.getByText(/Awa, à la place de Yao, a validé l'étape 1/)).toBeDefined();
+  });
 });
 
 describe("FenetreDeValidation", () => {
@@ -509,6 +538,7 @@ describe("FenetreDeValidation", () => {
           motif: "Le devis manque.",
           le: COMPLETE.envoyee_le,
           par: null,
+          a_la_place_de: null,
         },
       ],
     };
@@ -568,6 +598,11 @@ describe("Circuits", () => {
   beforeEach(() => {
     connecter("depenses.lire", "depenses.regler");
     essai.reponses[CIRCUITS] = circuits();
+    essai.reponses["GET /api/validation/remplacements"] = json({
+      peut_decider: false,
+      tous: false,
+      elements: [],
+    });
   });
 
   it("résume chaque circuit, et règle celui qui ne l'est pas", async () => {

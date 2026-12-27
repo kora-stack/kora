@@ -14,6 +14,7 @@ import { envoyer } from "@/lib/api";
 import { montrerMoment } from "@/lib/champs";
 import { adresseDe } from "@/lib/recherche";
 import {
+  aLaPlaceDe,
   DEMANDES_CHANGEES,
   enumerer,
   ETATS,
@@ -112,10 +113,11 @@ export function ContenuDeLaDemande({ demande }: { demande: Demande }) {
       )}
       {decisions.length > 0 && (
         <ul aria-label="Décisions" className="flex flex-col gap-2">
-          {decisions.map(({ geste, le, par, motif, etape: ou }, rang) => (
+          {decisions.map(({ geste, le, par, a_la_place_de, motif, etape: ou }, rang) => (
             <li key={rang} className="flex flex-col gap-1 border-l-2 pl-3 wrap-anywhere">
               <span>
-                {par ?? "L'application"} {GESTES_FAITS[geste]}
+                {par ?? "L'application"}
+                {a_la_place_de && `, ${aLaPlaceDe(a_la_place_de)},`} {GESTES_FAITS[geste]}
                 {etapes.length > 1 && geste === "valide" && ` l'étape ${String(ou)}`}
                 <span className="text-muted-foreground">, {montrerMoment(le)}</span>
               </span>
@@ -197,6 +199,11 @@ export function DemandeADecider({
     <div ref={cadre} tabIndex={-1} className="flex flex-col gap-4 outline-none">
       <ContenuDeLaDemande demande={demande} />
       {demande.refus && <p className="text-sm text-muted-foreground">{demande.refus}</p>}
+      {demande.remplace && (
+        <p className="text-sm">
+          Vous décidez {aLaPlaceDe(demande.remplace)}. Votre nom sera écrit aussi.
+        </p>
+      )}
       {erreur && <Alerte genre="erreur">{erreur}</Alerte>}
       {ecrit ? (
         <Formulaire

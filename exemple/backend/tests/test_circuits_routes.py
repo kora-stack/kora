@@ -598,12 +598,11 @@ def test_chaque_geste_demande_son_droit(c: Clinique) -> None:
         visite = c[prenom]
         assert visite.get(CIRCUITS).json() == {"circuits": [], "roles": []}
         essais = [
-            visite.get(f"{VALIDATION}/decideurs"),
             visite.put(f"{CIRCUITS}/{TABLE}", json=un),
             visite.post(f"{CIRCUITS}/{TABLE}/essai", json=voulu),
             visite.get(f"{CIRCUITS}/{TABLE}/versions"),
         ]
-        assert [reponse.status_code for reponse in essais] == [403] * 4
+        assert [reponse.status_code for reponse in essais] == [403] * 3
     assert REGLER in essais[1].json()["detail"]
     # Awa voit la dépense de Koffi, sans pouvoir la modifier : elle ne l'envoie pas non plus.
     depense = c.saisir()

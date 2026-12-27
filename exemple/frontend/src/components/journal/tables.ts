@@ -125,8 +125,24 @@ export const TABLES: TableDuJournal[] = [
       motif: ["Motif", "texte"],
       nom: null,
       element_id: null,
+      a_la_place_de: ["À la place de", "lien"],
       // Des identifiants : « kora audit » les montre.
       candidats: null,
+    },
+  },
+  {
+    table: "remplacements",
+    titre: "Circuits",
+    nom: "remplacant_id",
+    phrases: {
+      ajoute: "a choisi {nom} pour remplacer {fiche}",
+      supprime: "a arrêté le remplacement de {fiche} par {nom}",
+    },
+    champs: {
+      absent_id: null,
+      remplacant_id: null,
+      du: ["Du", "moment"],
+      jusqu_a: ["Jusqu'à", "moment"],
     },
   },
   // Pas une table : ce que fait « kora-wrapper », sur le serveur, hors de l'application.

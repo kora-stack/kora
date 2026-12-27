@@ -15,10 +15,10 @@ Example:
         choisir(regles, Decimal(800_000))  # Comptabilité, puis Direction
 """
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -101,6 +101,20 @@ class Personne:
     roles: frozenset[str]
     equipes: frozenset[UUID]
     voit: Portee | None
+
+
+class Suppleance(NamedTuple):
+    """Un remplacement en cours.
+
+    Attributes:
+        absent: Compte de la personne absente.
+        remplacant: Compte de celle qui décide à sa place.
+        choisi_par: Compte de qui l'a choisie. None si c'est l'application.
+    """
+
+    absent: UUID
+    remplacant: UUID
+    choisi_par: UUID | None
 
 
 _REGLES = TypeAdapter[Regles](Regles)
@@ -287,6 +301,41 @@ def candidats(
     )
 
 
+def suppleants(
+    designes: Collection[UUID],
+    remplacements: Iterable[Suppleance],
+    personnes: Mapping[UUID | None, Personne],
+    *,
+    ajoute_par: Personne | None,
+    auteurs: Collection[UUID],
+) -> dict[UUID, UUID]:
+    """Cherche qui décide à la place d'une personne absente.
+
+    Args:
+        designes: Comptes que « candidats » a trouvés.
+        remplacements: Ceux qui sont en cours.
+        personnes: Au moins celles qui remplacent, par compte.
+        ajoute_par: Qui a ajouté l'élément. None si c'est l'application.
+        auteurs: Comptes de ceux qui ont ajouté, modifié ou envoyé l'élément.
+
+    Returns:
+        Pour chaque remplaçant, la personne qu'il remplace. Celui que l'étape désigne déjà décide
+        en son propre nom, et n'y est pas. Celui qui ne remplace qu'un auteur, ou qu'un auteur a
+        choisi, non plus : cet auteur choisirait qui valide sa propre saisie.
+    """
+    trouves: dict[UUID, UUID] = {}
+    for absent, remplacant, choisi_par in remplacements:
+        if (
+            absent in designes
+            and absent not in auteurs
+            and choisi_par not in auteurs
+            and remplacant not in designes
+            and _voit(personnes[remplacant], ajoute_par)
+        ):
+            trouves.setdefault(remplacant, absent)
+    return trouves
+
+
 def _ensemble(personne: Personne, autre: Personne | None) -> bool:
     """Dit si deux personnes partagent une équipe.
 
@@ -329,15 +378,19 @@ def refus(
     peuvent: Collection[UUID],
     auteurs: Collection[UUID],
     valeur: Valeur | None,
+    *,
+    remplace: bool = False,
 ) -> str | None:
     """Dit pourquoi une personne ne peut pas décider à une étape.
 
     Args:
         etape: L'étape en cours.
         compte: Le compte de la personne.
-        peuvent: Comptes que « candidats » a trouvés.
+        peuvent: Comptes que « candidats » et « suppleants » ont trouvés.
         auteurs: Comptes de ceux qui ont ajouté, modifié ou envoyé l'élément.
         valeur: Montant ou choix de l'élément.
+        remplace: Vrai si elle décide à la place d'une autre. Le plafond de l'étape est accordé à
+            ceux qu'elle désigne : il ne sert pas à qui les remplace.
 
     Returns:
         La raison, prête à montrer, ou None si elle peut décider.
@@ -351,6 +404,8 @@ def refus(
         if all(autre in auteurs for autre in peuvent):
             return None
         return "Vous avez saisi cet élément, et une autre personne peut décider."
+    if remplace:
+        return "Vous avez saisi cet élément : une autre personne doit décider."
     if (
         etape.sa_saisie == PLAFOND
         and isinstance(valeur, Decimal)

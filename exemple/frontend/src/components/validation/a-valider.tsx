@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { FenetreDeLaDemande } from "@/components/validation/demande";
 import type { DemandeEnAttente } from "@/contrats/validation";
 import { montrerMoment } from "@/lib/champs";
-import { montrerLaValeur } from "@/lib/validation";
+import { aLaPlaceDe, montrerLaValeur } from "@/lib/validation";
 
 /**
  * Tout ce qui attend la décision de la personne, tous modules ensemble, le plus ancien d'abord.
@@ -39,6 +39,7 @@ export function AValider() {
               <span className="text-xs text-muted-foreground">
                 Étape « {attendue.etape} » · envoyée {montrerMoment(attendue.envoyee_le)} par{" "}
                 {attendue.envoyee_par ?? "l'application"}
+                {attendue.remplace && ` · ${aLaPlaceDe(attendue.remplace)}`}
               </span>
             </span>
             <Button

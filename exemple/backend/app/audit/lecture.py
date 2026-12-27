@@ -19,6 +19,7 @@ from app.base.audit import TableSuivie, Trace, tables_suivies
 from app.base.listes import PAR_PAGE, compter_les_pages, lire_page
 from app.base.recherche import contient, sans_accent
 from app.base.tables import citer
+from app.circuits.modeles import Remplacement
 from app.comptes.modeles import Compte, RoleDuCompte
 from app.contrats.journal import (
     GesteDuJournal,
@@ -53,7 +54,8 @@ _NOMS_DU_JOUR = sa.text("""
         select a.nom from audit a
         where a.element = cast(t.nom as uuid) and a.nom <> ''
             and a.source = case t.source
-                when 'membres_des_equipes' then 'equipes' else 'roles' end
+                when 'membres_des_equipes' then 'equipes'
+                when 'remplacements' then 'comptes' else 'roles' end
             and a.le <= t.le
         order by a.le desc limit 1
     ) from audit t where t.id = any(cast(:ids as uuid[]))
@@ -62,8 +64,10 @@ _NOMS_DU_JOUR = sa.text("""
 _GROUPES = {
     RoleDuCompte.__tablename__: Role.__tablename__,
     MembreDeLEquipe.__tablename__: Equipe.__tablename__,
+    Remplacement.__tablename__: COMPTES,
 }
-"""Tables dont une ligne met une personne dans un groupe, et la table qui nomme ce groupe."""
+"""Tables dont une ligne relie une personne à un groupe ou à une autre, et la table qui nomme
+l'autre bout."""
 
 _LIENS_RETIRES = {COMPTES: {"role_id": Role.__tablename__}}
 """Colonnes qui n'existent plus, et la table que désignent leurs valeurs dans d'anciennes lignes.
@@ -336,7 +340,8 @@ def _nom(trace: Trace, qui: Mapping[UUID, str], phrases: Mapping[str, str]) -> s
 def _groupe_nomme(trace: Trace) -> Designe | None:
     """Trouve le rôle ou l'équipe qu'une ligne donne à une personne, ou lui retire.
 
-    Le journal en garde la clé : « membre » se lit, un identifiant non.
+    Ou la personne qui en remplace une autre. Le journal en garde la clé : « membre » se lit, un
+    identifiant non.
 
     Args:
         trace: La ligne.

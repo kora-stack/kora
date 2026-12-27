@@ -84,6 +84,35 @@ class Decideur(Forme):
     nom: str
 
 
+class PlaceDansUnRemplacement(StrEnum):
+    """
+    Ce que la personne connectée est dans ce remplacement.
+    """
+
+    absent = 'absent'
+    remplacant = 'remplacant'
+    aucun = 'aucun'
+
+
+class RemplacementSaisi(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    absent: UUID | None
+    """
+    Personne absente. null pour soi-même.
+    """
+    remplacant: UUID
+    du: AwareDatetime
+    """
+    Premier moment, dans un an au plus.
+    """
+    jusqu_a: AwareDatetime
+    """
+    Moment où cela s'arrête, exclu. Un an après « du », au plus.
+    """
+
+
 class EtapeEssayee(Forme):
     model_config = ConfigDict(
         extra='forbid',
@@ -145,6 +174,10 @@ class DemandeEnAttente(Forme):
     """
     Nom de qui l'a envoyée. null si l'application a agi seule.
     """
+    remplace: str | None
+    """
+    Nom de la personne absente à la place de qui elle déciderait, ou null.
+    """
 
 
 class Geste(StrEnum):
@@ -183,6 +216,10 @@ class Decision(Forme):
     motif: str | None
     le: AwareDatetime
     par: str | None
+    a_la_place_de: str | None
+    """
+    Nom de la personne absente qu'elle remplaçait, ou null.
+    """
 
 
 class DecisionSaisie(Forme):
@@ -241,6 +278,39 @@ class Personnes(Forme):
     total: int
     pages: int
     elements: list[Personne]
+
+
+class Remplacement(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: UUID
+    absent: Decideur
+    """
+    Personne absente.
+    """
+    remplacant: Decideur
+    """
+    Personne qui décide à sa place.
+    """
+    moi: PlaceDansUnRemplacement
+    du: AwareDatetime
+    jusqu_a: AwareDatetime
+    """
+    Moment où cela s'arrête, exclu.
+    """
+    choisi_par: str | None
+    """
+    Nom de qui l'a demandé.
+    """
+    ne_voit_pas: list[str]
+    """
+    Modules où la personne absente décide, et que son remplaçant n'a pas le droit de voir. Il n'y décidera pas.
+    """
+    voit_son_equipe: list[str]
+    """
+    Modules où la personne absente décide, et où son remplaçant ne voit que ce que son équipe a ajouté. Il ne décidera que pour elle.
+    """
 
 
 class EssaiSaisi(Forme):
@@ -306,7 +376,7 @@ class Demande(Forme):
     """
     attend: list[str]
     """
-    Personnes qui peuvent décider maintenant, cinq au plus. Vide hors de « a_valider ».
+    Personnes qui peuvent décider maintenant, cinq au plus. Un remplaçant y est écrit « Awa (pour Mariam) ». Vide hors de « a_valider ».
     """
     nombre: int
     """
@@ -325,6 +395,10 @@ class Demande(Forme):
     refus: str | None
     """
     Pourquoi elle ne peut pas décider, si la demande est à valider.
+    """
+    remplace: str | None
+    """
+    Nom de la personne absente à la place de qui elle déciderait, ou null.
     """
 
 
@@ -368,6 +442,21 @@ class CircuitSaisi(Forme):
     Version que la page montrait. 0 pour un premier réglage.
     """
     tranches: Annotated[list[Tranche], Field(max_length=100)]
+
+
+class Remplacements(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    peut_decider: bool
+    """
+    Vrai si un circuit, ou une demande en cours, désigne la personne. Se faire remplacer lui sert donc.
+    """
+    tous: bool
+    """
+    Vrai si elle peut faire remplacer n'importe qui.
+    """
+    elements: list[Remplacement]
 
 
 class ElementDansSonCircuit(Forme):

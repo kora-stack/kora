@@ -67,6 +67,7 @@ export function aideDeLaValidation(
       aSavoir: [
         "Ce qui est envoyé, puis validé ou refusé, ne se modifie plus. Renvoyé, repris ou rouvert, il redevient modifiable.",
         "Vous pouvez reprendre votre demande tant que personne n'a décidé.",
+        "Vous vous absentez ? Choisissez dans « Mon compte » qui valide à votre place.",
         "Renvoyer et refuser demandent d'écrire pourquoi.",
       ],
     },

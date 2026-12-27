@@ -234,7 +234,7 @@ export type RenommerEquipeResponses = {
 
 export type RenommerEquipeResponse = RenommerEquipeResponses[keyof RenommerEquipeResponses];
 
-export type ListerMembresData = {
+export type ListerLesMembresData = {
     body?: never;
     path: {
         equipe_id: string;
@@ -252,23 +252,23 @@ export type ListerMembresData = {
     url: '/api/equipes/{equipe_id}/membres';
 };
 
-export type ListerMembresErrors = {
+export type ListerLesMembresErrors = {
     /**
      * Erreur.
      */
     default: Probleme;
 };
 
-export type ListerMembresError = ListerMembresErrors[keyof ListerMembresErrors];
+export type ListerLesMembresError = ListerLesMembresErrors[keyof ListerLesMembresErrors];
 
-export type ListerMembresResponses = {
+export type ListerLesMembresResponses = {
     /**
      * La page demandée. Vide si elle vient après la dernière.
      */
     200: Membres;
 };
 
-export type ListerMembresResponse = ListerMembresResponses[keyof ListerMembresResponses];
+export type ListerLesMembresResponse = ListerLesMembresResponses[keyof ListerLesMembresResponses];
 
 export type RetirerMembreData = {
     body?: never;

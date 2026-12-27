@@ -331,6 +331,9 @@ def suivre_un_circuit(table: str, *, libres: Sequence[str] = ()) -> None:
     À appeler dans une migration, après « suivre_les_changements » et « tenir_le_journal » : le
     journal dit qui a saisi l'élément, donc qui ne peut pas le valider seul.
 
+    Pour changer « libres » plus tard, appelez-la de nouveau dans une autre migration, avec toutes
+    les colonnes libres : la liste remplace celle d'avant. Les demandes en cours restent.
+
     Args:
         table: Nom de la table du module.
         libres: Colonnes qui changent encore une fois l'élément validé, comme « payee_le ». N'y
@@ -361,8 +364,8 @@ def suivre_un_circuit(table: str, *, libres: Sequence[str] = ()) -> None:
     op.execute(AUTEURS)
     noms = "{" + ",".join(citer(colonne) for colonne in libres) + "}"
     op.execute(
-        f"create trigger kora_circuit before update or delete on {citer(table)} for each row "
-        f"execute function public.kora_circuit({texte_sql(table)}, {texte_sql(noms)})"
+        f"create or replace trigger kora_circuit before update or delete on {citer(table)} "
+        f"for each row execute function public.kora_circuit({texte_sql(table)}, {texte_sql(noms)})"
     )
 
 

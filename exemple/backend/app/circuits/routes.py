@@ -124,7 +124,7 @@ def _a_regler(circuit: LeCircuit, moi: Moi, droits: LesDroits) -> Circuit:
 ARegler = Annotated[Circuit, Depends(_a_regler)]
 
 
-@routeur.get("/circuits", operation_id="listerCircuits", dependencies=[connecte()])
+@routeur.get("/circuits", operation_id="listerLesCircuits", dependencies=[connecte()])
 async def lister_circuits(
     session: SessionDuClient, circuits: LesCircuits, droits: LesDroits, peut: Peut
 ) -> contrat.Circuits:
@@ -254,7 +254,7 @@ async def essayer_circuit(
 
 @routeur.get(
     "/circuits/{module}/versions",
-    operation_id="listerVersionsDuCircuit",
+    operation_id="listerLesVersionsDuCircuit",
     dependencies=[connecte()],
 )
 async def lister_versions(
@@ -381,7 +381,7 @@ async def envoyer(
     return (await _decrire(session, circuit, droits, moi.compte, [demande]))[0]
 
 
-@routeur.get("/demandes", operation_id="listerCeQuiAttend", dependencies=[connecte()])
+@routeur.get("/demandes", operation_id="lireCeQuiAttend", dependencies=[connecte()])
 async def lister_ce_qui_attend(
     session: SessionDuClient,
     circuits: LesCircuits,

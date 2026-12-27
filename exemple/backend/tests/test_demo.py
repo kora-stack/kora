@@ -12,6 +12,7 @@ from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
+from alembic import op
 from fastapi import APIRouter
 from sqlalchemy.orm import Mapped
 
@@ -25,6 +26,7 @@ from app.base.tables import (
     relier,
     suivre_les_changements,
 )
+from app.base.verrous import VERROUILLE
 from app.comptes.acces import droit
 from app.comptes.modeles import SessionOuverte
 from app.droits.catalogue import Droit
@@ -350,19 +352,28 @@ def fait(module: str, ajoutes: int = 0, presents: int = 0, raison: str = "") -> 
     return {"module": module, "ajoutes": ajoutes, "presents": presents, "raison": raison}
 
 
-def efface(module: str, retires: int = 0, gardes: int = 0, raison: str = "") -> dict[str, Any]:
+def efface(
+    module: str, retires: int = 0, gardes: int = 0, raison: str = "", *, tenus: int = 0
+) -> dict[str, Any]:
     """Écrit ce que « effacer » devrait rendre d'un module.
 
     Args:
         module: Son titre.
         retires: Combien d'exemples retirés.
-        gardes: Combien d'exemples gardés.
+        gardes: Combien d'exemples gardés, parce qu'un autre élément les désigne.
         raison: Pourquoi rien n'a été fait.
+        tenus: Combien d'exemples gardés, parce qu'ils sont envoyés ou validés.
 
     Returns:
         Ce compte rendu.
     """
-    return {"module": module, "retires": retires, "gardes": gardes, "raison": raison}
+    return {
+        "module": module,
+        "retires": retires,
+        "gardes": gardes,
+        "tenus": tenus,
+        "raison": raison,
+    }
 
 
 def test_les_modules_viennent_apres_ceux_qu_ils_designent(projet: Path) -> None:
@@ -439,6 +450,30 @@ def test_un_exemple_modifie_ou_jete_part_aussi(projet: Path, base_a_jour: Adress
     assert demander(projet, base_a_jour, "remplir", *seulement) == [fait("Clients", presents=2)]
     assert demander(projet, base_a_jour, "effacer") == [efface("Clients", 2)]
     assert demander(projet, base_a_jour, "effacer") == []
+
+
+def test_un_exemple_valide_reste(projet: Path, base_a_jour: Adresses) -> None:
+    dans_la_base(base_a_jour, inscrire)
+    demander(projet, base_a_jour, "remplir", "--nombre", "3")
+
+    def verrouiller() -> None:
+        """Tient une facture, comme le fait son circuit de validation une fois validée."""
+        op.execute(f"""
+            create function tenir() returns trigger language plpgsql as $$ begin
+                raise exception 'validée' using errcode = '{VERROUILLE}', detail = 'validee';
+            end $$
+        """)
+        op.execute(f"""
+            create trigger tenir before delete on {FACTURES}
+            for each row when (old.numero like '%002') execute function tenir()
+        """)
+
+    jouer(base_a_jour, verrouiller)
+    # Le client qu'elle désigne reste avec elle. Les autres partent.
+    assert demander(projet, base_a_jour, "effacer") == [
+        efface("Factures", 2, tenus=1),
+        efface("Clients", 2, 1),
+    ]
 
 
 def test_un_refus_du_module_est_dit(

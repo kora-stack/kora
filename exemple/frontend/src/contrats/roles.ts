@@ -354,7 +354,7 @@ export type PrevoirRoleResponses = {
 
 export type PrevoirRoleResponse = PrevoirRoleResponses[keyof PrevoirRoleResponses];
 
-export type ListerVersionsData = {
+export type ListerLesVersionsData = {
     body?: never;
     path: {
         cle: string;
@@ -363,20 +363,20 @@ export type ListerVersionsData = {
     url: '/api/roles/{cle}/versions';
 };
 
-export type ListerVersionsErrors = {
+export type ListerLesVersionsErrors = {
     /**
      * Erreur.
      */
     default: Probleme;
 };
 
-export type ListerVersionsError = ListerVersionsErrors[keyof ListerVersionsErrors];
+export type ListerLesVersionsError = ListerLesVersionsErrors[keyof ListerLesVersionsErrors];
 
-export type ListerVersionsResponses = {
+export type ListerLesVersionsResponses = {
     /**
      * Les versions.
      */
     200: Array<VersionDuRole>;
 };
 
-export type ListerVersionsResponse = ListerVersionsResponses[keyof ListerVersionsResponses];
+export type ListerLesVersionsResponse = ListerLesVersionsResponses[keyof ListerLesVersionsResponses];

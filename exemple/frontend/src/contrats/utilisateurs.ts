@@ -196,30 +196,30 @@ export type InviterUtilisateurResponses = {
 
 export type InviterUtilisateurResponse = InviterUtilisateurResponses[keyof InviterUtilisateurResponses];
 
-export type ListerRolesADonnerData = {
+export type ListerLesRolesADonnerData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/api/utilisateurs/roles';
 };
 
-export type ListerRolesADonnerErrors = {
+export type ListerLesRolesADonnerErrors = {
     /**
      * Erreur.
      */
     default: Probleme;
 };
 
-export type ListerRolesADonnerError = ListerRolesADonnerErrors[keyof ListerRolesADonnerErrors];
+export type ListerLesRolesADonnerError = ListerLesRolesADonnerErrors[keyof ListerLesRolesADonnerErrors];
 
-export type ListerRolesADonnerResponses = {
+export type ListerLesRolesADonnerResponses = {
     /**
      * Les rôles qui ne donnent aucun droit que l'on n'a pas.
      */
     200: Array<RoleADonner>;
 };
 
-export type ListerRolesADonnerResponse = ListerRolesADonnerResponses[keyof ListerRolesADonnerResponses];
+export type ListerLesRolesADonnerResponse = ListerLesRolesADonnerResponses[keyof ListerLesRolesADonnerResponses];
 
 export type ChangerRolesData = {
     body: ChangementDeRoles;

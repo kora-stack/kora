@@ -403,30 +403,30 @@ export type Element = string;
 
 export type Demande2 = string;
 
-export type ListerCircuitsData = {
+export type ListerLesCircuitsData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/api/validation/circuits';
 };
 
-export type ListerCircuitsErrors = {
+export type ListerLesCircuitsErrors = {
     /**
      * Erreur.
      */
     default: Probleme;
 };
 
-export type ListerCircuitsError = ListerCircuitsErrors[keyof ListerCircuitsErrors];
+export type ListerLesCircuitsError = ListerLesCircuitsErrors[keyof ListerLesCircuitsErrors];
 
-export type ListerCircuitsResponses = {
+export type ListerLesCircuitsResponses = {
     /**
      * Un circuit par module, dans l'ordre des modules. Aucun si elle n'en règle pas.
      */
     200: Circuits;
 };
 
-export type ListerCircuitsResponse = ListerCircuitsResponses[keyof ListerCircuitsResponses];
+export type ListerLesCircuitsResponse = ListerLesCircuitsResponses[keyof ListerLesCircuitsResponses];
 
 export type ChercherDecideursData = {
     body?: never;
@@ -520,7 +520,7 @@ export type EssayerCircuitResponses = {
 
 export type EssayerCircuitResponse = EssayerCircuitResponses[keyof EssayerCircuitResponses];
 
-export type ListerVersionsDuCircuitData = {
+export type ListerLesVersionsDuCircuitData = {
     body?: never;
     path: {
         /**
@@ -532,23 +532,23 @@ export type ListerVersionsDuCircuitData = {
     url: '/api/validation/circuits/{module}/versions';
 };
 
-export type ListerVersionsDuCircuitErrors = {
+export type ListerLesVersionsDuCircuitErrors = {
     /**
      * Erreur.
      */
     default: Probleme;
 };
 
-export type ListerVersionsDuCircuitError = ListerVersionsDuCircuitErrors[keyof ListerVersionsDuCircuitErrors];
+export type ListerLesVersionsDuCircuitError = ListerLesVersionsDuCircuitErrors[keyof ListerLesVersionsDuCircuitErrors];
 
-export type ListerVersionsDuCircuitResponses = {
+export type ListerLesVersionsDuCircuitResponses = {
     /**
      * Les versions.
      */
     200: Array<VersionDuCircuit>;
 };
 
-export type ListerVersionsDuCircuitResponse = ListerVersionsDuCircuitResponses[keyof ListerVersionsDuCircuitResponses];
+export type ListerLesVersionsDuCircuitResponse = ListerLesVersionsDuCircuitResponses[keyof ListerLesVersionsDuCircuitResponses];
 
 export type LireLeCircuitDeLElementData = {
     body?: never;
@@ -617,7 +617,7 @@ export type EnvoyerPourValidationResponses = {
 
 export type EnvoyerPourValidationResponse = EnvoyerPourValidationResponses[keyof EnvoyerPourValidationResponses];
 
-export type ListerCeQuiAttendData = {
+export type LireCeQuiAttendData = {
     body?: never;
     path?: never;
     query?: {
@@ -630,23 +630,23 @@ export type ListerCeQuiAttendData = {
     url: '/api/validation/demandes';
 };
 
-export type ListerCeQuiAttendErrors = {
+export type LireCeQuiAttendErrors = {
     /**
      * Erreur.
      */
     default: Probleme;
 };
 
-export type ListerCeQuiAttendError = ListerCeQuiAttendErrors[keyof ListerCeQuiAttendErrors];
+export type LireCeQuiAttendError = LireCeQuiAttendErrors[keyof LireCeQuiAttendErrors];
 
-export type ListerCeQuiAttendResponses = {
+export type LireCeQuiAttendResponses = {
     /**
      * Une page, la plus ancienne demande d'abord.
      */
     200: DemandesListe;
 };
 
-export type ListerCeQuiAttendResponse = ListerCeQuiAttendResponses[keyof ListerCeQuiAttendResponses];
+export type LireCeQuiAttendResponse = LireCeQuiAttendResponses[keyof LireCeQuiAttendResponses];
 
 export type LireLaDemandeData = {
     body?: never;

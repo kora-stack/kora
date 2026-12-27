@@ -214,7 +214,7 @@ async def prevoir_role(
 
 
 @routeur.get(
-    "/roles/{cle}/versions", operation_id="listerVersions", dependencies=[droit(GERER_LES_ROLES)]
+    "/roles/{cle}/versions", operation_id="listerLesVersions", dependencies=[droit(GERER_LES_ROLES)]
 )
 async def lister_versions(
     cle: str, session: SessionDuClient, moi: Moi, droits: LesDroits

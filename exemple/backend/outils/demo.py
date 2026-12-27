@@ -33,12 +33,13 @@ import sqlalchemy as sa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app import horloge
 from app.base.connexion import Base
 from app.base.corbeille import ouvrir_la_corbeille
 from app.base.portees import sans_limite
+from app.base.verrous import refus_du_verrou
 from app.comptes import sessions
 from app.comptes.acces import nom_du_cookie
 from app.comptes.jetons import empreinte
@@ -114,12 +115,14 @@ class Efface:
         module: Son nom à l'écran.
         retires: Combien d'exemples ont été retirés, corbeille comprise.
         gardes: Combien restent, parce qu'un autre élément les désigne.
+        tenus: Combien restent, parce qu'ils sont envoyés pour validation, ou validés.
         raison: Pourquoi rien n'a pu être fait. Vide sinon.
     """
 
     module: str
     retires: int = 0
     gardes: int = 0
+    tenus: int = 0
     raison: str = ""
 
 
@@ -633,9 +636,12 @@ def effacer(visite: Visite, modules: Sequence[ModuleAExemples]) -> list[Efface]:
         try:
             presents = _encore_la(visite, module)
             if presents:
-                gardes = visite.faire(partial(_retirer, visite.client, module.table, presents))
-                faits.append(Efface(module.titre, len(presents) - len(gardes), len(gardes)))
-                presents = gardes
+                gardes, tenus = visite.faire(
+                    partial(_retirer, visite.client, module.table, presents)
+                )
+                retires = len(presents) - len(gardes) - len(tenus)
+                faits.append(Efface(module.titre, retires, len(gardes), len(tenus)))
+                presents = [id for id in presents if id in gardes or id in tenus]
         # Un module changé à la main n'arrête pas les autres.
         except Exception as erreur:
             faits.append(Efface(module.titre, raison=_dire_la_faute(erreur)))
@@ -645,8 +651,10 @@ def effacer(visite: Visite, modules: Sequence[ModuleAExemples]) -> list[Efface]:
     return faits
 
 
-async def _retirer(client: UUID, nom: str, elements: Sequence[str], base: Base) -> list[str]:
-    """Efface des lignes, sauf celles qu'une autre ligne désigne.
+async def _retirer(
+    client: UUID, nom: str, elements: Sequence[str], base: Base
+) -> tuple[list[str], list[str]]:
+    """Efface des lignes, sauf celles qu'une autre désigne ou qu'un circuit de validation tient.
 
     Args:
         client: Leur client.
@@ -655,10 +663,13 @@ async def _retirer(client: UUID, nom: str, elements: Sequence[str], base: Base) 
         base: La base.
 
     Returns:
-        Les identifiants de celles qui restent.
+        Les identifiants de celles qu'une autre désigne, puis de celles qu'un circuit tient.
+
+    Raises:
+        DBAPIError: La base a refusé pour une autre raison : le module a été changé à la main.
     """
     table = sa.table(nom, sa.column("id", sa.Uuid))
-    gardes: list[str] = []
+    gardes, tenus = list[str](), list[str]()
     async with (
         base.session(client) as session,
         sans_limite(session),
@@ -668,9 +679,14 @@ async def _retirer(client: UUID, nom: str, elements: Sequence[str], base: Base) 
             try:
                 async with session.begin_nested():
                     await session.execute(sa.delete(table).where(table.c.id == UUID(id)))
-            except IntegrityError:
-                gardes.append(id)
-    return gardes
+            except DBAPIError as erreur:
+                if refus_du_verrou(erreur) is not None:
+                    tenus.append(id)
+                elif isinstance(erreur, IntegrityError):
+                    gardes.append(id)
+                else:
+                    raise
+    return gardes, tenus
 
 
 def _choisir(modules: Sequence[ModuleAExemples], voulus: Sequence[str]) -> list[ModuleAExemples]:

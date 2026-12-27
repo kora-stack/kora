@@ -53,7 +53,7 @@ paths:
         default: { $ref: "#/components/responses/Erreur" }
   /api/utilisateurs/roles:
     get:
-      operationId: listerRolesADonner
+      operationId: listerLesRolesADonner
       summary: Liste les rôles que l'on peut donner.
       responses:
         "200":

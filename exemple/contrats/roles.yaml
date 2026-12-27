@@ -101,7 +101,7 @@ paths:
         default: { $ref: "#/components/responses/Erreur" }
   /api/roles/{cle}/versions:
     get:
-      operationId: listerVersions
+      operationId: listerLesVersions
       summary: Donne les 50 dernières versions d'un rôle, la plus récente d'abord.
       description: >-
         Pour revenir à l'une d'elles, « modifierRole » reçoit son nom et ses droits : cela fait une

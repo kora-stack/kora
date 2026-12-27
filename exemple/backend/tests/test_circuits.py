@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid7
@@ -1265,6 +1266,35 @@ async def test_retirer_le_circuit_rend_les_elements_libres(
         return await session.scalar(sa.select(sa.func.count()).select_from(Demande))
 
     assert await c.par(c.koffi, restent) == 0
+
+
+@pytest.mark.anyio
+async def test_une_migration_de_plus_change_les_colonnes_libres(
+    c: Clinique, base_a_jour: Adresses
+) -> None:
+    depense = await c.saisir(c.koffi, 5_000)
+    await c.decider(c.awa, await c.envoyer(c.koffi, depense), "valide", 1)
+
+    await asyncio.to_thread(jouer, base_a_jour, lambda: suivre_un_circuit(TABLE))
+    with pytest.raises(VerrouilleError):
+        await c.changer(c.koffi, depense, payee=True)
+
+    await asyncio.to_thread(jouer, base_a_jour, lambda: suivre_un_circuit(TABLE, libres=("payee",)))
+    await c.changer(c.koffi, depense, payee=True)
+
+
+@pytest.mark.parametrize(
+    ("valeur", "dit"),
+    [
+        ("Groupe électrogène", "Groupe électrogène"),
+        (date(2026, 1, 31), "31/01/2026"),
+        (Decimal("1250000.50"), "1\u202f250\u202f000,50"),
+        (Decimal("-800.00"), "-800"),
+        (1200, "1\u202f200"),
+    ],
+)
+def test_le_nom_se_lit_comme_dans_les_pages(valeur: object, dit: str) -> None:
+    assert demandes.ecrire_le_nom(valeur) == dit
 
 
 def test_un_circuit_demande_une_table_suivie(base_a_jour: Adresses) -> None:

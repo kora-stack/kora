@@ -28,7 +28,7 @@ from pytest_bdd.gherkin_parser import Child, Scenario, get_gherkin_document
 from pytest_bdd.parser import Feature, Step
 
 from app.droits.modeles import ADMINISTRATEUR, LECTEUR, MEMBRE
-from app.erreurs import MODIFIE
+from app.erreurs import MODIFIE, VERROU
 from app.modules.registre import MODULES
 from tests.fichiers import envoyer
 from tests.scene import Scene, connecter
@@ -54,6 +54,8 @@ REFUS = {
     "faute de droit": (403, "kora:droit-necessaire"),
     "car la fiche n'existe pas": (404, None),
     "car la fiche a changé entre-temps": (409, MODIFIE),
+    # Elle attend une validation, ou l'a reçue.
+    "car la fiche ne change plus": (409, VERROU),
 }
 """Réponse attendue pour chaque raison : son numéro, et son type s'il en a un."""
 

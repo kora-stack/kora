@@ -67,7 +67,7 @@ paths:
         default: { $ref: "#/components/responses/Erreur" }
   /api/equipes/{equipe_id}/membres:
     get:
-      operationId: listerMembres
+      operationId: listerLesMembres
       summary: Liste les personnes d'une équipe, par nom.
       parameters:
         - { $ref: "#/components/parameters/Equipe" }

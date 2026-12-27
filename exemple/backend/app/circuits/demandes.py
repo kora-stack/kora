@@ -10,6 +10,7 @@ Elles agissent pour la personne de la session (« agir_pour »). Les droits d'un
 import contextlib
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Literal, cast
 from uuid import UUID
@@ -240,6 +241,32 @@ async def lire_les_etats(
     return dict.fromkeys(elements, EN_PREPARATION) | dict(lus.all())
 
 
+def ecrire_le_nom(valeur: object) -> str:
+    """Écrit le nom d'un élément comme le font les pages, pour la liste et le journal.
+
+    Args:
+        valeur: Ce qui le nomme : un texte, une date, une somme ou un nombre.
+
+    Returns:
+        Le texte à montrer.
+
+    Example:
+        Un relevé que son jour nomme::
+
+            ecrire_le_nom(date(2026, 1, 31))  # « 31/01/2026 »
+    """
+    match valeur:
+        case date():
+            return "/".join(reversed(valeur.isoformat().split("-")))
+        case int() | Decimal():
+            entier, _, centimes = f"{valeur:,}".partition(".")
+            # Comme « montrerArgent » : une espace insécable entre les milliers, et pas de « ,00 ».
+            virgule = f",{centimes:0<2}" if centimes.strip("0") else ""
+            return entier.replace(",", "\u202f") + virgule
+        case _:
+            return str(valeur)
+
+
 async def envoyer(
     session: AsyncSession, circuit: Circuit, ligne: Jetable, *, version: int | None = None
 ) -> Demande:
@@ -297,7 +324,7 @@ async def envoyer(
     demande = Demande(
         module=circuit.table,
         element_id=ligne.id,
-        nom=str(getattr(ligne, circuit.nom)),
+        nom=ecrire_le_nom(getattr(ligne, circuit.nom)),
         circuit_id=regle.id,
         etapes=ecrire_les_etapes(etapes),
         valeur=str(valeur),

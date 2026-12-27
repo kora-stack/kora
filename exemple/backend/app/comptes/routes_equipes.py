@@ -110,7 +110,7 @@ async def supprimer_equipe(equipe_id: UUID, auteur: LAuteur) -> None:
     await equipes.supprimer(auteur, equipe_id)
 
 
-@routeur.get("/{equipe_id}/membres", operation_id="listerMembres", dependencies=LECTURE)
+@routeur.get("/{equipe_id}/membres", operation_id="listerLesMembres", dependencies=LECTURE)
 async def lister_membres(
     equipe_id: UUID, session: SessionDuClient, page: Page = 1, nombre: Nombre = PAR_PAGE
 ) -> Membres:

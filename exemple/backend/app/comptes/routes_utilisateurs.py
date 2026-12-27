@@ -113,7 +113,9 @@ def _etat(compte: Compte, *, bloque: bool) -> EtatDuCompte:
     return EtatDuCompte.bloque if bloque else EtatDuCompte.actif
 
 
-@routeur.get("/roles", operation_id="listerRolesADonner", dependencies=[droit(GERER_LES_COMPTES)])
+@routeur.get(
+    "/roles", operation_id="listerLesRolesADonner", dependencies=[droit(GERER_LES_COMPTES)]
+)
 async def lister_roles_a_donner(
     session: SessionDuClient, moi: Moi, droits: LesDroits
 ) -> list[RoleADonner]:

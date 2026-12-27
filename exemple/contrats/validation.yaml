@@ -12,7 +12,7 @@ info:
 paths:
   /api/validation/circuits:
     get:
-      operationId: listerCircuits
+      operationId: listerLesCircuits
       summary: Donne les circuits que la personne a le droit de régler.
       responses:
         "200":
@@ -85,7 +85,7 @@ paths:
         default: { $ref: "#/components/responses/Erreur" }
   /api/validation/circuits/{module}/versions:
     get:
-      operationId: listerVersionsDuCircuit
+      operationId: listerLesVersionsDuCircuit
       summary: Donne les 50 dernières versions d'un circuit, la plus récente d'abord.
       parameters: [{ $ref: "#/components/parameters/Module" }]
       responses:
@@ -134,7 +134,7 @@ paths:
         default: { $ref: "#/components/responses/Erreur" }
   /api/validation/demandes:
     get:
-      operationId: listerCeQuiAttend
+      operationId: lireCeQuiAttend
       summary: Donne ce qui attend la décision de la personne, tous modules ensemble.
       parameters:
         - name: page

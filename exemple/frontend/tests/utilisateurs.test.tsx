@@ -95,9 +95,11 @@ describe("Utilisateurs", () => {
     expect(await screen.findByText("Cette adresse n'est pas correcte.")).toBeDefined();
     remplir("Adresse e-mail", "koffi@exemple.ci");
     await cliquer("Créer le lien");
-    // Le refus se lit avec les cases, et le curseur y va.
+    // Le refus se lit avec les cases, et le curseur y va juste après l'affichage.
     expect(await fenetre.findByText("Choisissez-en au moins 1.")).toBeDefined();
-    expect(document.activeElement).toBe(fenetre.getByRole("checkbox", { name: "Membre" }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(fenetre.getByRole("checkbox", { name: "Membre" }));
+    });
     fenetre.getByRole("checkbox", { name: "Membre" }).click();
     fenetre.getByRole("checkbox", { name: "Lecteur" }).click();
     await cliquer("Créer le lien");

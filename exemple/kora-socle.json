@@ -287,7 +287,7 @@
     "frontend/tests/fenetre.test.tsx": "58378732d78d6833d8ecf594aa253099cb78a8f170e605c3e44ea03603ba3270",
     "frontend/tests/formulaire.test.tsx": "d2e517f23e0c336cac2adfa32e6b6e8a388d95056142e1b57c9605f73ddb010b",
     "frontend/tests/roles.test.tsx": "486a1827fd6b13739c3f5fb16f9450deb18972fa2a46ca0a5b9d6c42208e5e1f",
-    "frontend/tests/utilisateurs.test.tsx": "49e005018b3ae51235bf963c6dff2069eb1ec53bb001c22f9c972904b235021b",
+    "frontend/tests/utilisateurs.test.tsx": "1d6607b4f7a71d6f80a31e54f26c4e7643c2db8460b331e6fbe50f40be4a9d89",
     "frontend/tsconfig.json": "835b232250f69bbd6745959868151a4c3d17553fa7023b7099461c1dabd2d872"
   },
   "originaux": {

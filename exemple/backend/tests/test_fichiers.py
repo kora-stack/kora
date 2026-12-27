@@ -2,6 +2,7 @@
 
 import asyncio
 import errno
+import json
 import os
 import time
 from collections.abc import Awaitable, Callable, Iterator
@@ -735,6 +736,41 @@ def test_un_client_ne_prend_pas_la_place_des_autres(ouvrir: Callable[..., Ouvert
         connecter(autre)
         # Un peu trop grand pour ce qui reste : refusé une fois reçu, et rien n'est gardé.
         assert envoyer(autre, PDF + b"%").status_code == 507
+        assert envoyer(autre).status_code == 201
+
+
+@pytest.mark.parametrize(("limite", "ecrite"), [(None, 0), (5_000, 5_000)])
+def test_la_limite_suivie_est_ecrite(
+    ouvrir: Callable[..., Ouverture], donnees: Path, limite: int | None, ecrite: int
+) -> None:
+    # « kora-wrapper tenant place » la lit : voir TestLimiteCommune, dans Kora.
+    with ouvrir(place_par_client=limite):
+        assert json.loads((donnees / "place.json").read_text()) == {"par_client": ecrite}
+
+
+def test_un_client_a_sa_propre_place(ouvrir: Callable[..., Ouverture], scene: Scene) -> None:
+    def donner(place: str) -> None:
+        """Règle la place d'Acme, comme « kora-wrapper tenant place ».
+
+        Args:
+            place: Octets, « 0 » sans limite, ou « null » pour suivre celle de tous.
+        """
+        ordre = f"update kora.tenants set place = {place} where identifiant = 'acme'"  # noqa: S608
+        executer(scene.adresses, ordre)
+
+    with ouvrir(place_par_client=len(PDF)) as awa:
+        connecter(awa)
+        donner(str(2 * len(PDF)))
+        assert [envoyer(awa).status_code for _ in range(3)] == [201, 201, 507]
+        # Suivi aussitôt, sans redémarrer.
+        donner("0")
+        assert envoyer(awa).status_code == 201
+        donner("null")
+        assert envoyer(awa).status_code == 507
+    donner("1")
+    # Celle d'Acme ne vaut pas pour les autres.
+    with ouvrir("globex", place_par_client=None) as autre:
+        connecter(autre)
         assert envoyer(autre).status_code == 201
 
 

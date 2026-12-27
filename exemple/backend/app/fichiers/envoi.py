@@ -327,14 +327,19 @@ class ReceptionDeFichier:
     async def _exiger_l_espace_du_client(self, taille: int) -> None:
         """Refuse un fichier qui ferait dépasser au client sa limite.
 
+        C'est la sienne s'il en a une, réglée par « kora-wrapper tenant place », sinon celle de
+        tous. Elle est relue à chaque envoi : la changer ne demande pas de redémarrer.
+
         Args:
             taille: Octets à ajouter. 0 si on ne le sait pas encore.
 
         Raises:
             EspacePleinError: Il n'a plus de place : réponse 507.
         """
-        limite = cast("Reglages", self._requete.app.state.reglages).place_par_client
+        limite = await self._session.scalar(sa.select(sa.func.public.kora_place()))
         if limite is None:
+            limite = cast("Reglages", self._requete.app.state.reglages).place_par_client
+        if not limite:
             return
         pris = await self._session.scalar(sa.select(sa.func.sum(LigneFichier.taille)))
         if int(pris or 0) + max(taille, 1) > limite:
@@ -442,9 +447,10 @@ def _lisible(octets: int) -> str:
         octets: La taille.
 
     Returns:
-        La taille en Mo, ou en Go à partir d'un Go, avec un chiffre après la virgule s'il compte.
+        La taille en Mo, en Go ou en To, avec un chiffre après la virgule s'il compte.
     """
-    unite, nom = (1024**3, "Go") if octets >= 1024**3 else (1024**2, "Mo")
+    unites = ((1024**4, "To"), (1024**3, "Go"), (1024**2, "Mo"))
+    unite, nom = next((u for u in unites if octets >= u[0]), unites[-1])
     return f"{octets / unite:.1f}".removesuffix(".0").replace(".", ",") + f" {nom}"
 
 

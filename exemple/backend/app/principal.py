@@ -20,7 +20,7 @@ from app.comptes import acces, routes, routes_equipes, routes_roles, routes_util
 from app.comptes.droits import DROITS
 from app.droits.catalogue import Catalogue, declarer
 from app.droits.politique import Politiques
-from app.fichiers import antivirus
+from app.fichiers import antivirus, place
 from app.fichiers.rangement import Attente, Disque
 from app.front import Aiguillage, creer_front
 from app.module import Module, reunir
@@ -98,6 +98,8 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
         await tenue.demarrer()
         if attente is not None:
             await asyncio.to_thread(attente.vider)
+        if reglages.donnees is not None:
+            await place.noter(reglages.donnees, reglages.place_par_client)
         await veille.demarrer()
         yield
         await veille.arreter()

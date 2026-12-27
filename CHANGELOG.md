@@ -26,6 +26,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - L'API des circuits de validation, sous `/api/validation` : régler un circuit et l'essayer, voir ce qui attend sa décision, envoyer, valider, renvoyer, refuser, reprendre et rouvrir. Un module la reçoit avec `Module(circuit=…)`, et l'application refuse de démarrer si sa table n'est pas verrouillée dans PostgreSQL. Les autres modules peuvent réagir à `Geste.VALIDE`, `REFUSE`, `RENVOYE` et `ROUVERT`. La migration `0013` garde rapide la liste de ce qui attend.
 - Les pages « À valider » et « Circuits », montrées dès qu'un module suit un circuit : ce qui attend sa décision, avec son nombre dans le menu, le réglage des étapes et son essai, les versions d'avant. `FenetreDeValidation` et `lire_les_etats` montrent où en est chaque élément dans la liste d'un module, et le journal d'audit raconte les envois et les décisions.
 - `kora module add --circuit Montant` crée un module dont chaque élément se fait valider avant de compter, selon une somme ou une liste de choix. La liste montre où en est chacun, l'élément envoyé et ses fichiers joints sont verrouillés dans PostgreSQL, et le module a ses droits « régler le circuit » et « rouvrir », ses tests et sa documentation. Sans options, la commande pose la question. L'outil `module_creer` des assistants IA reçoit aussi `circuit`.
+- `kora module circuit depenses --selon Montant` fait suivre un circuit à un module déjà créé, sans réécrire votre code : ce qui ne se place pas est montré. Les éléments déjà enregistrés sont en préparation.
 - `suivre_un_circuit` peut être rappelée dans une autre migration, pour changer les colonnes qui restent libres après l'accord, comme une date de paiement.
 - Le journal d'audit nomme « L'administrateur du serveur » pour ce qui est réglé depuis le serveur.
 - Les tests de l'application (attaques, contrats, charge) savent envoyer un vrai fichier. Un champ le demande avec `x-fichiers` dans son contrat.
@@ -38,6 +39,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- `kora test` ne dit plus une liste lente parce que le poste était occupé un instant : elle est mesurée une seconde fois avant d'être nommée.
 - Un module nommé « Membres », « Circuits » ou « Versions » passe les contrôles du projet : ses opérations portaient le même nom que celles du socle.
 - Une somme démesurée, comme `1e1000000`, reçoit « Ce nombre est trop grand » au lieu d'une erreur 500, dans tous les modules.
 - Ouvrir un fichier ne retient plus de connexion à la base pendant qu'il s'envoie : dix personnes sur une connexion lente ne privent plus les autres pages.

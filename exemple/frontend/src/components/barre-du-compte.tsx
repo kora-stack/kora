@@ -8,6 +8,7 @@ import { usePersonne } from "@/components/connecte";
 import { RechercheRapide } from "@/components/recherche-rapide";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
+import { useNombreAValider } from "@/components/validation/nombre";
 import { ancreDe } from "@/lib/aide";
 import { envoyer, ErreurApi } from "@/lib/api";
 import { effacerLesBrouillons } from "@/lib/brouillons";
@@ -15,23 +16,47 @@ import type { EntreeDeMenu } from "@/lib/menu";
 import {
   AIDE,
   aller,
+  CIRCUITS,
   COMPTE,
   CONNEXION,
   EQUIPES,
   JOURNAL,
   ROLES,
   UTILISATEURS,
+  VALIDATION,
 } from "@/lib/navigation";
 import { MODULES } from "@/modules/registre";
 
-/** Pages de la barre, avec le droit que chacune demande : celles des modules d'abord. */
-const PAGES: EntreeDeMenu[] = [
-  ...MODULES,
+/** Modules qui suivent un circuit de validation. */
+const SUIVIS = MODULES.filter(({ circuit }) => circuit);
+
+/** Pages de gestion de la barre, avec le droit que chacune demande. */
+const GESTION: EntreeDeMenu[] = [
   { adresse: UTILISATEURS, titre: "Utilisateurs", droit: "comptes.gerer" },
   { adresse: ROLES, titre: "Rôles", droit: "roles.gerer" },
   { adresse: EQUIPES, titre: "Équipes", droit: "equipes.gerer" },
   { adresse: JOURNAL, titre: "Journal", droit: "journal.lire" },
 ];
+
+/**
+ * Donne les pages de la barre : celles des modules, « À valider » si l'un d'eux suit un circuit, puis
+ * la gestion.
+ *
+ * @param peut - Dit si la personne a un droit.
+ * @returns Les pages qu'elle peut ouvrir, dans l'ordre.
+ */
+function lesPages(peut: (droit: string) => boolean): Omit<EntreeDeMenu, "droit">[] {
+  return [
+    ...MODULES.filter(({ droit }) => peut(droit)),
+    ...(SUIVIS.some(({ droit }) => peut(droit))
+      ? [{ adresse: VALIDATION, titre: "À valider" }]
+      : []),
+    ...GESTION.filter(({ droit }) => peut(droit)),
+    ...(SUIVIS.some(({ circuit }) => circuit && peut(circuit.regler))
+      ? [{ adresse: CIRCUITS, titre: "Circuits" }]
+      : []),
+  ];
+}
 
 /**
  * Pages que la personne peut ouvrir, aide, recherche rapide, lien vers son compte et bouton pour se
@@ -46,7 +71,8 @@ export function BarreDuCompte() {
   // Nul hors de Next, dans un test.
   const ici = (usePathname() as string | null) ?? location.pathname;
   // Sans la protection demandée, ces pages ramèneraient aussitôt à « Mon compte ».
-  const permises = protectionManquante ? [] : PAGES.filter(({ droit }) => peut(droit));
+  const permises = protectionManquante ? [] : lesPages(peut);
+  const aValider = useNombreAValider(permises.some(({ adresse }) => adresse === VALIDATION));
   const pages = permises.length > 0 ? [{ adresse: "/", titre: "Accueil" }, ...permises] : [];
   const [erreur, setErreur] = useState<string>();
 
@@ -104,6 +130,9 @@ export function BarreDuCompte() {
               className="underline-offset-4 not-aria-[current=page]:underline aria-[current=page]:font-semibold"
             >
               {titre}
+              {adresse === VALIDATION && aValider > 0 && (
+                <strong className="font-semibold"> ({aValider > 99 ? "99+" : aValider})</strong>
+              )}
             </Link>
           ))}
         </nav>

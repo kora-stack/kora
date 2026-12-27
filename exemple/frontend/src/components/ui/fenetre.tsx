@@ -5,6 +5,7 @@ import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
 import { useGeste } from "@/components/ui/geste";
+import { cn } from "@/lib/utils";
 
 /**
  * Fenêtre au-dessus de la page, ouverte tant qu'elle est affichée.
@@ -15,6 +16,7 @@ import { useGeste } from "@/components/ui/geste";
  *
  * @param props - Propriétés de la fenêtre.
  * @param props.titre - Titre, lu à l'ouverture.
+ * @param props.large - Vrai pour un long formulaire : la fenêtre s'élargit sur un ordinateur.
  * @param props.fermer - Appelée par la touche Échap. Elle doit retirer la fenêtre.
  * @param props.children - Le contenu.
  * @returns La fenêtre.
@@ -29,10 +31,12 @@ import { useGeste } from "@/components/ui/geste";
  */
 export function Fenetre({
   titre,
+  large = false,
   fermer,
   children,
 }: {
   titre: string;
+  large?: boolean;
   fermer: () => void;
   children: ReactNode;
 }) {
@@ -50,7 +54,10 @@ export function Fenetre({
     <dialog
       ref={fenetre}
       aria-labelledby={id}
-      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border bg-card p-5 text-card-foreground backdrop:bg-black/50"
+      className={cn(
+        "m-auto w-[calc(100%-2rem)] rounded-xl border bg-card p-5 text-card-foreground backdrop:bg-black/50",
+        large ? "max-w-2xl" : "max-w-md",
+      )}
       onCancel={(evenement) => {
         // Le choix d'un fichier, dans la fenêtre, le dit aussi quand on le ferme sans rien prendre.
         if (evenement.target !== evenement.currentTarget) return;
@@ -61,7 +68,11 @@ export function Fenetre({
       }}
       onClose={(evenement) => {
         // En développement, React ferme puis rouvre aussitôt : ce n'est pas la personne.
-        if (!evenement.currentTarget.open) fermer();
+        if (evenement.currentTarget.open) return;
+        // Échap deux fois de suite : le navigateur ferme sans demander. La page peut vouloir garder
+        // la fenêtre, pour une question ; si elle la retire, elle la referme aussi.
+        evenement.currentTarget.showModal();
+        fermer();
       }}
     >
       <div className="flex flex-col gap-4">

@@ -526,6 +526,16 @@ describe("Ligne", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("dit où en est l'élément d'un module qui suit un circuit", async () => {
+    const ouvrir = vi.fn();
+    const details = [["Montant", "0"]] as const;
+    render(<Ligne nom="F-1" details={[...details]} validation={{ etat: "À valider", ouvrir }} />);
+    const lus = screen.getAllByRole("definition").map(({ textContent }) => textContent);
+    expect(lus).toEqual(["0", "À valider"]);
+    await cliquer("Validation de F-1");
+    expect(ouvrir).toHaveBeenCalledOnce();
+  });
+
   it("dit qui a ajouté l'élément, s'il le sait", () => {
     const suivi = { ...SANS_SUIVI, ajoute_le: "2020-01-03T10:00:00Z", ajoute_par: "Awa" };
     const { rerender } = render(<Ligne nom="F-1" details={[]} suivi={suivi} feminin />);

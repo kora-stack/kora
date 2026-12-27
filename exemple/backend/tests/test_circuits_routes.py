@@ -370,7 +370,15 @@ def test_une_depense_se_regle_s_envoie_et_se_valide(c: Clinique) -> None:
     depense = c.saisir(montant=800_000)
     adresse = f"{ELEMENTS}/{depense}"
     avant = c["koffi"].get(adresse).json()
-    assert avant == {"etat": "en_preparation", "peut_envoyer": True, "demandes": []}
+    assert avant == {
+        "etat": "en_preparation",
+        "version": 1,
+        "champ": "Montant",
+        "valeur": "800000.00",
+        "choix": False,
+        "peut_envoyer": True,
+        "demandes": [],
+    }
     envoyee = c.envoyer("koffi", depense)
     assert envoyee.status_code == 201, envoyee.text
     demande = envoyee.json()
@@ -423,7 +431,7 @@ def test_un_refus_un_renvoi_une_reprise_et_une_reouverture(c: Clinique) -> None:
     assert c.attend("awa") == []
     troisieme = c.envoyer("koffi", depense).json()["id"]
     c.decider("awa", troisieme, "refuse", motif="Hors budget")
-    pourquoi = {"motif": "Refusée par erreur"}
+    pourquoi = {"etat": "refusee", "etape": 1, "motif": "Refusée par erreur"}
     interdite = c["koffi"].post(f"{DEMANDES}/{troisieme}/reouverture", json=pourquoi)
     assert interdite.status_code == 403
     assert ROUVRIR in interdite.json()["detail"]
@@ -447,11 +455,31 @@ def test_un_element_change_entre_temps_ne_part_pas(c: Clinique) -> None:
         await session.execute(sa.update(Depense).values(montant=Decimal(9), version=2))
 
     c.par("mariam", changer)
+    vue = c["koffi"].get(f"{ELEMENTS}/{depense}").json()
+    assert (vue["version"], vue["valeur"]) == (2, "9.00")
     refus = c.envoyer("koffi", depense, version=1)
     assert (refus.status_code, refus.json()["type"]) == (409, "kora:modifie-entre-temps")
     assert c.envoyer("koffi", depense, version=2).status_code == 201
     encore = c.envoyer("koffi", depense, version=2)
     assert (encore.status_code, encore.json()["type"]) == (409, "about:blank")
+
+
+def test_un_montant_vide_se_voit_avant_l_envoi(c: Clinique) -> None:
+    c.regler()
+    depense = c.saisir()
+
+    async def vider(session: AsyncSession) -> None:
+        """Retire le montant.
+
+        Args:
+            session: Session de Koffi.
+        """
+        await session.execute(sa.update(Depense).values(montant=None))
+
+    c.par("koffi", vider)
+    assert c["koffi"].get(f"{ELEMENTS}/{depense}").json()["valeur"] is None
+    refus = c.envoyer("koffi", depense)
+    assert refus.json()["erreurs"][0]["champ"] == "body.montant"
 
 
 def test_sans_circuit_regle_l_envoi_dit_quoi_faire(c: Clinique) -> None:
@@ -467,7 +495,7 @@ def test_une_demande_ne_se_montre_qu_a_qui_voit_l_element(c: Clinique) -> None:
     assert envoyee["attend"] == ["Awa"]
     demande, adresse = envoyee["id"], f"{ELEMENTS}/{depense}"
     assert c.attend("yao") == []
-    raison = {"motif": "Pour voir"}
+    raison = {"etat": "a_valider", "etape": 1, "motif": "Pour voir"}
     essais = [
         c["yao"].get(adresse),
         c.envoyer("yao", depense),
@@ -817,7 +845,8 @@ def test_chaque_fin_s_annonce_et_les_etapes_non(c: Clinique) -> None:
         assert recus == [Geste.REFUSE, Geste.RENVOYE]
         c.decider("mariam", trois, numero=2)
         assert recus[2:] == [Geste.VALIDE]
-        c["mariam"].post(f"{DEMANDES}/{trois}/reouverture", json={"motif": "Montant faux"})
+        raison = {"etat": "validee", "etape": 2, "motif": "Montant faux"}
+        c["mariam"].post(f"{DEMANDES}/{trois}/reouverture", json=raison)
         assert recus[3:] == [Geste.ROUVERT]
 
 
@@ -1019,6 +1048,8 @@ def test_un_circuit_par_choix_montre_le_nom_du_choix(c: Clinique) -> None:
         corps = {"tranches": juste["tranches"], "valeur": "Voyage", "compte": None}
         essai = visite.post(f"{adresse}/essai", json=corps)
         assert essai.json()["erreurs"][0]["champ"] == "body.valeur"
+        vue = visite.get(f"{ELEMENTS}/{depense}").json()
+        assert (vue["champ"], vue["valeur"], vue["choix"]) == ("Genre", "Matériel", True)
         envoi = visite.post(f"{ELEMENTS}/{depense}", params={"version": 1}).json()
         assert (envoi["valeur"], envoi["choix"]) == ("Matériel", True)
     # Le module passe à un montant : la demande en cours garde son choix, et se décide encore.

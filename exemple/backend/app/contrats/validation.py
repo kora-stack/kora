@@ -204,6 +204,14 @@ class Reouverture(Forme):
     model_config = ConfigDict(
         extra='forbid',
     )
+    etat: Etat
+    """
+    État de la demande que la personne a sous les yeux.
+    """
+    etape: Annotated[int, Field(ge=1, le=2147483647)]
+    """
+    Numéro de l'étape qu'elle a sous les yeux.
+    """
     motif: Annotated[str, Field(max_length=10000)]
 
 
@@ -367,6 +375,22 @@ class ElementDansSonCircuit(Forme):
         extra='forbid',
     )
     etat: EtatDeLElement
+    version: int
+    """
+    Version de l'élément. L'envoi la donne, et part avec ce qui est montré ici.
+    """
+    champ: str
+    """
+    Nom du champ qui choisit les étapes, comme « Montant ».
+    """
+    valeur: str | None
+    """
+    Ce montant, ou le nom de ce choix. null s'il n'est pas rempli.
+    """
+    choix: bool
+    """
+    Vrai pour un choix, faux pour une somme d'argent.
+    """
     peut_envoyer: bool
     """
     Vrai si la personne peut l'envoyer maintenant.

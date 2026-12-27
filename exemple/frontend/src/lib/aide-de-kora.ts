@@ -1,5 +1,6 @@
 import type { AideDuModule } from "@/lib/aide";
-import { EQUIPES, JOURNAL, ROLES, UTILISATEURS } from "@/lib/navigation";
+import type { EntreeDeMenu } from "@/lib/menu";
+import { EQUIPES, JOURNAL, ROLES, UTILISATEURS, VALIDATION } from "@/lib/navigation";
 
 /** Ce qui ne dépend pas d'une page. `recherche` marque ce qui demande d'en avoir une à ouvrir. */
 export const PARTOUT: readonly { titre: string; dit: string; recherche?: true }[] = [
@@ -32,6 +33,45 @@ export const MON_COMPTE: readonly string[] = [
   "Activer la double authentification : à chaque connexion, votre téléphone donne un code. Gardez les codes de secours : chacun remplace une fois le téléphone.",
   "Voir où votre compte est ouvert, et déconnecter un appareil perdu.",
 ];
+
+/**
+ * Donne l'aide des pages « À valider » et « Circuits ».
+ *
+ * @param modules - Les modules de l'application.
+ * @param peut - Dit si la personne a un droit.
+ * @returns L'aide, ou rien si aucun module que la personne peut ouvrir ne suit un circuit.
+ */
+export function aideDeLaValidation(
+  modules: readonly EntreeDeMenu[],
+  peut: (droit: string) => boolean,
+): AideDuModule[] {
+  const suivis = modules.filter(({ circuit, droit }) => circuit && peut(droit));
+  const droit = suivis[0]?.droit;
+  if (droit === undefined) return [];
+  const regler = suivis.find(({ circuit }) => circuit && peut(circuit.regler))?.circuit?.regler;
+  return [
+    {
+      adresse: VALIDATION,
+      titre: "À valider",
+      droit,
+      resume: `Ce qui attend votre accord : ${suivis.map(({ titre }) => titre).join(", ")}.`,
+      gestes: [
+        {
+          dit: "Ouvrir une demande, puis la valider, la renvoyer pour correction ou la refuser",
+          droit,
+        },
+        ...(regler
+          ? [{ dit: "Régler qui valide, et l'essayer, dans la page « Circuits »", droit: regler }]
+          : []),
+      ],
+      aSavoir: [
+        "Ce qui est envoyé, puis validé ou refusé, ne se modifie plus. Renvoyé, repris ou rouvert, il redevient modifiable.",
+        "Vous pouvez reprendre votre demande tant que personne n'a décidé.",
+        "Renvoyer et refuser demandent d'écrire pourquoi.",
+      ],
+    },
+  ];
+}
 
 /** Les pages de Kora, dans l'ordre du menu. */
 export const PAGES_DE_KORA: readonly AideDuModule[] = [

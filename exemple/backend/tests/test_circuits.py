@@ -336,20 +336,42 @@ class Clinique:
 
         return await self.par(qui, faire)
 
-    async def rouvrir(self, qui: Compte, demande: Demande, motif: str = "Mauvais devis") -> Demande:
+    async def rouvrir(
+        self,
+        qui: Compte,
+        demande: Demande,
+        motif: str = "Mauvais devis",
+        *,
+        vue: tuple[str, int] | None = None,
+    ) -> Demande:
         """Remet une dépense en préparation.
 
         Args:
             qui: Qui la rouvre.
             demande: La demande.
             motif: Pourquoi.
+            vue: L'état et l'étape que la personne a sous les yeux. Absents : ceux de la base.
 
         Returns:
             La demande.
         """
-        return await self.par(
-            qui, lambda session: demandes.rouvrir(session, CIRCUIT, demande.id, motif=motif)
-        )
+
+        async def faire(session: AsyncSession) -> Demande:
+            """Rouvre la demande.
+
+            Args:
+                session: Session de la base.
+
+            Returns:
+                La demande.
+            """
+            requete = sa.select(Demande.etat, Demande.etape).where(Demande.id == demande.id)
+            etat, etape = vue or (await session.execute(requete)).one()
+            return await demandes.rouvrir(
+                session, CIRCUIT, demande.id, etat=etat, etape=etape, motif=motif
+            )
+
+        return await self.par(qui, faire)
 
     async def reprendre(self, qui: Compte, demande: Demande) -> Demande:
         """Reprend une demande.
@@ -555,6 +577,26 @@ async def test_renvoyee_elle_se_corrige_et_recommence_du_debut(c: Clinique) -> N
 
 
 @pytest.mark.anyio
+async def test_une_liste_dit_ou_en_est_chaque_element(c: Clinique) -> None:
+    prete, envoyee, renvoyee = [await c.saisir(c.koffi) for _ in range(3)]
+    await c.envoyer(c.koffi, envoyee)
+    demande = await c.envoyer(c.koffi, renvoyee)
+    await c.decider(c.awa, demande, "renvoie", 1, "Le devis manque")
+    async with c.base.session(c.client) as session:
+        etats = await demandes.lire_les_etats(session, TABLE, [prete, envoyee, renvoyee])
+        # Les éléments d'un autre module peuvent avoir le même identifiant.
+        ailleurs = await demandes.lire_les_etats(session, "factures", [envoyee])
+        assert await demandes.lire_les_etats(session, TABLE, []) == {}
+    # Une demande finie ne compte plus : l'élément est de nouveau en préparation.
+    assert etats == {
+        prete: "en_preparation",
+        envoyee: "a_valider",
+        renvoyee: "en_preparation",
+    }
+    assert ailleurs == {envoyee: "en_preparation"}
+
+
+@pytest.mark.anyio
 async def test_koffi_reprend_sa_demande_tant_que_personne_n_a_decide(c: Clinique) -> None:
     depense = await c.saisir(c.koffi)
     demande = await c.envoyer(c.koffi, depense)
@@ -582,6 +624,17 @@ async def test_rouvrir_remet_en_preparation(c: Clinique, etat: str) -> None:
     with pytest.raises(ProblemeError) as deux_fois:
         await c.rouvrir(c.mariam, demande)
     assert deux_fois.value.status_code == 409
+
+
+@pytest.mark.parametrize("vue", [("a_valider", 1), ("validee", 1), ("a_valider", 2)])
+@pytest.mark.anyio
+async def test_on_ne_rouvre_pas_ce_que_l_on_n_a_pas_vu(c: Clinique, vue: tuple[str, int]) -> None:
+    demande = await c.envoyer(c.koffi, await c.saisir(c.koffi, 5_000))
+    await c.decider(c.awa, demande, "refuse", 1, "Hors budget")
+    with pytest.raises(ProblemeError, match="Awa a déjà refusé") as trop_tard:
+        await c.rouvrir(c.mariam, demande, vue=vue)
+    assert trop_tard.value.status_code == 409
+    assert (await c.rouvrir(c.mariam, demande, vue=("refusee", 1))).etat == "rouverte"
 
 
 @pytest.mark.anyio

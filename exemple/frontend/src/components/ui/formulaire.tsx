@@ -242,12 +242,14 @@ export function Formulaire({
  *
  * Pour un champ que {@link Champ} ne sait pas faire. À appeler sous `Formulaire`.
  *
- * @param nom - Nom du champ.
+ * @param nom - Nom du champ. Pour celui d'une liste, sa place : « etapes.1.nom ».
  * @returns L'erreur, ou `undefined` s'il convient.
  */
 export function useRefus(nom: string) {
   // L'API nomme un champ par sa place : « body.mot_de_passe ».
-  return useContext(Refus)?.probleme?.erreurs?.find(({ champ }) => champ.split(".").at(-1) === nom);
+  return useContext(Refus)?.probleme?.erreurs?.find(
+    ({ champ }) => champ === nom || champ.endsWith(`.${nom}`),
+  );
 }
 
 /**

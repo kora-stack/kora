@@ -326,8 +326,16 @@ async def lire_le_circuit_de_l_element(
         )
     ).all()
     en_place = next((demande.etat for demande in lues if demande.etat in EN_PLACE), None)
+    brute = getattr(ligne, circuit.champ)
+    valeur, choix = (
+        (None, not circuit.montant) if brute is None else _montrer_la_valeur(circuit, str(brute))
+    )
     return contrat.ElementDansSonCircuit(
-        etat=contrat.EtatDeLElement(en_place or "en_preparation"),
+        etat=contrat.EtatDeLElement(en_place or demandes.EN_PREPARATION),
+        version=ligne.version,
+        champ=circuit.libelle,
+        valeur=valeur,
+        choix=choix,
         peut_envoyer=en_place is None
         and await _peut_envoyer(session, circuit, droits, moi.compte, ligne),
         demandes=await _decrire(session, circuit, droits, moi.compte, lues),
@@ -401,7 +409,7 @@ async def lister_ce_qui_attend(
     elements: list[contrat.DemandeEnAttente] = []
     for demande in montrees:
         circuit = circuits[demande.module]
-        valeur, choix = _montrer_la_valeur(circuit, demande)
+        valeur, choix = _montrer_la_valeur(circuit, demande.valeur)
         elements.append(
             contrat.DemandeEnAttente(
                 id=demande.id,
@@ -543,7 +551,7 @@ async def rouvrir(
         trouvee: Le circuit du module, et la demande.
         droits: Droits des rôles du client.
         moi: Session de la personne.
-        recu: Pourquoi.
+        recu: Pourquoi, et ce qu'elle avait sous les yeux.
 
     Returns:
         La demande, rouverte.
@@ -554,7 +562,9 @@ async def rouvrir(
     circuit, demande = trouvee
     if not droits.permet(moi.compte.roles, circuit.rouvrir):
         raise DroitManquantError(droits, circuit.rouvrir)
-    rouverte = await demandes.rouvrir(session, circuit, demande.id, motif=recu.motif)
+    rouverte = await demandes.rouvrir(
+        session, circuit, demande.id, etat=recu.etat, etape=recu.etape, motif=recu.motif
+    )
     return (await _decrire(session, circuit, droits, moi.compte, [rouverte]))[0]
 
 
@@ -737,7 +747,7 @@ async def _decrire(
     peut_rouvrir = droits.permet(moi.roles, circuit.rouvrir)
     rendues: list[contrat.Demande] = []
     for demande in lues:
-        valeur, choix = _montrer_la_valeur(circuit, demande)
+        valeur, choix = _montrer_la_valeur(circuit, demande.valeur)
         examen = examens.get(demande.id)
         refus = examen.refus(moi.id) if examen else None
         gestes: list[contrat.Geste] = []
@@ -782,21 +792,21 @@ async def _decrire(
     return rendues
 
 
-def _montrer_la_valeur(circuit: Circuit, demande: Demande) -> tuple[str, bool]:
-    """Met en clair ce qui a choisi les étapes d'une demande.
+def _montrer_la_valeur(circuit: Circuit, gardee: str) -> tuple[str, bool]:
+    """Met en clair ce qui choisit les étapes d'un élément.
 
     Args:
         circuit: Le circuit du module.
-        demande: La demande.
+        gardee: Le montant ou le choix, tel qu'une demande le garde.
 
     Returns:
         Le montant ou le nom du choix, puis vrai si c'est un choix. Une demande d'avant que le
         module suive un montant garde le sien.
     """
-    valeur = demandes.relire_la_valeur(circuit, demande.valeur)
+    valeur = demandes.relire_la_valeur(circuit, gardee)
     if isinstance(valeur, str):
         return circuit.choix.get(valeur, valeur), True
-    return demande.valeur, False
+    return gardee, False
 
 
 def _lire(tranches: Sequence[contrat.Tranche]) -> Regles:

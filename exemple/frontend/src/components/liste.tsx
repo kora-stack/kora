@@ -634,6 +634,8 @@ export interface Description {
  * @param props.modifier - Ouvre l'élément pour le changer. Absent : pas de bouton, pour
  * qui n'en a pas le droit. Son `ErreurApi` s'affiche sur la ligne.
  * @param props.supprimer - Demande à le supprimer. Absent : pas de bouton.
+ * @param props.validation - Pour un module qui suit un circuit : l'état de l'élément, prêt à lire,
+ * et de quoi ouvrir `FenetreDeValidation`.
  * @param props.remettre - Le sort de la corbeille. Absent : pas de bouton. Son `ErreurApi`
  * s'affiche sur la ligne.
  * @returns La ligne.
@@ -651,9 +653,11 @@ export function Ligne({
   note,
   modifier,
   supprimer,
+  validation,
   remettre,
 }: Description & {
   note?: string;
+  validation?: { etat: string; ouvrir: () => void } | undefined;
   modifier?: (() => Promise<void>) | undefined;
   supprimer?: (() => void) | undefined;
   remettre?: (() => Promise<void>) | undefined;
@@ -666,7 +670,7 @@ export function Ligne({
         <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
           <span className="font-medium wrap-anywhere">{nom}</span>
           <dl className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-            {details.map(
+            {[...details, ["Validation", validation?.etat ?? null] as const].map(
               ([libelle, valeur, taille]) =>
                 valeur !== null &&
                 (taille === "long" && typeof valeur === "string" ? (
@@ -686,6 +690,16 @@ export function Ligne({
           {note && <p className="text-xs wrap-anywhere text-muted-foreground">{note}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
+          {validation && (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Validation de ${nom}`}
+              onClick={validation.ouvrir}
+            >
+              Validation
+            </Button>
+          )}
           {modifier && (
             <Button
               variant="outline"

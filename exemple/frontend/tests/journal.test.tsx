@@ -154,6 +154,30 @@ it("dit le rôle donné à une personne, fourni ou créé par le client", () => 
   ]);
 });
 
+it("raconte un circuit réglé, une demande envoyée et la réponse", () => {
+  const [circuits, demandes, decisions] = ["circuits", "demandes", "decisions"].map((nom) =>
+    TABLES.find(({ table }) => table === `${nom}_de_validation`),
+  );
+  const ajout = { ...LIGNE, geste: "ajoute", nom: "Groupe", fiche: "Groupe" } as const;
+  // Une phrase qui ne cite pas la fiche sert aussi pour une ligne qui n'en a pas. Le nom de cette
+  // table n'est celui d'aucun module : le menu du projet donnerait sinon son titre.
+  expect(raconter({ ...ajout, nom: "_absente", fiche: null }, circuits)).toBe(
+    "Awa a réglé qui valide « _absente »",
+  );
+  const valeur = (envoyee: string) => detailler({ ...ajout, apres: { valeur: envoyee } }, demandes);
+  expect(valeur("700000.00")).toEqual([["Montant ou choix", "700\u202f000"]]);
+  expect(valeur("1.5")).toEqual([["Montant ou choix", "1.5"]]);
+  expect(valeur("Voyage")).toEqual([["Montant ou choix", "Voyage"]]);
+  expect(raconter(ajout, demandes)).toBe("Awa a envoyé « Groupe » pour validation");
+  expect(raconter(ajout, decisions)).toBe("Awa a donné sa réponse pour « Groupe »");
+  const apres = { geste: "renvoie", etape: "1", motif: "Le devis manque.", nom: "Groupe" };
+  expect(detailler({ ...ajout, apres }, decisions)).toEqual([
+    ["Réponse", "Renvoyé pour correction"],
+    ["Étape", "1"],
+    ["Motif", "Le devis manque."],
+  ]);
+});
+
 describe("detailler", () => {
   it("écrit chaque valeur comme le reste de l'application", () => {
     const apres = {

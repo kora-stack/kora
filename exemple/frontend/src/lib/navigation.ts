@@ -17,6 +17,10 @@ export const UTILISATEURS = "/utilisateurs/";
 export const ROLES = "/roles/";
 /** Page où l'on compose les équipes, avec le droit « equipes.gerer ». */
 export const EQUIPES = "/equipes/";
+/** Page de ce qui attend la décision de la personne, si un module suit un circuit. */
+export const VALIDATION = "/validation/";
+/** Page où l'on règle qui valide, pour qui en a le droit dans un module. */
+export const CIRCUITS = "/validation/circuits/";
 /** Page où l'on lit qui a fait quoi, avec le droit « journal.lire ». */
 export const JOURNAL = "/journal/";
 

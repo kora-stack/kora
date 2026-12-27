@@ -42,12 +42,16 @@ interface Proposes<Element> extends Trouves<Element> {
  * @param props.nom - Nom de la valeur, celui du contrat de l'API.
  * @param props.libelle - Texte au-dessus du champ.
  * @param props.adresse - Liste de l'autre module, comme « /api/clients ». Elle a une recherche.
- * @param props.droit - Droit qu'elle demande. Sans lui, le champ se lit et ne se change pas.
+ * @param props.droit - Droit qu'elle demande. Sans lui, le champ se lit et ne se change pas. À
+ * n'omettre que si la page l'a déjà contrôlé.
  * @param props.titre - Nom de l'autre module.
  * @param props.nommer - Donne le nom d'un élément.
  * @param props.preciser - Donne de quoi distinguer deux éléments de même nom.
  * @param props.valeur - L'élément désigné au départ : son identifiant et son nom.
  * @param props.required - Vrai si le champ ne peut pas rester vide.
+ * @param props.choisir - Reçoit chaque élément choisi, et le champ se vide pour le suivant. Pour en
+ * désigner plusieurs : à la page d'en garder la liste. Le formulaire peut encore partir avec un
+ * dernier choix dans le champ : lisez-le aussi. Absent : le champ garde son choix.
  * @returns Le champ.
  * @example
  * ```tsx
@@ -73,18 +77,21 @@ export function ChampLien<Element extends { id: string }>({
   preciser,
   valeur,
   required = false,
+  choisir: prendre,
 }: {
   nom: string;
   libelle: string;
   adresse: string;
-  droit: string;
+  droit?: string;
   titre: string;
   nommer: (element: Element) => string;
   preciser?: (element: Element) => string | null;
   valeur?: readonly [id: string | null, nom: string | null] | undefined;
   required?: boolean;
+  choisir?: (element: Element) => void;
 }) {
-  const permis = usePersonne().peut(droit);
+  const { peut } = usePersonne();
+  const permis = droit === undefined || peut(droit);
   const garder = useGarde();
   const base = useId();
   const texte = useRef<HTMLInputElement>(null);
@@ -125,6 +132,8 @@ export function ChampLien<Element extends { id: string }>({
   /** Finit de quitter le champ, si le geste n'y a pas ramené le curseur. */
   const relacher = useEffectEvent(() => {
     presse.current = false;
+    // Noté pour un envoi pendant le geste : la page le reçoit maintenant.
+    if (prendre && choisi.current) choisi.current.value = "";
     if (document.activeElement !== texte.current) sortir();
   });
 
@@ -202,6 +211,11 @@ export function ChampLien<Element extends { id: string }>({
    * @param element - L'élément.
    */
   function retenir(element: Element) {
+    if (prendre) {
+      if (texte.current) texte.current.value = "";
+      prendre(element);
+      return;
+    }
     if (texte.current) texte.current.value = nommer(element);
     if (choisi.current) choisi.current.value = element.id;
     dernier.current = { id: element.id, nom: nommer(element) };
@@ -229,7 +243,11 @@ export function ChampLien<Element extends { id: string }>({
     // D'autres pages : un élément du même nom y est peut-être.
     if (rendus.total > rendus.elements.length) return;
     const pareils = rendus.elements.filter((element) => comparer(nommer(element)) === tape);
-    if (pareils.length === 1 && pareils[0]) retenir(pareils[0]);
+    const [seul] = pareils;
+    if (pareils.length !== 1 || !seul) return;
+    // Donné à la page pendant le geste, il la ferait bouger sous la souris : le clic se perdrait.
+    if (prendre && presse.current && choisi.current) choisi.current.value = seul.id;
+    else retenir(seul);
   }
 
   /** Quitte le champ. Une recherche en cours finit d'abord : elle dira si le nom tapé existe. */

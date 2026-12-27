@@ -1,7 +1,11 @@
 /** Mots du journal pour les comptes, les rôles et les équipes. Ceux des modules viennent de leur dossier. */
 import type { TableDuJournal } from "@/lib/journal";
 import { nommerLaPortee } from "@/lib/portees";
+import { ETATS } from "@/lib/validation";
 import { JOURNAUX } from "@/modules/registre";
+
+/** Nom de chaque module, par table : un circuit ne connaît que la table de ce qu'il valide. */
+const MODULES_SUIVIS = Object.fromEntries(JOURNAUX.map(({ table, titre }) => [table, titre]));
 
 const ROLES = { administrateur: "Administrateur", membre: "Membre", lecteur: "Lecteur" };
 
@@ -77,6 +81,53 @@ export const TABLES: TableDuJournal[] = [
       supprime: "a retiré {fiche} de l'équipe {nom}",
     },
     champs: { equipe_id: null, compte_id: null },
+  },
+  {
+    table: "circuits_de_validation",
+    titre: "Circuits",
+    nom: "module",
+    phrases: { ajoute: "a réglé qui valide {nom}" },
+    // Les règles se lisent dans « Versions », sur la page « Circuits ».
+    champs: { module: ["Module", MODULES_SUIVIS], numero: ["Version", "entier"], regles: null },
+  },
+  {
+    table: "demandes_de_validation",
+    titre: "À valider",
+    phrases: {
+      ajoute: "a envoyé {nom} pour validation",
+      modifie: "a fait avancer la demande de {nom}",
+    },
+    champs: {
+      etat: ["État", ETATS],
+      etape: ["Étape", "entier"],
+      valeur: ["Montant ou choix", "argent-ou-texte"],
+      module: null,
+      nom: null,
+      element_id: null,
+    },
+  },
+  {
+    table: "decisions_de_validation",
+    titre: "À valider",
+    phrases: { ajoute: "a donné sa réponse pour {nom}" },
+    champs: {
+      geste: [
+        "Réponse",
+        {
+          valide: "Validé",
+          renvoie: "Renvoyé pour correction",
+          refuse: "Refusé",
+          reprend: "Repris",
+          rouvre: "Rouvert",
+        },
+      ],
+      etape: ["Étape", "entier"],
+      motif: ["Motif", "texte"],
+      nom: null,
+      element_id: null,
+      // Des identifiants : « kora audit » les montre.
+      candidats: null,
+    },
   },
   // Pas une table : ce que fait « kora-wrapper », sur le serveur, hors de l'application.
   { table: "serveur", titre: "Serveur", auteur: "L'administrateur du serveur", champs: {} },

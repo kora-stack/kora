@@ -1,0 +1,161 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+
+import { usePersonne } from "@/components/connecte";
+import { Alerte } from "@/components/ui/alerte";
+import { Button } from "@/components/ui/button";
+import { Fenetre } from "@/components/ui/fenetre";
+import { useGeste } from "@/components/ui/geste";
+import { ContenuDeLaDemande, DemandeADecider } from "@/components/validation/demande";
+import { useLecture } from "@/components/validation/lecture";
+import type { ElementDansSonCircuit } from "@/contrats/validation";
+import { envoyer, ErreurApi } from "@/lib/api";
+import { montrerMoment } from "@/lib/champs";
+import { CIRCUITS } from "@/lib/navigation";
+import { DEMANDES_CHANGEES, ETATS, montrerLaValeur, nommerLEtat } from "@/lib/validation";
+import { MODULES } from "@/modules/registre";
+
+/** Genre du refus d'un envoi que personne n'a dit comment valider. */
+const SANS_CIRCUIT = "kora:sans-circuit";
+
+/**
+ * Fenêtre qui dit où en est un élément dans son circuit, et permet de l'envoyer.
+ *
+ * Pour la page d'un module qui suit un circuit. Elle montre qui doit décider, tout ce qui a été
+ * décidé, et les boutons permis à la personne : envoyer, valider, reprendre, rouvrir. Elle relit
+ * l'élément elle-même : ce qui part est ce qu'elle montre, même si la liste est en retard.
+ *
+ * @param props - Propriétés du composant.
+ * @param props.module - Table du module, comme « depenses ».
+ * @param props.element - Identifiant de l'élément.
+ * @param props.nom - Son nom, montré en titre.
+ * @param props.feminin - Vrai pour « une dépense » : « Validée ».
+ * @param props.fermer - Retire la fenêtre. Reçoit ce qui vient d'être fait, s'il y a lieu.
+ * @returns La fenêtre.
+ * @example
+ * ```tsx
+ * <FenetreDeValidation module="depenses" element={depense.id} nom={depense.objet} feminin fermer={fermer} />
+ * ```
+ */
+export function FenetreDeValidation({
+  module,
+  element,
+  nom,
+  feminin = false,
+  fermer,
+}: {
+  module: string;
+  element: string;
+  nom: string;
+  feminin?: boolean;
+  fermer: (annonce?: string) => void;
+}) {
+  const { faire, erreur, occupe } = useGeste();
+  const { peut } = usePersonne();
+  /** Vrai si l'envoi vient d'être refusé parce que personne n'a dit qui valide. */
+  const [sansCircuit, setSansCircuit] = useState(false);
+  const adresse = `/api/validation/elements/${module}/${element}`;
+  const { lue: suivi, panne, relire } = useLecture<ElementDansSonCircuit>(adresse);
+
+  const [derniere, ...anciennes] = suivi?.demandes ?? [];
+  return (
+    <Fenetre
+      titre={nom}
+      fermer={() => {
+        fermer();
+      }}
+    >
+      {!suivi && !panne && <p role="status">Chargement…</p>}
+      {panne && <Alerte genre="erreur">{panne}</Alerte>}
+      {suivi && (
+        <p className="text-sm">
+          <span className="font-medium">{nommerLEtat(suivi.etat, feminin)}.</span>{" "}
+          {suivi.etat === "en_preparation" &&
+            (suivi.peut_envoyer
+              ? "Une fois l'envoi fait, rien ne se modifie plus, sauf si la demande est renvoyée, reprise ou rouverte."
+              : "Seules la personne qui a fait l'ajout et celles qui ont le droit de modifier peuvent l'envoyer.")}
+        </p>
+      )}
+      {suivi?.etat === "en_preparation" && (
+        <p className="text-sm wrap-anywhere">
+          <span className="text-muted-foreground">{suivi.champ} :</span>{" "}
+          <span>
+            {suivi.valeur === null
+              ? "pas rempli. Il dit qui valide : remplissez-le avant l'envoi."
+              : montrerLaValeur({ valeur: suivi.valeur, choix: suivi.choix })}
+          </span>
+        </p>
+      )}
+      {derniere && suivi?.etat === "en_preparation" && (
+        // Son montant peut différer de celui qui partira.
+        <h3 className="text-sm font-medium">Dernière demande</h3>
+      )}
+      {derniere && (
+        <DemandeADecider
+          // Une nouvelle demande ne garde rien de la précédente.
+          key={derniere.id}
+          demande={derniere}
+          fait={fermer}
+          relire={relire}
+        />
+      )}
+      {anciennes.length > 0 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer">Demandes d&apos;avant ({anciennes.length})</summary>
+          <ul className="flex flex-col divide-y">
+            {anciennes.map((demande) => (
+              <li
+                key={demande.id}
+                aria-label={`${ETATS[demande.etat]}, ${montrerMoment(demande.envoyee_le)}`}
+                className="py-3"
+              >
+                <ContenuDeLaDemande demande={demande} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {erreur && <Alerte genre="erreur">{erreur}</Alerte>}
+      {erreur &&
+        sansCircuit &&
+        (MODULES.some(({ circuit }) => circuit && peut(circuit.regler)) ? (
+          <Link href={CIRCUITS} className="text-sm underline underline-offset-4">
+            Dire qui valide
+          </Link>
+        ) : (
+          <p className="text-sm">Prévenez la personne qui règle les circuits.</p>
+        ))}
+      {suivi?.peut_envoyer && suivi.valeur !== null && (
+        <Button
+          aria-disabled={occupe}
+          onClick={() => {
+            faire(async () => {
+              try {
+                await envoyer("POST", `${adresse}?version=${String(suivi.version)}`);
+              } catch (refus) {
+                setSansCircuit(refus instanceof ErreurApi && refus.probleme?.type === SANS_CIRCUIT);
+                await relire();
+                throw refus;
+              } finally {
+                window.dispatchEvent(new Event(DEMANDES_CHANGEES));
+              }
+              fermer("Demande envoyée.");
+            });
+          }}
+        >
+          Envoyer pour validation
+        </Button>
+      )}
+      <Button
+        variant="outline"
+        onClick={() => {
+          fermer();
+        }}
+      >
+        Fermer
+      </Button>
+    </Fenetre>
+  );
+}

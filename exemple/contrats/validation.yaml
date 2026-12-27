@@ -201,14 +201,14 @@ paths:
       operationId: rouvrirLaDemande
       summary: Remet en préparation un élément validé ou refusé par erreur, ou bloqué à une étape.
       description: Demande le droit de rouvrir, que le module déclare. 409 si l'élément est déjà en
-        préparation.
+        préparation, ou si la demande a avancé depuis que la personne l'a lue.
       parameters: [{ $ref: "#/components/parameters/Demande" }]
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/Reouverture" }
-            example: { motif: Le montant était faux. }
+            example: { etat: validee, etape: 2, motif: Le montant était faux. }
       responses:
         "200":
           description: La demande, rouverte.
@@ -427,10 +427,22 @@ components:
         suivi: { $ref: "./commun.yaml#/components/schemas/Suivi" }
     ElementDansSonCircuit:
       type: object
-      required: [etat, peut_envoyer, demandes]
+      required: [etat, version, champ, valeur, choix, peut_envoyer, demandes]
       additionalProperties: false
       properties:
         etat: { $ref: "#/components/schemas/EtatDeLElement" }
+        version:
+          description: Version de l'élément. L'envoi la donne, et part avec ce qui est montré ici.
+          type: integer
+        champ:
+          description: Nom du champ qui choisit les étapes, comme « Montant ».
+          type: string
+        valeur:
+          description: Ce montant, ou le nom de ce choix. null s'il n'est pas rempli.
+          type: [string, "null"]
+        choix:
+          description: Vrai pour un choix, faux pour une somme d'argent.
+          type: boolean
         peut_envoyer:
           description: Vrai si la personne peut l'envoyer maintenant.
           type: boolean
@@ -584,7 +596,15 @@ components:
           maxLength: 10000
     Reouverture:
       type: object
-      required: [motif]
+      required: [etat, etape, motif]
       additionalProperties: false
       properties:
+        etat:
+          description: État de la demande que la personne a sous les yeux.
+          $ref: "#/components/schemas/Etat"
+        etape:
+          description: Numéro de l'étape qu'elle a sous les yeux.
+          type: integer
+          minimum: 1
+          maximum: 2147483647
         motif: { type: string, maxLength: 10000 }

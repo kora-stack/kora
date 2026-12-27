@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Fenetre } from "@/components/ui/fenetre";
 
@@ -52,6 +52,20 @@ describe("Fenetre", () => {
     fireEvent.click(screen.getByText("Ouvrir"));
     fireEvent(premiere, new Event("close"));
     expect(screen.getByText("Contenu")).toBeDefined();
+  });
+
+  it("reste ouverte si le navigateur la ferme et que la page la garde", () => {
+    const fermer = vi.fn();
+    render(
+      <Fenetre titre="Réglage" fermer={fermer}>
+        <p>Une saisie.</p>
+      </Fenetre>,
+    );
+    const fenetre = screen.getByRole<HTMLDialogElement>("dialog");
+    // Échap deux fois de suite : le navigateur ne demande plus.
+    fenetre.close();
+    expect(fermer).toHaveBeenCalledOnce();
+    expect(fenetre.open).toBe(true);
   });
 
   it("reste ouverte quand on ferme le choix d'un fichier sans rien prendre", () => {

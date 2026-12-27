@@ -155,6 +155,22 @@ export type VersionDuCircuit = {
 export type ElementDansSonCircuit = {
     etat: EtatDeLElement;
     /**
+     * Version de l'élément. L'envoi la donne, et part avec ce qui est montré ici.
+     */
+    version: number;
+    /**
+     * Nom du champ qui choisit les étapes, comme « Montant ».
+     */
+    champ: string;
+    /**
+     * Ce montant, ou le nom de ce choix. null s'il n'est pas rempli.
+     */
+    valeur: string | null;
+    /**
+     * Vrai pour un choix, faux pour une somme d'argent.
+     */
+    choix: boolean;
+    /**
      * Vrai si la personne peut l'envoyer maintenant.
      */
     peut_envoyer: boolean;
@@ -285,6 +301,14 @@ export type DecisionSaisie = {
 };
 
 export type Reouverture = {
+    /**
+     * État de la demande que la personne a sous les yeux.
+     */
+    etat: Etat;
+    /**
+     * Numéro de l'étape qu'elle a sous les yeux.
+     */
+    etape: number;
     motif: string;
 };
 

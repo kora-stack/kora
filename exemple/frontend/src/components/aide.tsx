@@ -5,7 +5,7 @@ import { type ReactNode, useEffect } from "react";
 
 import { usePersonne } from "@/components/connecte";
 import { type AideDuModule, ancreDe } from "@/lib/aide";
-import { MON_COMPTE, PAGES_DE_KORA, PARTOUT } from "@/lib/aide-de-kora";
+import { aideDeLaValidation, MON_COMPTE, PAGES_DE_KORA, PARTOUT } from "@/lib/aide-de-kora";
 import { COMPTE } from "@/lib/navigation";
 import { type Portee, porteeDe } from "@/lib/portees";
 import { MODULES } from "@/modules/registre";
@@ -34,7 +34,9 @@ const LIMITES: Record<Portee, string> = {
  */
 export function Aide() {
   const { peut, secours } = usePersonne();
-  const pages = [...AIDES, ...PAGES_DE_KORA].filter(({ droit }) => peut(droit));
+  const pages = [...AIDES, ...aideDeLaValidation(MODULES, peut), ...PAGES_DE_KORA].filter(
+    ({ droit }) => peut(droit),
+  );
   // Un module peut n'avoir pas d'aide : il se cherche quand même.
   const cherche = [...MODULES, ...PAGES_DE_KORA].some(({ droit }) => peut(droit));
 

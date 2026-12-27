@@ -12,6 +12,7 @@ export type Montre =
   | "texte"
   | "entier"
   | "argent"
+  | "argent-ou-texte"
   | "date"
   | "moment"
   | "oui-non"
@@ -43,7 +44,8 @@ export interface TableDuJournal {
   nom?: string;
   /**
    * Phrase d'un geste, pour une table de détail dont « a ajouté … dans … » se lit mal. {nom} et
-   * {fiche} y sont remplacés : « a donné le rôle {nom} à {fiche} ».
+   * {fiche} y sont remplacés : « a donné le rôle {nom} à {fiche} ». Une phrase qui cite {fiche} ne
+   * sert que pour une ligne qui en a une.
    */
   phrases?: Partial<Record<keyof typeof VERBES, string>>;
   /** Qui agit quand la ligne ne nomme personne, à la place de « L'application ». Le reste de la phrase suffit alors. */
@@ -60,6 +62,9 @@ const VIDE = "(vide)";
 
 /** Ce à quoi ressemble l'identifiant d'un élément. */
 const IDENTIFIANT = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
+
+/** Une somme telle que la base l'écrit, toujours avec ses deux décimales. */
+const SOMME = /^-?\d+\.\d\d$/;
 
 /** Au-delà, les deux valeurs d'un texte se lisent mieux l'une sous l'autre. */
 const COURT = 60;
@@ -82,6 +87,8 @@ function montrer(
   switch (montre) {
     case "argent":
       return montrerArgent(valeur);
+    case "argent-ou-texte":
+      return SOMME.test(valeur) ? montrerArgent(valeur) : valeur;
     case "entier":
       return montrerEntier(Number(valeur));
     case "date":
@@ -191,8 +198,8 @@ export function raconter(
   const ou = deQui && ` dans ${deQui}`;
   const seul = soi || (table?.auteur !== undefined && ligne.nom === null);
   if (geste === "fait") return `${qui}${seul ? "" : `, ${quoi}${ou}`} : ${fait ?? ""}`;
-  const phrase = deQui && table?.phrases?.[geste];
-  if (phrase) {
+  const phrase = table?.phrases?.[geste];
+  if (phrase && (deQui || !phrase.includes("{fiche}"))) {
     // En une fois, et par une fonction : un nom peut contenir « {fiche} » ou « $& ».
     return `${qui} ${phrase.replace(/\{(nom|fiche)\}/g, (_, mot) => (mot === "nom" ? quoi : deQui))}`;
   }

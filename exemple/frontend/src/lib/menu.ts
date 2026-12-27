@@ -20,4 +20,9 @@ export interface EntreeDeMenu {
   titre: string;
   /** Droit sans lequel le lien n'est pas montré. */
   droit: string;
+  /**
+   * Le circuit de validation que suit ce module, avec le droit de le régler. Il ajoute « À valider »
+   * au menu, et « Circuits » pour qui a ce droit.
+   */
+  circuit?: { regler: string };
 }

@@ -49,6 +49,9 @@ ABSENT = "Cet élément n'existe pas, ou plus."
 ABSENTE = "Cette demande n'existe pas."
 """De même pour une demande."""
 
+EN_PREPARATION = "en_preparation"
+"""État d'un élément qu'aucune demande ne tient."""
+
 SANS_CIRCUIT = "kora:sans-circuit"
 """Genre du refus d'un envoi que personne n'a dit comment valider. La page montre où le régler."""
 
@@ -204,6 +207,37 @@ async def en_place(session: AsyncSession, table: str, element: UUID) -> Demande 
             Demande.module == table, Demande.element_id == element, Demande.etat.in_(EN_PLACE)
         )
     )
+
+
+async def lire_les_etats(
+    session: AsyncSession, table: str, elements: Collection[UUID]
+) -> dict[UUID, str]:
+    """Dit où en est chaque élément d'une liste, en une seule requête.
+
+    Pour la liste d'un module qui suit un circuit : elle montre l'état de chaque ligne, et ne
+    propose pas de modifier celles qui sont verrouillées.
+
+    Args:
+        session: Session de la base.
+        table: Table du module.
+        elements: Les éléments, que la personne voit déjà.
+
+    Returns:
+        L'état de chacun : « en_preparation », « a_valider », « validee » ou « refusee ».
+
+    Example:
+        Dans depot.py::
+
+            etats = await lire_les_etats(session, "depenses", [ligne.id for ligne in lignes])
+    """
+    lus = await session.execute(
+        sa.select(Demande.element_id, Demande.etat).where(
+            Demande.module == table,
+            Demande.element_id.in_(elements),
+            Demande.etat.in_(EN_PLACE),
+        )
+    )
+    return dict.fromkeys(elements, EN_PREPARATION) | dict(lus.all())
 
 
 async def envoyer(
@@ -492,7 +526,13 @@ async def reprendre(session: AsyncSession, circuit: Circuit, demande_id: UUID) -
 
 
 async def rouvrir(
-    session: AsyncSession, circuit: Circuit, demande_id: UUID, *, motif: str
+    session: AsyncSession,
+    circuit: Circuit,
+    demande_id: UUID,
+    *,
+    etat: str,
+    etape: int,
+    motif: str,
 ) -> Demande:
     """Remet en préparation un élément validé ou refusé par erreur, ou bloqué à une étape.
 
@@ -502,6 +542,8 @@ async def rouvrir(
         session: Session de la base.
         circuit: Le circuit du module.
         demande_id: La demande.
+        etat: État que la personne a sous les yeux. Validée depuis, la demande ne se rouvre pas.
+        etape: Numéro de l'étape en cours, au même moment.
         motif: Pourquoi.
 
     Returns:
@@ -509,11 +551,12 @@ async def rouvrir(
 
     Raises:
         SaisieRefuseeError: Le motif manque.
-        ProblemeError: Elle n'existe pas (404), ou l'élément est déjà en préparation (409).
+        ProblemeError: Elle n'existe pas (404), a avancé entre-temps, ou l'élément est déjà en
+            préparation (409).
     """
     propre = _controler_le_motif(motif, obligatoire=True)
     demande = await _reserver(session, circuit, demande_id)
-    if demande.etat not in EN_PLACE:
+    if demande.etat not in EN_PLACE or (demande.etat, demande.etape) != (etat, etape):
         raise await _deja_decidee(session, demande)
     return await _ecrire(session, circuit, demande, "rouvre", propre, None)
 

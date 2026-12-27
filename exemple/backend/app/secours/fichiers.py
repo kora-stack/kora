@@ -97,7 +97,7 @@ class Fichiers:
             # Réécrite pendant une panne, la copie n'en est pas plus récente.
             date = copie.ecrite_le.timestamp()
             os.utime(provisoire, (date, date))
-            _insister(lambda: os.replace(provisoire, definitif))
+            insister(lambda: os.replace(provisoire, definitif))
 
     def lire(self, client: UUID, *, sans_age: bool = False) -> Copie:
         """Lit la copie d'un client, si elle peut servir.
@@ -116,7 +116,7 @@ class Fichiers:
         """
         try:
             with self._verrou:
-                chiffre = _insister(self._fichier(client).read_bytes)
+                chiffre = insister(self._fichier(client).read_bytes)
         except FileNotFoundError as erreur:
             raise CopieRefuseeError("il n'y a aucune copie") from erreur
         except OSError as erreur:
@@ -144,7 +144,7 @@ class Fichiers:
             OSError: Le disque refuse.
         """
         with self._verrou:
-            _insister(lambda: self._fichier(client).unlink(missing_ok=True))
+            insister(lambda: self._fichier(client).unlink(missing_ok=True))
 
     def clients(self) -> list[UUID]:
         """Liste les clients qui ont une copie, bonne ou non.
@@ -172,7 +172,7 @@ class Fichiers:
         return self.dossier / f"{client}{_SUFFIXE}"
 
 
-def _insister[T](geste: Callable[[], T]) -> T:
+def insister[T](geste: Callable[[], T]) -> T:
     """Refait un geste sur un fichier tant que Windows le dit occupé.
 
     Args:

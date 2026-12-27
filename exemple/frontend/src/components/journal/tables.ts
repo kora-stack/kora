@@ -56,6 +56,17 @@ export const TABLES: TableDuJournal[] = [
       ],
     },
   },
+  {
+    table: "fichiers_joints",
+    titre: "Fichiers",
+    champs: {
+      nom: ["Nom", "texte"],
+      taille: ["Taille en octets", "entier"],
+      champ: null,
+      genre: null,
+      empreinte: null,
+    },
+  },
   { table: "equipes", titre: "Équipes", champs: { nom: ["Nom", "texte"] } },
   {
     table: "membres_des_equipes",

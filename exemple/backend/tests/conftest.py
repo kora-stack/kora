@@ -80,6 +80,22 @@ REMARQUES = {
 """Titre et conseil de chaque sorte de remarque. « kora verifier » reconnaît ces titres."""
 
 
+def pytest_make_parametrize_id(val: object, argname: str) -> str | None:
+    """Nomme un cas de test dont une valeur est faite d'octets, sans citer ces octets.
+
+    Une archive créée pour un test contient l'heure : son nom changerait d'une seconde à l'autre,
+    et les ouvriers qui se partagent les tests refuseraient de partir avec des listes différentes.
+
+    Args:
+        val: La valeur.
+        argname: Le nom de l'argument qui la reçoit.
+
+    Returns:
+        Le nom de l'argument pour des octets. None pour laisser pytest choisir.
+    """
+    return argname if isinstance(val, bytes) else None
+
+
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
     """Dit à la fin ce que des tests réussis ont remarqué, et qui n'est pas un échec.
 

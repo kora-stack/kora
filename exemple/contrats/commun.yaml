@@ -116,3 +116,25 @@ components:
             - type: string
               enum: [moi, equipe, autre]
             - type: "null"
+    FichierJoint:
+      description: Un fichier joint à un élément, sans son contenu.
+      type: object
+      required: [id, nom, genre, taille, montrable]
+      additionalProperties: false
+      properties:
+        id:
+          description: Son identifiant, à donner au champ qui le reçoit.
+          type: string
+          format: uuid
+        nom:
+          description: Son nom, dont la fin dit toujours son vrai genre.
+          type: string
+        genre:
+          description: Son type, lu dans son contenu, comme « application/pdf ».
+          type: string
+        taille:
+          description: Sa taille, en octets.
+          type: integer
+        montrable:
+          description: Vrai si le navigateur sait le montrer ; sinon, il se télécharge.
+          type: boolean

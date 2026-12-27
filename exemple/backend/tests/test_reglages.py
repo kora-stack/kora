@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from app.reglages import ReglageInvalideError, Reglages
+from app.reglages import PLACE_PAR_CLIENT, ReglageInvalideError, Reglages
 from tests.donnees import SECRET
 
 
@@ -52,6 +52,14 @@ def test_une_variable_vide_vaut_une_variable_absente() -> None:
     reglages = lire(KORA_BASE="", KORA_DOMAINE="", KORA_DONNEES="")
 
     assert (reglages.base, reglages.domaine, reglages.donnees) == (None, None, None)
+
+
+def test_lit_la_place_d_un_client() -> None:
+    assert lire().place_par_client == PLACE_PAR_CLIENT
+    assert lire(KORA_FICHIERS_PAR_CLIENT="5000").place_par_client == 5000
+    assert lire(KORA_FICHIERS_PAR_CLIENT="0").place_par_client is None
+    with pytest.raises(ReglageInvalideError, match="nombre d'octets"):
+        lire(KORA_FICHIERS_PAR_CLIENT="10 Go")
 
 
 def test_sans_port_renvoie_vers_kora_dev() -> None:

@@ -99,3 +99,29 @@ export type Suivi = {
      */
     a_qui?: 'moi' | 'equipe' | 'autre' | null;
 };
+
+/**
+ * Un fichier joint à un élément, sans son contenu.
+ */
+export type FichierJoint = {
+    /**
+     * Son identifiant, à donner au champ qui le reçoit.
+     */
+    id: string;
+    /**
+     * Son nom, dont la fin dit toujours son vrai genre.
+     */
+    nom: string;
+    /**
+     * Son type, lu dans son contenu, comme « application/pdf ».
+     */
+    genre: string;
+    /**
+     * Sa taille, en octets.
+     */
+    taille: number;
+    /**
+     * Vrai si le navigateur sait le montrer ; sinon, il se télécharge.
+     */
+    montrable: boolean;
+};

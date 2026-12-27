@@ -2,6 +2,7 @@
 # lancez « kora gen ».
 
 from enum import StrEnum
+from uuid import UUID
 
 from app.forme import Forme
 from pydantic import AwareDatetime, ConfigDict
@@ -101,6 +102,36 @@ class Suivi(Forme):
     a_qui: AQui | None = None
     """
     Qui l'a ajouté, vu de la personne connectée : elle-même, une personne de ses équipes, ou une autre. Vide pour qui n'a aucun droit limité : la réponse est alors la même pour tous, comme avant les portées. « equipe » n'est dit qu'à qui a un droit limité à son équipe. Il n'est pas obligatoire ici pour que les tests d'un module écrits avant lui restent justes.
+    """
+
+
+class FichierJoint(Forme):
+    """
+    Un fichier joint à un élément, sans son contenu.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: UUID
+    """
+    Son identifiant, à donner au champ qui le reçoit.
+    """
+    nom: str
+    """
+    Son nom, dont la fin dit toujours son vrai genre.
+    """
+    genre: str
+    """
+    Son type, lu dans son contenu, comme « application/pdf ».
+    """
+    taille: int
+    """
+    Sa taille, en octets.
+    """
+    montrable: bool
+    """
+    Vrai si le navigateur sait le montrer ; sinon, il se télécharge.
     """
 
 

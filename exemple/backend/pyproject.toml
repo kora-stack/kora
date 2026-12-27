@@ -98,6 +98,7 @@ source_modules = [
     "app.diagnostic",
     "app.droits",
     "app.erreurs",
+    "app.fichiers",
     "app.forme",
     "app.front",
     "app.horloge",

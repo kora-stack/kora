@@ -17,6 +17,10 @@ RACINE = Path(__file__).resolve().parents[2]
 """Dossier du projet, qui contient backend/ et frontend/."""
 
 
+PLACE_PAR_CLIENT = None if RESOLUTION == "aucune" else 10 * 1024**3
+"""Octets de fichiers d'un client, au plus, si rien d'autre n'est réglé : 10 Go. Une application qui
+n'a qu'un client n'a pas de limite : il n'y a personne à protéger de lui."""
+
 _LONGUEUR_SECRET = 43
 """Caractères d'un secret de 32 octets en base64, le plus court accepté."""
 
@@ -49,6 +53,8 @@ class Reglages:
             mot de passe : elle ne s'affiche pas avec les autres réglages.
         donnees: Dossier où l'application garde ses propres fichiers, comme la copie de
             secours (app/secours), ou None si rien ne le donne.
+        place_par_client: Octets de fichiers qu'un client peut garder, ou None sans limite. Un
+            client ne prend ainsi pas la place des autres.
         domaine: Domaine de l'installation. « acme » se lit dans « acme.exemple.ci »
             si le domaine est « exemple.ci ».
         resolution: Où se lit le client d'une demande. Choisi à la création du projet.
@@ -68,6 +74,7 @@ class Reglages:
     front: Path = RACINE / "frontend" / "out"
     base: str | None = field(default=None, repr=False)
     donnees: Path | None = None
+    place_par_client: int | None = PLACE_PAR_CLIENT
     domaine: str | None = None
     resolution: Resolution = RESOLUTION
     client_par_defaut: str = CLIENT_PAR_DEFAUT
@@ -79,15 +86,15 @@ class Reglages:
         Args:
             environnement: Variables à lire, d'ordinaire os.environ. Sont lues
                 KORA_PORT et KORA_SECRET (obligatoires), KORA_HOTE (127.0.0.1 par
-                défaut), KORA_BASE, KORA_DONNEES, KORA_DOMAINE, KORA_DEV et KORA_TRACE
-                (« 1 » pour activer).
+                défaut), KORA_BASE, KORA_DONNEES, KORA_FICHIERS_PAR_CLIENT (en octets, 0 pour
+                aucune limite), KORA_DOMAINE, KORA_DEV et KORA_TRACE (« 1 » pour activer).
 
         Returns:
             Les réglages, contrôlés.
 
         Raises:
-            ReglageInvalideError: KORA_PORT manque ou n'est pas un port, ou
-                KORA_SECRET manque ou se devine.
+            ReglageInvalideError: KORA_PORT manque ou n'est pas un port, KORA_SECRET manque
+                ou se devine, ou KORA_FICHIERS_PAR_CLIENT n'est pas un nombre.
         """
         # Pas de port par défaut : il pourrait déjà servir à un autre logiciel.
         port = environnement.get("KORA_PORT")
@@ -107,6 +114,11 @@ class Reglages:
                 "l'application installée le donnent d'eux-mêmes. Pour un lancement à la main, "
                 "tirez-en un avec « openssl rand -base64 32 »."
             )
+        place = environnement.get("KORA_FICHIERS_PAR_CLIENT", "")
+        if place and not (place.isascii() and place.isdigit()):
+            raise ReglageInvalideError(
+                f"KORA_FICHIERS_PAR_CLIENT vaut « {place} », qui n'est pas un nombre d'octets."
+            )
         return cls(
             hote=environnement.get("KORA_HOTE", "127.0.0.1"),
             port=int(port),
@@ -116,5 +128,6 @@ class Reglages:
             # Vide vaut absent : une variable vidée n'est pas une adresse.
             base=environnement.get("KORA_BASE") or None,
             donnees=Path(donnees) if (donnees := environnement.get("KORA_DONNEES")) else None,
+            place_par_client=(int(place) or None) if place else PLACE_PAR_CLIENT,
             domaine=environnement.get("KORA_DOMAINE") or None,
         )

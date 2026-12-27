@@ -4,6 +4,7 @@ Les deux sont créées séparément, puis réunies. Un test peut ainsi ajouter u
 route à l'API avant l'assemblage.
 """
 
+import asyncio
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 
@@ -19,6 +20,7 @@ from app.comptes import acces, routes, routes_equipes, routes_roles, routes_util
 from app.comptes.droits import DROITS
 from app.droits.catalogue import Catalogue, declarer
 from app.droits.politique import Politiques
+from app.fichiers.rangement import Attente, Disque
 from app.front import Aiguillage, creer_front
 from app.module import Module, reunir
 from app.modules import registre
@@ -64,6 +66,9 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
         tenue.tout_reprendre()
 
     base.au_retour = reprendre
+    # Côte à côte : un fichier reçu se déplace alors sans être recopié.
+    joints = reglages.donnees / "fichiers" if reglages.donnees else None
+    attente = Attente(joints / "attente") if joints else None
 
     @asynccontextmanager
     async def vie(_: FastAPI) -> AsyncGenerator[None]:
@@ -81,6 +86,8 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
         """
         await base.ouvrir()
         await tenue.demarrer()
+        if attente is not None:
+            await asyncio.to_thread(attente.vider)
         yield
         await tenue.arreter()
         await base.fermer()
@@ -93,6 +100,8 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     # Les droits que chaque module déclare, et les règles de chaque client.
     api.state.droits, api.state.politiques = catalogue, politiques
     api.state.secours, api.state.tenue = secours, tenue
+    # None sans dossier de données : un envoi est alors refusé, avec la raison.
+    api.state.attente, api.state.rangement = attente, joints and Disque(joints / "ranges")
     erreurs.installer(api, reglages)
     api.include_router(systeme.routeur)
     declarer(api, "Utilisateurs", DROITS)

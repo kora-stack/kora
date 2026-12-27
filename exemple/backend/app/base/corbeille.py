@@ -15,9 +15,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.listes import lire_page
-from app.base.modeles import Jetable
+from app.base.modeles import DuClient, Jetable
 from app.base.portees import sans_limite
-from app.base.tables import CORBEILLE, citer
+from app.base.tables import COMPTE, CORBEILLE, citer
 
 DUREE = timedelta(days=30)
 """Temps pendant lequel une ligne supprimée peut revenir."""
@@ -175,6 +175,32 @@ def _recuperable(table: type[Jetable]) -> sa.ColumnElement[bool]:
     return table.supprime_le > sa.func.now() - DUREE
 
 
+async def que_rien_ne_designe(
+    session: AsyncSession, table: type[DuClient]
+) -> list[sa.ColumnElement[bool]]:
+    """Choisit les lignes qu'aucune autre ne désigne, d'après les clés étrangères de la base.
+
+    La requête qui s'en sert doit voir toutes les lignes : elle se fait dans
+    « ouvrir_la_corbeille » et « sans_limite ».
+
+    Args:
+        session: Session de la base.
+        table: Modèle de la table.
+
+    Returns:
+        Les conditions, à donner toutes à « where ».
+    """
+    cible = cast("sa.Table", sa.inspect(table).local_table)
+    libres: list[sa.ColumnElement[bool]] = []
+    nom = f"public.{citer(cible.name)}"
+    for lien in await session.execute(_LIENS, {"table": nom}):
+        autre = sa.table(lien.nom, *map(sa.column, lien.de), schema=lien.schema).alias()
+        paires: list[tuple[str, str]] = list(zip(lien.de, lien.vers, strict=True))
+        meme: list[sa.ColumnElement[bool]] = [autre.c[de] == cible.c[vers] for de, vers in paires]
+        libres.append(~sa.exists().where(*meme))
+    return libres
+
+
 async def _faire_le_menage(session: AsyncSession, table: type[Jetable]) -> None:
     """Efface pour de bon les lignes trop anciennes du client.
 
@@ -185,15 +211,8 @@ async def _faire_le_menage(session: AsyncSession, table: type[Jetable]) -> None:
         session: Session de la base, où la corbeille est ouverte.
         table: Modèle de la table.
     """
-    cible = cast("sa.Table", sa.inspect(table).local_table)
     # Écartées tout de suite : essayées, elles prendraient à chaque fois la place des autres.
-    libres: list[sa.ColumnElement[bool]] = []
-    nom = f"public.{citer(cible.name)}"
-    for lien in await session.execute(_LIENS, {"table": nom}):
-        autre = sa.table(lien.nom, *map(sa.column, lien.de), schema=lien.schema).alias()
-        paires: list[tuple[str, str]] = list(zip(lien.de, lien.vers, strict=True))
-        meme: list[sa.ColumnElement[bool]] = [autre.c[de] == cible.c[vers] for de, vers in paires]
-        libres.append(~sa.exists().where(*meme))
+    libres = await que_rien_ne_designe(session, table)
     anciennes = (
         sa.select(table.id)
         .where(table.supprime_le <= sa.func.now() - DUREE, *libres)
@@ -208,4 +227,9 @@ async def _faire_le_menage(session: AsyncSession, table: type[Jetable]) -> None:
     # Une ligne désignée à l'instant même fait tout remettre à la suppression suivante.
     with contextlib.suppress(IntegrityError):
         async with session.begin_nested():
+            # Ce qui part avec elles, comme leurs fichiers, n'est le geste de personne : le journal
+            # dirait sinon que Koffi a retiré le fichier d'Awa.
+            personne = await session.scalar(sa.select(sa.func.current_setting(COMPTE, True)))
+            await session.execute(_REGLER, {"reglage": COMPTE, "valeur": ""})
             await session.execute(sa.delete(table).where(table.id.in_(choisies)))
+            await session.execute(_REGLER, {"reglage": COMPTE, "valeur": personne or ""})

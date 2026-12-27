@@ -55,6 +55,7 @@ TITRES = {
     429: "Trop de demandes",
     500: "Erreur interne",
     503: "Service indisponible",
+    507: "Place insuffisante",
 }
 # Phrase donnée quand la route n'en a pas fourni.
 DETAILS = {

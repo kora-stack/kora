@@ -70,6 +70,9 @@ export default function configurer(phase: string): NextConfig {
     skipTrailingSlashRedirect: true,
     // Le bouton de Next.js couvrirait sinon les premiers pas de la page de bienvenue.
     devIndicators: { position: "bottom-right" },
+    // Next.js coupe sinon à 10 Mo un fichier envoyé, sans le dire à la page. La limite de chaque
+    // champ est dans l'API.
+    experimental: { ...commune.experimental, proxyClientMaxBodySize: "1gb" },
     // Une erreur dans la page s'affiche aussi dans le terminal.
     logging: { browserToTerminal: "error" },
     // Les réponses de /api/ portent déjà les leurs.

@@ -19,6 +19,7 @@ import hashlib
 import logging
 import sys
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import override
@@ -44,8 +45,25 @@ TAILLE_MAXIMALE = 1_048_576
 """Octets acceptés dans une demande : 1 Mio, bien plus qu'un formulaire. Sans limite,
 quelques demandes énormes rempliraient la mémoire du serveur, sans même se connecter."""
 
+LIMITE = "kora.taille_maximale"
+"""Clé de la demande, au sens de la norme ASGI, où se trouve sa « Limite »."""
+
 _LECTURES = ("GET", "HEAD")
 """Méthodes qui ne modifient rien. Une route « GET » qui écrit serait un défaut."""
+
+
+@dataclass(slots=True)
+class Limite:
+    """Taille permise à une demande.
+
+    Une route qui reçoit un fichier l'augmente avant de le lire (app/fichiers/envoi.py). Les autres
+    n'y touchent pas : personne ne peut leur envoyer un énorme formulaire.
+
+    Attributes:
+        octets: Octets acceptés.
+    """
+
+    octets: int = TAILLE_MAXIMALE
 
 
 def politique(empreintes: Iterable[str] = (), *, developpement: bool = False) -> str:
@@ -205,7 +223,7 @@ def vient_de_l_application(entetes: Mapping[str, str], schema: str, reglages: Re
 class Protection:
     """Application ASGI qui entoure toute l'application, API et pages.
 
-    Elle refuse les demandes venues d'un autre site ou plus grandes que TAILLE_MAXIMALE,
+    Elle refuse les demandes venues d'un autre site ou trop grandes (« Limite »),
     et ajoute à chaque réponse les en-têtes qui protègent le navigateur. Une route
     qui en écrit un elle-même garde le sien.
 
@@ -278,7 +296,8 @@ class Protection:
             )
             await repondre(refus)(scope, receive, proteger)
             return
-        lus = 0
+        lus, limite = 0, Limite()
+        scope[LIMITE] = limite
 
         async def mesurer() -> Message:
             """Lit la suite de la demande, tant qu'elle reste raisonnable.
@@ -294,7 +313,7 @@ class Protection:
             nonlocal lus
             message = await receive()
             lus += len(message.get("body", b""))
-            if lus > TAILLE_MAXIMALE:
+            if lus > limite.octets:
                 raise HTTPException(413, "Cette demande est trop grande.")
             return message
 

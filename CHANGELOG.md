@@ -26,6 +26,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Changé
 
+- `kora new` propose toujours FastAPI + Next.js, la stack qu'il sait générer, y compris pour un projet de gestion. Il ne s'arrête plus sur une stack à venir, et `--non-interactif` n'exige plus `--stack`. Ce que Go + Svelte aurait apporté de plus est dit, et gardé dans `docs/adr/0001-choix-de-la-stack.md`. Laravel + Next.js, qui n'a jamais pu être généré, n'est plus dans la liste.
 - L'autorité de la source `interne` ne vaut plus que pour le nom de l'application, et sa clé principale n'est jamais écrite : un serveur volé ne peut pas se faire passer pour un autre site. Une installation qui se sert déjà de celle de Caddy la garde, jusqu'à `kora-wrapper https --refaire`.
 
 ### Corrigé

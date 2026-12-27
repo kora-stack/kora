@@ -44,6 +44,7 @@ from app.comptes.acces import Moi
 from app.contrats.commun import FichierJoint
 from app.erreurs import ProblemeError
 from app.fichiers import photo
+from app.fichiers.antivirus import AntivirusMuetError, Controle, NonLuError, VirusError
 from app.fichiers.champ import Champ, montrer
 from app.fichiers.genres import PAR_MIME, PDF, FichierRefuseError, reconnaitre
 from app.fichiers.menage import nettoyer
@@ -149,8 +150,8 @@ class ReceptionDeFichier:
             TropGrandError: Il est trop grand : réponse 413.
             EspacePleinError: Le client n'a plus de place : réponse 507.
             ProblemeError: Il est d'un genre refusé (415), l'envoi s'est arrêté (408), la personne
-                en a trop en cours (429), le disque est presque plein (507), ou rien n'est réglé
-                pour le ranger (503).
+                en a trop en cours (429), le disque est presque plein (507), ou
+                l'antivirus ou le dossier des fichiers manquent (503).
         """
         etat = self._requete.app.state
         attente = cast("Attente | None", etat.attente)
@@ -188,9 +189,12 @@ class ReceptionDeFichier:
         try:
             recu = await asyncio.to_thread(attente.ouvrir, champ.taille)
             taille, empreinte = await self._ecrire(champ, recu)
-            genre, nom = await asyncio.to_thread(reconnaitre, recu, self._nom, champ.genres)
-            if await asyncio.to_thread(photo.nettoyer, recu, genre):
-                taille, empreinte = await asyncio.to_thread(_mesurer, recu)
+            antivirus = cast("Controle", self._requete.app.state.antivirus)
+            async with antivirus.blocage(recu):
+                genre, nom = await asyncio.to_thread(reconnaitre, recu, self._nom, champ.genres)
+                await antivirus.controler(recu)
+                if await asyncio.to_thread(photo.nettoyer, recu, genre):
+                    taille, empreinte = await asyncio.to_thread(_mesurer, recu)
             ligne = LigneFichier(
                 id=uuid7(),
                 champ=champ.nom,
@@ -208,6 +212,25 @@ class ReceptionDeFichier:
             # efface, et jamais un fichier dont personne ne sait rien.
             await self._session.commit()
             await rangement.ranger(self._client, ligne.id, recu)
+        except VirusError as virus:
+            journal.warning(
+                "✗ Virus refusé : %s, envoyé par le compte %s, client %s, pour %s",
+                virus.nom,
+                self._compte,
+                self._client,
+                champ.nom,
+            )
+            raise ProblemeError(415, str(virus)) from None
+        except NonLuError as refus:
+            journal.warning("✗ Fichier refusé, pour %s : %s", champ.nom, refus.cause)
+            raise ProblemeError(415, str(refus)) from None
+        except AntivirusMuetError as muet:
+            journal.error("✗ Fichier refusé, faute d'antivirus : %s", muet)
+            raise ProblemeError(
+                503,
+                "L'antivirus du serveur ne répond pas : aucun fichier n'est accepté sans lui. "
+                "Prévenez l'administrateur.",
+            ) from None
         except FichierRefuseError as refus:
             raise ProblemeError(415, str(refus)) from None
         except PlusDePlaceError:

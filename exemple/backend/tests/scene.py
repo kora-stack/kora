@@ -64,6 +64,8 @@ class Scene:
             secret=SECRET,
             front=front,
             base=adresses.application,
+            # Un poste ou la CI n'en a pas toujours un : ses tests en lancent un faux.
+            antivirus="aucun",
             domaine="exemple.ci",
             resolution="sous-domaine",
         )

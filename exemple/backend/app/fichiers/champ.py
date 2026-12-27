@@ -36,6 +36,9 @@ NOMBRE = 10
 GARDE = timedelta(hours=24)
 """Temps laissé pour enregistrer l'élément après avoir envoyé son fichier."""
 
+DECLARES: set[str] = set()
+"""Noms des champs que l'application déclare. Vide : elle ne reçoit aucun fichier."""
+
 PERDU = "Un fichier n'est plus disponible. Retirez-le, puis choisissez-le de nouveau."
 
 
@@ -55,6 +58,10 @@ class Champ:
     genres: tuple[Genre, ...] = TOUS
     taille: int = TAILLE
     nombre: int = NOMBRE
+
+    def __post_init__(self) -> None:
+        """Retient que l'application reçoit des fichiers : son antivirus est alors surveillé."""
+        DECLARES.add(self.nom)
 
 
 async def joindre(

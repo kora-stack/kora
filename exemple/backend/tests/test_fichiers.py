@@ -1,6 +1,7 @@
 """Un fichier s'envoie, se joint, se relit et s'efface, sur un vrai PostgreSQL et un vrai disque."""
 
 import asyncio
+import errno
 import os
 import time
 from collections.abc import Awaitable, Callable, Iterator
@@ -35,15 +36,17 @@ from app.base.tables import (
 )
 from app.comptes.acces import connecte
 from app.contrats.commun import FichierJoint
+from app.fichiers import antivirus, genres
 from app.fichiers import envoi as envois
-from app.fichiers import genres
 from app.fichiers import menage as menages
+from app.fichiers.antivirus import FAUX_VIRUS
 from app.fichiers.champ import Champ, decrire, joindre
 from app.fichiers.envoi import EnvoiDeFichier, LectureDeFichier
 from app.fichiers.rangement import Attente
 from app.fichiers.tables import Joint, creer_les_fichiers
 from app.forme import Forme
 from app.saisie import SaisieRefuseeError
+from tests.clamav import VIRUS, faux_clamav
 from tests.donnees import Horloge, en_transaction, executer, jouer
 from tests.fichiers import JPEG, PDF, photo_situee
 from tests.scene import EMAIL, Scene, connecter
@@ -272,21 +275,20 @@ def ouvrir(scene: Scene, donnees: Path) -> Callable[..., Ouverture]:
     def lancer(
         client: str = "acme",
         dossier: Path | None = donnees,
-        place_par_client: int | None = None,
+        **reglages: Any,  # noqa: ANN401
     ) -> Ouverture:
         """Ouvre l'application.
 
         Args:
             client: Client visité.
             dossier: Son dossier, ou None.
-            place_par_client: Octets permis à chaque client.
+            **reglages: Réglages à remplacer. Aucune limite de place par client au départ.
 
         Returns:
             Le navigateur, à prendre avec « with ».
         """
-        return scene.ouvrir(
-            client, ajouter=brancher, donnees=dossier, place_par_client=place_par_client
-        )
+        reglages = {"place_par_client": None, **reglages}
+        return scene.ouvrir(client, ajouter=brancher, donnees=dossier, **reglages)
 
     return lancer
 
@@ -858,6 +860,74 @@ def test_un_envoi_qui_disparait_n_empeche_pas_de_demarrer(
     assert not vieux.exists()
     assert "dossier" in caplog.text
     assert "parti" not in caplog.text
+
+
+def test_rien_n_entre_sans_antivirus(
+    ouvrir: Callable[..., Ouverture], donnees: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with (
+        faux_clamav() as service,
+        ouvrir(antivirus="exige", clamav=service.adresse) as awa,
+    ):
+        connecter(awa)
+        assert envoyer(awa).status_code == 201
+        refus = envoyer(awa, VIRUS)
+        assert refus.status_code == 415
+        assert "un virus dans ce fichier (Essai.Virus)" in refus.json()["detail"]
+        assert "Virus refusé : Essai.Virus" in caplog.text
+        # Ce que l'antivirus a lu est ce qui est arrivé, avant tout changement.
+        assert envoyer(awa, photo_situee(), "IMG_1.jpg").status_code == 201
+        assert photo_situee() in service.recus
+    with ouvrir(antivirus="exige", clamav="127.0.0.1:1") as awa:
+        connecter(awa)
+        muet = envoyer(awa)
+        assert muet.status_code == 503
+        assert "antivirus" in muet.json()["detail"]
+    assert len(sur_le_disque(donnees)) == 2
+    assert not list((donnees / "fichiers" / "attente").iterdir())
+
+
+def test_l_antivirus_du_serveur_bloque_un_envoi(
+    ouvrir: Callable[..., Ouverture], donnees: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    protege = True
+    ouvrir_vraiment: Any = Path.open
+
+    def ouvrir_surveille(fichier: Path, *reste: Any, **options: Any) -> Any:  # noqa: ANN401
+        """Remplace « Path.open », comme un antivirus qui regarde tout ce qui s'ouvre.
+
+        Args:
+            fichier: Le fichier.
+            *reste: La suite des arguments.
+            **options: Les arguments nommés.
+
+        Returns:
+            Le fichier ouvert.
+
+        Raises:
+            PermissionError: Il contient le faux virus.
+        """
+        attendu = protege and fichier.parent.name == "attente" and fichier.exists()
+        if attendu:
+            with ouvrir_vraiment(fichier, "rb") as contenu:
+                if FAUX_VIRUS in contenu.read():
+                    raise PermissionError(errno.EPERM, "bloqué", str(fichier))
+        return ouvrir_vraiment(fichier, *reste, **options)
+
+    monkeypatch.setattr(Path, "open", ouvrir_surveille)
+    monkeypatch.setattr(antivirus, "REGARDS", (0.01,))
+    with ouvrir(antivirus="systeme") as awa:
+        connecter(awa)
+        assert envoyer(awa).status_code == 201
+        refus = envoyer(awa, b"%PDF-1.7 " + FAUX_VIRUS)
+        assert refus.status_code == 415
+        assert "l'antivirus de ce serveur" in refus.json()["detail"]
+    protege = False
+    with ouvrir(antivirus="systeme") as awa:
+        connecter(awa)
+        assert envoyer(awa).status_code == 503
+    assert len(sur_le_disque(donnees)) == 1
+    assert not list((donnees / "fichiers" / "attente").iterdir())
 
 
 def test_vider_l_attente(tmp_path: Path) -> None:

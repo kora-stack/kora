@@ -20,6 +20,7 @@ from app.comptes import acces, routes, routes_equipes, routes_roles, routes_util
 from app.comptes.droits import DROITS
 from app.droits.catalogue import Catalogue, declarer
 from app.droits.politique import Politiques
+from app.fichiers import antivirus
 from app.fichiers.rangement import Attente, Disque
 from app.front import Aiguillage, creer_front
 from app.module import Module, reunir
@@ -69,6 +70,15 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     # Côte à côte : un fichier reçu se déplace alors sans être recopié.
     joints = reglages.donnees / "fichiers" if reglages.donnees else None
     attente = Attente(joints / "attente") if joints else None
+    controle = antivirus.Controle(
+        antivirus.trouver(
+            reglages.clamav,
+            surveille=attente.dossier if attente and reglages.antivirus == "systeme" else None,
+        ),
+        reglages.antivirus,
+        developpement=reglages.developpement,
+    )
+    veille = antivirus.Veille(controle, reglages.donnees)
 
     @asynccontextmanager
     async def vie(_: FastAPI) -> AsyncGenerator[None]:
@@ -88,7 +98,9 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
         await tenue.demarrer()
         if attente is not None:
             await asyncio.to_thread(attente.vider)
+        await veille.demarrer()
         yield
+        await veille.arreter()
         await tenue.arreter()
         await base.fermer()
 
@@ -102,6 +114,7 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     api.state.secours, api.state.tenue = secours, tenue
     # None sans dossier de données : un envoi est alors refusé, avec la raison.
     api.state.attente, api.state.rangement = attente, joints and Disque(joints / "ranges")
+    api.state.antivirus = controle
     erreurs.installer(api, reglages)
     api.include_router(systeme.routeur)
     declarer(api, "Utilisateurs", DROITS)

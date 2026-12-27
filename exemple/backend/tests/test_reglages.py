@@ -62,6 +62,15 @@ def test_lit_la_place_d_un_client() -> None:
         lire(KORA_FICHIERS_PAR_CLIENT="10 Go")
 
 
+def test_lit_l_antivirus() -> None:
+    assert (lire().antivirus, lire().clamav) == ("exige", None)
+    lus = lire(KORA_ANTIVIRUS="aucun", KORA_CLAMAV="127.0.0.1:3310")
+    assert (lus.antivirus, lus.clamav) == ("aucun", "127.0.0.1:3310")
+    with pytest.raises(ReglageInvalideError, match="exige, systeme, aucun"):
+        lire(KORA_ANTIVIRUS="non")
+    assert lire(KORA_ANTIVIRUS="systeme").antivirus == "systeme"
+
+
 def test_sans_port_renvoie_vers_kora_dev() -> None:
     with pytest.raises(ReglageInvalideError, match="kora dev"):
         Reglages.lire({})

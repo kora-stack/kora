@@ -10,6 +10,7 @@ Reglages.lire.
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from app.projet import CLIENT_PAR_DEFAUT, RESOLUTION, Resolution
 
@@ -20,6 +21,11 @@ RACINE = Path(__file__).resolve().parents[2]
 PLACE_PAR_CLIENT = None if RESOLUTION == "aucune" else 10 * 1024**3
 """Octets de fichiers d'un client, au plus, si rien d'autre n'est réglé : 10 Go. Une application qui
 n'a qu'un client n'a pas de limite : il n'y a personne à protéger de lui."""
+
+type Antivirus = Literal["exige", "systeme", "aucun"]
+"""« exige » : ClamAV ou l'antivirus de Windows lit chaque fichier. « systeme » : celui qui
+surveille déjà le disque du serveur le fait seul. Dans les deux cas, un fichier pas contrôlé est
+refusé. « aucun » : rien n'est contrôlé."""
 
 _LONGUEUR_SECRET = 43
 """Caractères d'un secret de 32 octets en base64, le plus court accepté."""
@@ -55,6 +61,9 @@ class Reglages:
             secours (app/secours), ou None si rien ne le donne.
         place_par_client: Octets de fichiers qu'un client peut garder, ou None sans limite. Un
             client ne prend ainsi pas la place des autres.
+        antivirus: Ce qu'il faut de l'antivirus du serveur pour accepter un fichier.
+        clamav: Porte de ClamAV, un fichier ou « machine:port ». None pour la chercher aux endroits
+            habituels.
         domaine: Domaine de l'installation. « acme » se lit dans « acme.exemple.ci »
             si le domaine est « exemple.ci ».
         resolution: Où se lit le client d'une demande. Choisi à la création du projet.
@@ -75,6 +84,8 @@ class Reglages:
     base: str | None = field(default=None, repr=False)
     donnees: Path | None = None
     place_par_client: int | None = PLACE_PAR_CLIENT
+    antivirus: Antivirus = "exige"
+    clamav: str | None = None
     domaine: str | None = None
     resolution: Resolution = RESOLUTION
     client_par_defaut: str = CLIENT_PAR_DEFAUT
@@ -87,14 +98,16 @@ class Reglages:
             environnement: Variables à lire, d'ordinaire os.environ. Sont lues
                 KORA_PORT et KORA_SECRET (obligatoires), KORA_HOTE (127.0.0.1 par
                 défaut), KORA_BASE, KORA_DONNEES, KORA_FICHIERS_PAR_CLIENT (en octets, 0 pour
-                aucune limite), KORA_DOMAINE, KORA_DEV et KORA_TRACE (« 1 » pour activer).
+                aucune limite), KORA_ANTIVIRUS, KORA_CLAMAV, KORA_DOMAINE, KORA_DEV et
+                KORA_TRACE (« 1 » pour activer).
 
         Returns:
             Les réglages, contrôlés.
 
         Raises:
             ReglageInvalideError: KORA_PORT manque ou n'est pas un port, KORA_SECRET manque
-                ou se devine, ou KORA_FICHIERS_PAR_CLIENT n'est pas un nombre.
+                ou se devine, KORA_FICHIERS_PAR_CLIENT n'est pas un nombre, ou
+                KORA_ANTIVIRUS n'est pas une valeur connue.
         """
         # Pas de port par défaut : il pourrait déjà servir à un autre logiciel.
         port = environnement.get("KORA_PORT")
@@ -119,6 +132,11 @@ class Reglages:
             raise ReglageInvalideError(
                 f"KORA_FICHIERS_PAR_CLIENT vaut « {place} », qui n'est pas un nombre d'octets."
             )
+        antivirus = environnement.get("KORA_ANTIVIRUS") or "exige"
+        if antivirus not in ("exige", "systeme", "aucun"):
+            raise ReglageInvalideError(
+                f"KORA_ANTIVIRUS vaut « {antivirus} ». Valeurs admises : exige, systeme, aucun."
+            )
         return cls(
             hote=environnement.get("KORA_HOTE", "127.0.0.1"),
             port=int(port),
@@ -129,5 +147,7 @@ class Reglages:
             base=environnement.get("KORA_BASE") or None,
             donnees=Path(donnees) if (donnees := environnement.get("KORA_DONNEES")) else None,
             place_par_client=(int(place) or None) if place else PLACE_PAR_CLIENT,
+            antivirus=antivirus,
+            clamav=environnement.get("KORA_CLAMAV") or None,
             domaine=environnement.get("KORA_DOMAINE") or None,
         )

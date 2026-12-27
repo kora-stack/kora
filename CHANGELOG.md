@@ -8,6 +8,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- Ctrl+K, ou le bouton « Chercher » en haut de chaque page, mène à une page ou à un élément de n'importe quel module en quelques lettres, sans tenir compte des accents. Chacun ne trouve que ce que ses droits lui montrent. Un module en panne est nommé, et ne prive pas des autres. Un nouveau module y est d'office si son premier champ est un `texte` non réservé. Un module déjà créé y entre avec `chercher`, dans son `depot.py`, et `recherche=` dans son `__init__.py`. Une page qui emploie `Liste` montre un seul élément si son adresse porte `?voir=` et son identifiant.
 - `kora demo` ajoute à chaque module quarante exemples inventés, d'après les noms de ses champs, par son API et avec ses règles. `--module factures` n'en remplit qu'un, `--nombre` dit combien, et `--effacer` les retire sans toucher au reste. Relancée, elle ajoute seulement ceux qui manquent. Elle ne remplit que la base de développement, sur le poste. Un projet déjà créé la reçoit par `kora upgrade`.
 - L'accueil d'un projet neuf montre une tuile par module que la personne peut ouvrir : combien d'éléments, les trois derniers, et « Ajouter », qui ouvre la saisie. Chaque module décrit la sienne dans `tuile.ts` ; `<Tuiles seulement={["factures"]} />` choisit lesquelles montrer. Une tuile ne se charge qu'à l'approche de l'écran, et sa panne ne touche pas les autres. Dans un projet déjà créé, `kora upgrade` les place, sauf si l'accueil a été réécrit : le manuel dit alors comment les y mettre, ou s'en passer.
 - La recherche ne tient plus compte des accents ni des majuscules : « therese » trouve « Thérèse », et « kone awa » trouve « Awa Koné ». Un nouveau module, les pages « Utilisateurs », « Équipes » et « Journal » le font d'office. PostgreSQL garde lui-même le texte à chercher, dans la colonne `kora_recherche`. Un module déjà créé garde sa recherche : dans une migration, `chercher_dans`, puis `contient` dans sa requête, lui donnent la nouvelle.
@@ -46,6 +47,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - `kora-wrapper compte inviter --role ""` est refusé. Il donnait le rôle d'administrateur : un script dont la variable était vide pouvait donc en créer un sans le vouloir.
 - Ctrl+C arrête `kora module champ` pendant la question « Écrire le reste ? ». Il fallait y répondre.
 - Dans un projet créé avec la page « Journal », `kora test` pouvait échouer selon l'ordre des tests : l'un d'eux laissait une fausse fonction dans la base d'essai. L'application, elle, n'avait rien.
+- Dans un champ qui désigne un élément, comme le client d'une facture, la ligne choisie avec les flèches se voit. Elle n'était marquée que pour les lecteurs d'écran. Un projet déjà créé reçoit la correction par `kora upgrade`.
 - Dans un champ qui désigne un élément, comme le client d'une facture, un clic à l'instant où la liste paraît ne la ferme plus.
 - Après l'ajout du premier élément, la page ne dit plus « Aucun… » le temps de relire la liste.
 - Sous Windows, dans un projet neuf, `kora test --navigateur` ne reste plus figé après un parcours.

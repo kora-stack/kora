@@ -319,9 +319,10 @@ type Fenetres = ReturnType<typeof useFenetres<string>>;
 /**
  * Affiche une liste et ses fenêtres.
  *
+ * @param reglages - Réglages de `useFenetres`.
  * @returns Les fenêtres, telles que le dernier affichage les donne.
  */
-async function avecFenetres() {
+async function avecFenetres(reglages?: Parameters<typeof useFenetres>[0]) {
   essai.reponses[PREMIERE] = page(["un"]);
   essai.reponses[`${PREMIERE}&recherche=u`] = page(["un"]);
   const rendues: Fenetres[] = [];
@@ -331,7 +332,7 @@ async function avecFenetres() {
    * @returns L'essai.
    */
   function Essai() {
-    const fenetres = useFenetres<string>();
+    const fenetres = useFenetres<string>(reglages);
     rendues.push(fenetres);
     const { ouverte, liste: suite } = fenetres;
     return (
@@ -359,6 +360,33 @@ async function avecFenetres() {
 }
 
 describe("useFenetres", () => {
+  it("ouvre la saisie que l'adresse demande, une seule fois", async () => {
+    visiter("/essais/?vue=mois&ajouter#bas");
+    const fenetres = await avecFenetres({ ajouter: true });
+    expect(screen.getByRole("note").textContent).toBe("saisie nouveau");
+    // Le reste de l'adresse n'est pas à elle.
+    expect(location.search + location.hash).toBe("?vue=mois#bas");
+    act(() => {
+      fenetres().fermer();
+    });
+    expect(screen.queryByRole("note")).toBeNull();
+    // Le bouton de l'accueil n'est plus là pour reprendre le curseur.
+    expect(document.activeElement).toBe(screen.getByRole("status"));
+    // Un lien de cette même page peut la demander encore.
+    visiter("/essais/?ajouter");
+    act(() => {
+      fenetres().fermer();
+    });
+    expect(screen.getByRole("note").textContent).toBe("saisie nouveau");
+  });
+
+  it("ignore cette demande sans le droit d'ajouter", async () => {
+    visiter("/essais/?ajouter");
+    await avecFenetres({ ajouter: false });
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(location.search).toBe("");
+  });
+
   it("ne remplace pas une fenêtre ouverte par un élément lu trop tard", async () => {
     const fenetres = await avecFenetres();
     act(() => {

@@ -15,6 +15,7 @@ import { ErreurApi, lire } from "@/lib/api";
 import { montrerEntier, montrerSuivi } from "@/lib/champs";
 import { JOURNAL } from "@/lib/navigation";
 import { ecrirePlace, HABITUEL, lireLaPage, lirePlace, NOMBRES } from "@/lib/place";
+import { AJOUTER } from "@/lib/tuile";
 import { cn } from "@/lib/utils";
 
 /** Temps laissé pour finir de taper avant de chercher, en millisecondes. */
@@ -391,19 +392,38 @@ export type Ouverte<Element> =
   { genre: "saisie"; element?: Element } | { genre: "suppression"; element: Element };
 
 /**
+ * Retire de l'adresse ce qui demandait une saisie : recharger la page ne la rouvre pas.
+ *
+ * @param recherche - Partie « ?… » de l'adresse.
+ */
+function oublierLaDemande(recherche: string) {
+  const valeurs = new URLSearchParams(recherche);
+  valeurs.delete(AJOUTER);
+  const suite = valeurs.toString();
+  history.replaceState(null, "", location.pathname + (suite && `?${suite}`) + location.hash);
+}
+
+/**
  * Suit la fenêtre ouverte au-dessus d'une {@link Liste}, une seule à la fois.
  *
  * Une réponse de l'API peut arriver après que la personne a ouvert une autre fenêtre : elle
  * ne remplace ni ne ferme alors celle qui est à l'écran, où quelque chose est peut-être
  * saisi.
  *
+ * L'accueil mène à la page avec `?ajouter` dans l'adresse : la saisie s'ouvre alors seule.
+ *
  * @typeParam Element - Ce que la liste contient.
+ * @param reglages - Réglages, tous facultatifs.
+ * @param reglages.ajouter - Vrai si la personne a le droit d'ajouter. Sans lui, `?ajouter` est
+ * ignoré.
  * @returns `ouverte`, la fenêtre à montrer ; `ouvrir`, sans effet s'il y en a déjà une ;
  * `fermer`, qui relit la liste et annonce ce qui a été fait ; `retirer`, qui fait de même
  * après une suppression ; `liste`, à donner à {@link Liste}.
  * @example
  * ```tsx
- * const { ouverte, ouvrir, fermer, liste } = useFenetres<Facture>();
+ * const { ouverte, ouvrir, fermer, liste } = useFenetres<Facture>({
+ *   ajouter: peut("factures.ajouter"),
+ * });
  * return (
  *   <>
  *     <Liste<Facture> adresse="/api/factures" {...liste}>…</Liste>
@@ -412,12 +432,30 @@ export type Ouverte<Element> =
  * );
  * ```
  */
-export function useFenetres<Element>() {
+export function useFenetres<Element>({ ajouter = false }: { ajouter?: boolean } = {}) {
   const [ouverte, setOuverte] = useState<Ouverte<Element>>();
+  // Nul hors de Next, dans un test : l'adresse se lit alors directement.
+  const adresse = (useSearchParams() as URLSearchParams | null)?.toString() ?? location.search;
+  const demandee = new URLSearchParams(adresse).has(AJOUTER);
+  const [suivie, setSuivie] = useState(false);
+  // Fenêtre ouverte par l'adresse, et non par un bouton de cette page.
+  const [parLAdresse, setParLAdresse] = useState<Ouverte<Element>>();
+  if (demandee !== suivie) {
+    setSuivie(demandee);
+    if (demandee && ajouter) {
+      const saisie: Ouverte<Element> = { genre: "saisie" };
+      setParLAdresse(saisie);
+      setOuverte((actuelle) => actuelle ?? saisie);
+    }
+  }
   const [fait, setFait] = useState<string>();
   // Changer ce nombre relit la liste.
   const [lectures, setLectures] = useState(0);
   const etat = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (demandee) oublierLaDemande(adresse);
+  }, [demandee, adresse]);
 
   /**
    * Ouvre une fenêtre, s'il n'y en a pas.
@@ -433,29 +471,42 @@ export function useFenetres<Element>() {
    * Retire la fenêtre affichée quand cette fonction a été donnée, et relit la liste :
    * quelqu'un d'autre a pu la changer entre-temps.
    *
+   * Le curseur revient au bouton qui l'a ouverte. S'il est resté sur l'accueil, il va sur
+   * l'annonce.
+   *
    * @param annonce - Ce qui vient d'être fait. Absent si la personne a renoncé.
    */
   function fermer(annonce?: string) {
+    if (ouverte && ouverte === parLAdresse) quitter(annonce);
+    else finir(annonce);
+  }
+
+  /**
+   * Retire la fenêtre et relit la liste, sans s'occuper du curseur.
+   *
+   * @param annonce - Ce qui vient d'être fait.
+   */
+  function finir(annonce?: string) {
     setOuverte((actuelle) => (actuelle === ouverte ? undefined : actuelle));
     setFait(annonce);
     setLectures((nombre) => nombre + 1);
   }
 
   /**
-   * Comme `fermer`, quand la ligne part avec le bouton qui a ouvert la fenêtre : le
-   * curseur va sur l'annonce, au lieu de se perdre.
+   * Comme `fermer`, quand la page n'a plus le bouton qui a ouvert la fenêtre, parti avec sa
+   * ligne ou resté sur l'accueil : le curseur va sur l'annonce, au lieu de se perdre.
    *
    * @param annonce - Ce qui vient d'être fait.
    */
-  function retirer(annonce: string) {
+  function quitter(annonce?: string) {
     // Fermée tout de suite : ouverte, la fenêtre garderait le curseur pour elle.
     flushSync(() => {
-      fermer(annonce);
+      finir(annonce);
     });
     etat.current?.focus();
   }
 
-  return { ouverte, ouvrir, fermer, retirer, liste: { fait, lectures, etat } };
+  return { ouverte, ouvrir, fermer, retirer: quitter, liste: { fait, lectures, etat } };
 }
 
 /** Ce qu'une {@link Ligne} montre d'un élément. */

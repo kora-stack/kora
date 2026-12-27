@@ -5,9 +5,7 @@ import { type ComponentType, useEffect, useRef, useState } from "react";
 
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
-
-/** Distance de l'écran, en pixels, à laquelle un morceau est demandé : il est prêt en arrivant. */
-const AVANCE = 200;
+import { useProche } from "@/components/ui/proche";
 
 /**
  * Sort un gros morceau de la page : carte, graphique, lecteur de PDF.
@@ -51,28 +49,13 @@ export function auBesoin<P extends object>(
    */
   return function AuBesoin(props: P) {
     const [Morceau, setMorceau] = useState(() => pret);
-    // Un test sans vrai navigateur ne surveille pas l'écran : le morceau vient alors tout de suite.
-    const [proche, setProche] = useState(() => typeof IntersectionObserver === "undefined");
     const [echecs, setEchecs] = useState(0);
     // Changer ce nombre relance le chargement.
     const [essai, setEssai] = useState(0);
     const cadre = useRef<HTMLDivElement>(null);
+    const proche = useProche(cadre);
     const absent = Morceau === undefined;
     const enPanne = echecs > essai;
-
-    useEffect(() => {
-      if (!absent || proche || !cadre.current) return;
-      const surveillance = new IntersectionObserver(
-        (vus) => {
-          if (vus.some((vu) => vu.isIntersecting)) setProche(true);
-        },
-        { rootMargin: `${String(AVANCE)}px` },
-      );
-      surveillance.observe(cadre.current);
-      return () => {
-        surveillance.disconnect();
-      };
-    }, [absent, proche]);
 
     useEffect(() => {
       if (!proche) return;

@@ -235,12 +235,12 @@
     "frontend/vitest.config.ts": "8e7d5bd088d0813ab3b416c167a6f93e38c69c500b6b8111b8a51d0795cdc2f5"
   },
   "partages": {
-    ".claude/settings.json": "120dfc2e5de1fda4b05db1062f3fde0d61aa27b2615cc1a33bf9b0fb243842f1",
+    ".claude/settings.json": "0003f9c0193627920901fbb517adb0aaa205828359f23ec9e68af8b0061e3269",
     ".env.example": "7c24d9e9c6a1898e16cd22bcb944baa0cbf00b2d624fc94fea082c70a8133a25",
     ".gitattributes": "05f6d0e70cb85de4e4c95985823b6bc6e13ecee1269c2229bd8c7309b407c633",
     ".github/workflows/ci.yml": "a229b82bc828b3fc5e154589047a9422ee34e9dded802f14b88316dd6228a42e",
     ".gitignore": "e2b87fb9e4600a7f6ef1095a6817392e5460bf2c4526bf3ce48af76dadd8323a",
-    "AGENTS.md": "a186a08bb842739f26fce0701c334519a7db51254dd002f1a9ca54822f3cc93d",
+    "AGENTS.md": "52a386e8f413f7f3b675a6e0de93de1b9e31609c0db9b2797d87c751ff4d3f4f",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     "backend/.python-version": "3a55324cbeddc91df012407d051dad08c88624c95a82fbdb856728729fbd14ab",
     "backend/app/reglages.py": "125958fa394edc1d7b2b9d0d724d037714e47fea1a3d22e642ca760cdac45ed2",

@@ -6,7 +6,11 @@ Exemple (`exemple`) est un projet de l'organisation Acme Industrie, construit su
 
 Ce fichier est la seule source des règles : `CLAUDE.md` ne fait que l'importer. Une règle se change ici.
 
-Le manuel de Kora Stack est dans `kora`, à sa version exacte et sans internet. Avant d'écrire du code, lis `kora docs ia` : cette page dit quelle page de règles lire selon le travail, avec des exemples vérifiés.
+Le manuel de Kora Stack est dans `kora`, à sa version exacte et sans internet. Avant d'écrire du code, lis `kora docs ia` : cette page dit quelle page de règles lire selon le travail, avec des exemples vérifiés. Pour le reste, `kora docs search "ajouter un champ" --json` donne les parties du manuel qui répondent : cherche avant de supposer une commande ou une fonction. Si les outils de Kora sont dans ta liste (`manuel_chercher`, `griot_questions`, `module_creer`, `projet_controler`…), sers-t'en au lieu de taper la commande.
+
+Avant un nouveau module, ou une règle qui touche à l'argent, aux droits ou aux dates, pose les questions de `kora griot interroge --questions` à la personne, par petits groupes, puis écris ses réponses : `kora griot interroge --non-interactif --nom "Rendez-vous" --but "…" --reponse "chevauchement=Non." --mot "Créneau=Trente minutes avec un médecin"`. N'invente jamais une réponse : une question sans réponse reste écrite dans `docs/specs/<nom>.md`, comme à décider. Relis cette spec avant de coder. Un petit changement (un texte, une couleur, une correction) n'a pas besoin de tout cela.
+
+`docs/glossaire.md`, s'il existe, donne les mots du métier et leur nom dans le code : emploie ceux-là, à l'écran comme dans le code.
 
 Pour savoir qui dépend de quoi avant de changer un module, lance `kora carte --json` : modules, routes, droits, tables et pages, avec le fichier et la ligne de chaque route et de chaque table. `demande_par` et `ecoute_par` nomment les modules que ton changement touche.
 
@@ -30,6 +34,10 @@ Le projet contient une application de départ : `backend/` (API FastAPI), `front
 - Toute modification notable s'inscrit dans `CHANGELOG.md`, section « Non publié ».
 - Toute décision d'architecture donne un nouvel ADR dans `docs/adr/`, à partir de `docs/adr/0000-modele.md`. Un ADR accepté ne se réécrit pas : un nouvel ADR le remplace.
 - `kora verifier` doit réussir avant une demande de revue : il lance tous les contrôles et tous les tests. Un contrôle « non contrôlé » n'est pas juste : dis-le. La CI du projet doit être verte aussi : elle rejoue les tests et les contrôles, et refuse les lignes d'attribution.
+
+## Gestes arrêtés
+
+`kora ai garde` lit chaque commande avant toi, si tu es Claude Code ou Gemini, et arrête celles qui détruisent ce qui ne se retrouve pas : effacer hors du projet, forcer un envoi, vider une base, sauter les contrôles, changer un fichier de Kora. Le refus dit quoi faire à la place : fais-le. Ne le contourne jamais, par un script, un autre programme ou une commande écrite autrement. Si le geste est vraiment nécessaire, explique-le à la personne : c'est elle qui le lance. Un autre assistant n'est pas arrêté, et la règle est la même.
 
 ## Architecture
 

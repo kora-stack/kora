@@ -5,5 +5,21 @@
     "pr": "",
     "sessionUrl": false
   },
-  "includeCoAuthoredBy": false
+  "includeCoAuthoredBy": false,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "kora",
+            "args": ["ai", "garde"],
+            "onFailure": "continue",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
 }

@@ -73,7 +73,7 @@ Ce README est la seule porte d'entrée du projet ; le reste est dans `docs/`.
 - [docs/securite.md](docs/securite.md) : règles de sécurité, isolation des clients et droits.
 - [docs/adr/](docs/adr/) : décisions d'architecture, une par fichier, à partir du modèle [docs/adr/0000-modele.md](docs/adr/0000-modele.md).
 - [CHANGELOG.md](CHANGELOG.md) : journal des modifications.
-- [AGENTS.md](AGENTS.md) : règles du projet pour les agents de code. `CLAUDE.md` l'importe, pour Claude Code.
+- [AGENTS.md](AGENTS.md) : règles du projet pour les agents de code. `CLAUDE.md` l'importe, pour Claude Code. `.mcp.json` lui donne les outils de Kora.
 
 ## Configuration
 
@@ -100,4 +100,4 @@ Un autre parcours, celui des pages de départ, se lance pendant que l'applicatio
 
 `kora doctor` contrôle en quelques secondes le poste, le projet et sa sécurité, quand quelque chose ne marche pas. Il ne lance pas les tests.
 
-`kora ai init` remet `AGENTS.md` ou `CLAUDE.md` s'il manque, sans rien remplacer.
+`kora ai sync` remet les fichiers des assistants IA qui manquent, comme `AGENTS.md` ou `.mcp.json`, sans rien remplacer. `kora ai init --pour gemini` relie aussi Gemini.

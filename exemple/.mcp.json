@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "kora": { "command": "kora", "args": ["mcp"] }
+  }
+}

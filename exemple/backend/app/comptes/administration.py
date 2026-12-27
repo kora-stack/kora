@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app import horloge
 from app.base.listes import lire_page
 from app.base.portees import PORTEES, TOUTES, Limites
+from app.base.recherche import contient, sans_accent
 from app.comptes import connexion, gestion, liens, limites, sessions
 from app.comptes.acces import DroitManquantError
 from app.comptes.modeles import Compte, Lien, RoleDuCompte, SessionOuverte, normaliser_email
@@ -234,7 +235,7 @@ async def lister(
 
     Args:
         session: Session de la base.
-        recherche: Morceau du nom ou de l'adresse. Vide : tous les comptes.
+        recherche: Mots du nom ou de l'adresse, avec ou sans accents. Vide : tous les comptes.
         nombre: Nombre de comptes d'une page.
         page: Numéro de la page, à partir de 1.
 
@@ -243,13 +244,9 @@ async def lister(
     """
     recherche = recherche.strip()
     connexion.exiger_du_texte("recherche", recherche, place="query")
-    condition = sa.or_(
-        Compte.nom.icontains(recherche, autoescape=True),
-        Compte.email.icontains(recherche, autoescape=True),
-    )
     comptes = (
         sa.select(Compte)
-        .where(condition)
+        .where(contient(recherche, sans_accent(Compte.nom, Compte.email)))
         # Une personne invitée n'a pas encore de nom : son adresse la range.
         .order_by(sa.func.lower(sa.func.coalesce(sa.func.nullif(Compte.nom, ""), Compte.email)))
         .order_by(Compte.email)

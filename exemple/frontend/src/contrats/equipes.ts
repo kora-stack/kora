@@ -103,7 +103,7 @@ export type Equipe2 = string;
 export type Compte = string;
 
 /**
- * Morceau du nom, ou de l'adresse pour une personne.
+ * Mots du nom, ou de l'adresse pour une personne. Accents et majuscules ne comptent pas.
  */
 export type Recherche = string;
 
@@ -122,7 +122,7 @@ export type ListerEquipesData = {
     path?: never;
     query?: {
         /**
-         * Morceau du nom, ou de l'adresse pour une personne.
+         * Mots du nom, ou de l'adresse pour une personne. Accents et majuscules ne comptent pas.
          */
         recherche?: string;
         /**
@@ -333,7 +333,7 @@ export type ChercherCandidatsData = {
     };
     query?: {
         /**
-         * Morceau du nom, ou de l'adresse pour une personne.
+         * Mots du nom, ou de l'adresse pour une personne. Accents et majuscules ne comptent pas.
          */
         recherche?: string;
         /**

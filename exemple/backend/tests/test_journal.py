@@ -401,6 +401,7 @@ def test_les_personnes_du_filtre(scene: Scene, chef: TestClient) -> None:
     # Qui n'est jamais entré n'a pas de nom ; qui n'entre plus a quand même agi.
     assert sorted(chercher("")) == ["Awa Koné", "Koffi", "invite@exemple.ci"]
     assert chercher("kof") == ["Koffi"]
+    assert chercher("kone awa") == ["Awa Koné"]
     assert chercher("INVITE@") == ["invite@exemple.ci"]
     assert chercher("%") == []
 

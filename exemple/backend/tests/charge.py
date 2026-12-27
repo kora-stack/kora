@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.base.connexion import Base, agir_pour
 from app.base.corbeille import ouvrir_la_corbeille
+from app.base.portees import sans_limite
 from app.base.tables import citer
 from app.comptes.modeles import Compte
 from app.modules.registre import MODULES
@@ -262,7 +263,8 @@ async def recopier(
     Raises:
         RemplissageError: Aucune table ne la contient, ou une règle de la table refuse la copie.
     """
-    async with base.session(client) as session, _voir(session, jetee):
+    # Un auteur n'a ici aucun droit : sans « sans_limite », la base lui cacherait la ligne à copier.
+    async with base.session(client) as session, _voir(session, jetee), sans_limite(session):
         # Avec un auteur, comme de vraies lignes : lire son nom fait aussi travailler la base.
         if compte := await session.scalar(sa.select(Compte.id).limit(1)):
             await agir_pour(session, compte)

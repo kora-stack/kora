@@ -53,7 +53,7 @@ async def lister_equipes(
 
     Args:
         session: Session de la base.
-        recherche: Morceau du nom.
+        recherche: Mots du nom, avec ou sans accents.
         page: Numéro de la page.
         nombre: Nombre d'équipes d'une page.
 
@@ -142,7 +142,7 @@ async def chercher_candidats(
     Args:
         equipe_id: L'équipe.
         session: Session de la base.
-        recherche: Morceau du nom ou de l'adresse.
+        recherche: Mots du nom ou de l'adresse, avec ou sans accents.
         page: Numéro de la page.
         nombre: Nombre de personnes d'une page.
 

@@ -131,7 +131,7 @@ components:
     Recherche:
       name: recherche
       in: query
-      description: Morceau du nom, ou de l'adresse pour une personne.
+      description: Mots du nom, ou de l'adresse pour une personne. Accents et majuscules ne comptent pas.
       schema: { type: string, maxLength: 200, default: "" }
     Page:
       name: page

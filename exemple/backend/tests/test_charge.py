@@ -12,6 +12,7 @@ from fastapi import FastAPI, Response
 
 from app.base.client import SessionDuClient
 from app.base.connexion import Base
+from app.base.tables import limiter, reserver, suivre_les_changements
 from app.comptes.acces import connecte
 from app.droits.modeles import ADMINISTRATEUR
 from app.modules.registre import MODULES
@@ -28,7 +29,7 @@ from tests.charge import (
     remplir,
 )
 from tests.conformite import Operation, operations
-from tests.donnees import Facture, creer_factures, executer
+from tests.donnees import Facture, creer_factures, executer, jouer
 from tests.scene import Scene, connecter
 
 RECHERCHE = {"name": "recherche", "in": "query", "schema": {"type": "string"}}
@@ -120,6 +121,28 @@ def test_un_element_est_recopie_sans_casser_ses_regles(scene: Scene) -> None:
 
     # Le numéro est unique : il change. Le montant ne l'est pas : il reste.
     assert scene.faire(compter) == [(31, 31, Decimal("12.50")), (0, 0, Decimal(0))]
+
+
+def test_un_element_se_recopie_meme_si_les_droits_se_limitent(scene: Scene) -> None:
+    """Un module montre à chacun ses éléments, et en cache un champ : la copie voit tout."""
+    creer_factures(scene.adresses)
+    executer(scene.adresses, "alter table factures_de_test alter column montant drop not null")
+    jouer(
+        scene.adresses,
+        lambda: suivre_les_changements("factures_de_test"),
+        lambda: limiter(
+            "factures_de_test",
+            lire="factures.lire",
+            modifier="factures.modifier",
+            supprimer="factures.supprimer",
+        ),
+        lambda: reserver("factures_de_test", "montant", droit="factures.montant"),
+    )
+    scene.inscrire()
+    element = scene.faire(lambda base: ajouter(base, scene.acme))
+    assert scene.faire(lambda base: recopier(base, scene.acme, element, nombre=2)) == (
+        "factures_de_test"
+    )
 
 
 def test_une_copie_refusee_dit_pourquoi(scene: Scene) -> None:

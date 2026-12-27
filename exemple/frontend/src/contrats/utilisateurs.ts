@@ -138,7 +138,7 @@ export type ListerUtilisateursData = {
     path?: never;
     query?: {
         /**
-         * Morceau du nom ou de l'adresse.
+         * Mots du nom ou de l'adresse. Accents et majuscules ne comptent pas.
          */
         recherche?: string;
         /**

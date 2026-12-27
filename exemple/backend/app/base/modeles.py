@@ -83,6 +83,31 @@ class Suivie:
     )
 
 
+class Cherchable:
+    """Colonne d'une table où l'on cherche sans tenir compte des accents.
+
+    La migration de la table appelle « chercher_dans ». Seul PostgreSQL écrit cette colonne, et le
+    code ne s'en sert que dans « app.base.recherche.contient ».
+
+    Attributes:
+        kora_recherche: Le texte des champs cherchés, sans accents ni majuscules. Une requête ne
+            la lit pas, et la demander à un objet lu est une erreur.
+
+    Example:
+        ::
+
+            class Facture(Cherchable, Jetable, Modele):
+                __tablename__ = "factures"
+    """
+
+    kora_recherche: Mapped[str] = mapped_column(
+        server_default=sa.FetchedValue(),
+        server_onupdate=sa.FetchedValue(),
+        deferred=True,
+        deferred_raiseload=True,
+    )
+
+
 class Jetable(Suivie, DuClient):
     """Colonnes d'une table qui a une corbeille.
 

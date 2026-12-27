@@ -41,6 +41,7 @@ from app.base.tables import (
     COMPTE_COURANT,
     EN_MIGRATION,
     MIGRATION,
+    RECHERCHE,
     REGLAGE,
     citer,
     creer_table_du_client,
@@ -195,7 +196,7 @@ language plpgsql {CHEMIN} set bytea_output = 'hex' set extra_float_digits = 1
 as $$
 declare
     a_part text[] := array['tenant_id', 'ajoute_le', 'ajoute_par', 'modifie_le', 'modifie_par',
-        'supprime_le', 'supprime_par'];
+        'supprime_le', 'supprime_par', '{RECHERCHE}'];
     reglages constant jsonb := tg_argv[0]::jsonb;
     -- Chacune avec la valeur « null ».
     binaires constant jsonb := reglages -> 'binaires';
@@ -619,6 +620,15 @@ def creer_le_journal() -> None:
         )
     sans_journal("audit", "c'est le journal")
     sans_journal("audit_sceaux", "ce sont les sceaux du journal")
+
+
+def refaire_la_fonction_du_journal() -> None:
+    """Remplace dans la base la fonction qui écrit au journal par celle d'aujourd'hui.
+
+    À appeler dans une migration du socle quand « _JOURNALISER » change : sinon, une base déjà créée
+    garderait l'ancienne.
+    """
+    op.execute(_JOURNALISER)
 
 
 def retirer_le_journal() -> None:

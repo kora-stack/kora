@@ -86,6 +86,7 @@ def test_creer_renommer_et_supprimer_une_equipe(chef: TestClient) -> None:
     page = chef.get("/api/equipes", params={"nombre": 2, "page": 2}).json()
     assert (page["total"], page["pages"], len(page["elements"])) == (3, 2, 1)
     assert noms(chef, "/api/equipes?recherche=OUA") == ["Bouaké"]
+    assert noms(chef, "/api/equipes?recherche=bouake") == ["Bouaké"]
 
     assert chef.put(bouake, json={"nom": "Bouaké nord"}).status_code == 204
     # Le même nom, écrit autrement, reste le sien.
@@ -113,6 +114,7 @@ def test_composer_une_equipe(scene: Scene, chef: TestClient) -> None:
     adresse = creer(chef, "Bouaké")
     assert noms(chef, f"{adresse}/candidats?recherche=OFF") == ["Koffi"]
     assert noms(chef, f"{adresse}/candidats?recherche=awa@") == ["Awa"]
+    assert noms(chef, f"{adresse}/candidats?recherche=koff%C3%AF") == ["Koffi"]
     reste = chef.get(f"{adresse}/candidats", params={"nombre": 2, "page": 2}).json()
     assert (reste["total"], len(reste["elements"])) == (3, 1)
     for compte in (koffi, awa, koffi):

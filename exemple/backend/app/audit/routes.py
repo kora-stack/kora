@@ -98,7 +98,7 @@ async def lister_les_personnes(
 
     Args:
         session: Session de la base.
-        recherche: Morceau du nom ou de l'adresse.
+        recherche: Mots du nom ou de l'adresse, avec ou sans accents.
         page: Numéro de la page.
 
     Returns:

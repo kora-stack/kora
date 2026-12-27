@@ -596,6 +596,9 @@ def test_chercher_un_utilisateur(scene: Scene, chef: TestClient) -> None:
     assert set(liste(chef, "zoe_a")) == {"zoe_a@exemple.ci"}
     assert liste(chef, "%") == {}
     assert liste(chef, "introuvable") == {}
+    # Sans accents, et les mots dans n'importe quel ordre.
+    scene.inscrire("therese@exemple.ci", nom="Thérèse Koné")
+    assert set(liste(chef, "kone THERESE")) == {"therese@exemple.ci"}
 
 
 def test_le_journal_dit_qui_a_fait_quoi_sans_jeton(

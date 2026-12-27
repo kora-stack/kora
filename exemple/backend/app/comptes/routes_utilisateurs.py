@@ -64,7 +64,7 @@ async def lister_utilisateurs(
         moi: Session de la personne.
         droits: Droits des rôles du client.
         politiques: Droits des clients.
-        recherche: Morceau du nom ou de l'adresse.
+        recherche: Mots du nom ou de l'adresse, avec ou sans accents.
         page: Numéro de la page.
         nombre: Nombre de personnes d'une page.
 

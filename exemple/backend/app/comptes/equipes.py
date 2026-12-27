@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.listes import lire_page
+from app.base.recherche import contient, sans_accent
 from app.comptes.administration import Auteur
 from app.comptes.connexion import ChampRefuseError, exiger_du_texte
 from app.comptes.modeles import Compte
@@ -26,7 +27,7 @@ async def lister(
 
     Args:
         session: Session de la base.
-        recherche: Morceau du nom. Vide : toutes.
+        recherche: Mots du nom, avec ou sans accents. Vide : toutes.
         nombre: Nombre d'équipes d'une page.
         page: Numéro de la page, à partir de 1.
 
@@ -39,7 +40,7 @@ async def lister(
         session,
         # Deux noms ne sont jamais égaux ainsi : un index l'interdit.
         sa.select(Equipe)
-        .where(Equipe.nom.icontains(recherche, autoescape=True))
+        .where(contient(recherche, sans_accent(Equipe.nom)))
         .order_by(sa.func.lower(Equipe.nom)),
         nombre,
         page,
@@ -125,7 +126,7 @@ async def chercher_des_candidats(
     Args:
         session: Session de la base.
         equipe: L'équipe.
-        recherche: Morceau du nom ou de l'adresse.
+        recherche: Mots du nom ou de l'adresse, avec ou sans accents.
         nombre: Nombre de personnes d'une page.
         page: Numéro de la page, à partir de 1.
 
@@ -138,10 +139,7 @@ async def chercher_des_candidats(
     voulus = _par_nom(
         Compte.actif.is_(True),
         Compte.id.not_in(_dedans(equipe)),
-        sa.or_(
-            Compte.nom.icontains(recherche, autoescape=True),
-            Compte.email.icontains(recherche, autoescape=True),
-        ),
+        contient(recherche, sans_accent(Compte.nom, Compte.email)),
     )
     return await lire_page(session, voulus, nombre, page)
 

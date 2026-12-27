@@ -252,6 +252,46 @@ end
 $$
 """
 
+RECHERCHE = "kora_recherche"
+"""Colonne qui garde le texte à chercher d'une ligne. Voir « chercher_dans »."""
+
+# « nfkd » sépare chaque lettre de ses accents, que la suite retire. Les lettres qui n'en sont pas
+# faites, comme « œ », sont remplacées une à une : celles du français, puis de quelques langues de
+# Côte d'Ivoire et d'Europe. Les apostrophes et les tirets d'un traitement de texte deviennent ceux
+# du clavier. Écrits par leur numéro, ils ne se confondent pas à la lecture.
+#
+# « immutable » : PostgreSQL l'exige d'une colonne calculée. Changer ce que rend cette fonction ne
+# refait pas les colonnes déjà écrites : une migration devrait appeler « chercher_dans ».
+_SANS_ACCENT = f"""
+create or replace function public.kora_sans_accent(texte text) returns text
+language sql immutable strict parallel safe {CHEMIN}
+as $$
+    select replace(replace(replace(translate(
+        lower(regexp_replace(normalize(texte, nfkd), '[\u0300-\u036f]', '', 'g')),
+        'øłđɛɔŋɲɩʋɓɗɣ\u2010\u2013\u2019\u2018\u02bc', 'oldeonniubdg--'''''''),
+        'œ', 'oe'), 'æ', 'ae'), 'ß', 'ss')
+$$
+"""
+
+# « pg_depend » et non une liste gardée à part : renommer une colonne la rendrait fausse.
+_CHERCHEES = sa.text("""
+    select distinct a.attnum, a.attname::text
+    from pg_attribute g
+    join pg_attrdef d on d.adrelid = g.attrelid and d.adnum = g.attnum
+    join pg_depend p on p.refclassid = 'pg_class'::regclass and p.refobjid = g.attrelid
+        and p.refobjsubid <> g.attnum
+        and (p.classid = 'pg_attrdef'::regclass and p.objid = d.oid
+            or p.classid = 'pg_class'::regclass and p.objid = g.attrelid and p.objsubid = g.attnum)
+    join pg_attribute a on a.attrelid = g.attrelid and a.attnum = p.refobjsubid
+    where g.attrelid = to_regclass(:table) and g.attname = :recherche and not g.attisdropped
+    order by 1
+""")
+
+_RESERVES = sa.text("""
+    select tgname::text from pg_trigger
+    where tgrelid = to_regclass(:table) and starts_with(tgname, 'kora_reserver_')
+""")
+
 
 def creer_table_du_client(nom: str, *elements: sa.schema.SchemaItem) -> None:
     """Crée une table dont chaque client ne voit que ses lignes.
@@ -465,6 +505,9 @@ def reserver(table: str, colonne: str, *, droit: str) -> None:
         colonne: Nom de la colonne.
         droit: Droit de voir et de changer ce champ.
 
+    Raises:
+        ValueError: La recherche lit ce champ. Appelez d'abord « ne_plus_chercher_dans ».
+
     Example:
         Un champ réservé ajouté à un module qui existe::
 
@@ -477,6 +520,7 @@ def reserver(table: str, colonne: str, *, droit: str) -> None:
                 ne_plus_reserver("factures", "marge")
                 op.drop_column("factures", "marge")
     """
+    _refuser_un_champ_reserve({colonne}, _cherchees(table))
     op.execute(_RESERVER)
     # « of » : un ordre qui ne nomme pas la colonne n'y touche pas, comme une mise à la corbeille.
     op.execute(
@@ -497,6 +541,125 @@ def ne_plus_reserver(table: str, colonne: str) -> None:
         colonne: Nom de la colonne.
     """
     op.execute(f"drop trigger {citer(f'kora_reserver_{colonne}')} on {citer(table)}")
+
+
+def chercher_dans(table: str, *colonnes: str) -> None:
+    """Fait trouver une ligne par ces champs de texte, sans tenir compte des accents.
+
+    À appeler dans une migration, une fois les colonnes créées. PostgreSQL garde alors leur texte,
+    sans accents ni majuscules, dans une colonne de plus, « kora_recherche ». Rien d'autre
+    que lui ne peut l'écrire. Le modèle hérite de « app.base.modeles.Cherchable », et la requête
+    emploie « app.base.recherche.contient ».
+
+    Retirer les accents pendant la recherche irait sans cette colonne, mais prendrait des secondes,
+    au lieu d'un dixième : mesuré sur 100 000 lignes.
+
+    Sur une table qui a déjà des lignes, PostgreSQL les réécrit toutes : personne ne la lit pendant
+    ce temps, quelques secondes pour 100 000 lignes.
+
+    Args:
+        table: Nom de la table.
+        *colonnes: Noms des colonnes de texte. Elles s'ajoutent à celles où l'on cherchait déjà.
+
+    Raises:
+        ValueError: L'un de ces champs est réservé à un droit. Le trouver par sa valeur la dirait à
+            qui ne peut pas la voir.
+
+    Example:
+        Un champ où l'on cherche, ajouté à un module qui existe::
+
+            def upgrade() -> None:
+                op.add_column("factures", sa.Column("objet", sa.Text))
+                chercher_dans("factures", "objet")
+
+
+            def downgrade() -> None:
+                ne_plus_chercher_dans("factures", "objet")
+                op.drop_column("factures", "objet")
+    """
+    reserves = op.get_bind().scalars(_RESERVES, {"table": citer(table)})
+    _refuser_un_champ_reserve({nom.removeprefix("kora_reserver_") for nom in reserves}, [*colonnes])
+    _tenir_la_recherche(table, [*dict.fromkeys([*_cherchees(table), *colonnes])])
+
+
+def ne_plus_chercher_dans(table: str, *colonnes: str) -> None:
+    """Défait « chercher_dans » : ces champs ne font plus trouver une ligne.
+
+    À appeler avant de retirer une de ces colonnes, ou de changer son type : PostgreSQL le
+    refuserait. Inutile si la même migration retire la table.
+
+    Args:
+        table: Nom de la table.
+        *colonnes: Noms des colonnes. Les autres se cherchent toujours.
+    """
+    _tenir_la_recherche(table, [c for c in _cherchees(table) if c not in colonnes])
+
+
+def _cherchees(table: str) -> list[str]:
+    """Lit dans la base les colonnes où la recherche d'une table regarde.
+
+    Args:
+        table: Nom de la table.
+
+    Returns:
+        Leurs noms, dans l'ordre de la table. Aucun si elle n'a pas de recherche.
+    """
+    lues = op.get_bind().execute(_CHERCHEES, {"table": citer(table), "recherche": RECHERCHE})
+    return [nom for _, nom in lues]
+
+
+def _refuser_un_champ_reserve(reserves: set[str], cherches: list[str]) -> None:
+    """Refuse qu'un champ soit réservé et cherché à la fois.
+
+    Args:
+        reserves: Champs réservés.
+        cherches: Champs où l'on cherche.
+
+    Raises:
+        ValueError: L'un d'eux est les deux.
+    """
+    for nom in cherches:
+        if nom in reserves:
+            raise ValueError(
+                f"le champ « {nom} » est réservé : la recherche dirait sa valeur à qui ne peut pas"
+                " la voir"
+            )
+
+
+def _tenir_la_recherche(table: str, colonnes: list[str]) -> None:
+    """Refait la colonne « kora_recherche » d'une table.
+
+    Args:
+        table: Nom de la table.
+        colonnes: Colonnes où chercher. Aucune : la colonne s'en va.
+    """
+    # Créée ici, comme « kora_suivre » : à jour quel que soit le numéro de la migration.
+    op.execute(_SANS_ACCENT)
+    op.execute(f"alter table {citer(table)} drop column if exists {RECHERCHE}")
+    if not colonnes:
+        return
+    # Un retour à la ligne entre deux champs : un mot ne peut pas être à cheval sur les deux.
+    texte = " || E'\\n' || ".join(f"coalesce({citer(colonne)}, '')" for colonne in colonnes)
+    op.execute(
+        f"alter table {citer(table)} add column {RECHERCHE} text not null "
+        f"generated always as (public.kora_sans_accent({texte})) stored"
+    )
+
+
+def creer_la_fonction_sans_accent() -> None:
+    """Crée la fonction de la base qui retire accents et majuscules.
+
+    Seule la migration du socle l'appelle : les pages de Kora cherchent sans colonne.
+    """
+    op.execute(_SANS_ACCENT)
+
+
+def retirer_la_fonction_sans_accent() -> None:
+    """Défait « creer_la_fonction_sans_accent ».
+
+    PostgreSQL refuse, et nomme la table, si une colonne « kora_recherche » s'en sert encore.
+    """
+    op.execute("drop function public.kora_sans_accent(text)")
 
 
 def relier(table: str, champ: str, cible: str) -> None:

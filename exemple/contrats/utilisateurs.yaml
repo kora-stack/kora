@@ -17,7 +17,7 @@ paths:
       parameters:
         - name: recherche
           in: query
-          description: Morceau du nom ou de l'adresse.
+          description: Mots du nom ou de l'adresse. Accents et majuscules ne comptent pas.
           schema: { type: string, maxLength: 200, default: "" }
         - name: page
           in: query

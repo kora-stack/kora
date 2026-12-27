@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.audit import TableSuivie, Trace, tables_suivies
 from app.base.listes import PAR_PAGE, compter_les_pages, lire_page
+from app.base.recherche import contient, sans_accent
 from app.base.tables import citer
 from app.comptes.modeles import Compte, RoleDuCompte
 from app.contrats.journal import (
@@ -136,20 +137,13 @@ async def lister_les_personnes(
 
     Args:
         session: Session de la base.
-        recherche: Morceau du nom ou de l'adresse. Vide : toutes.
+        recherche: Mots du nom ou de l'adresse, avec ou sans accents. Vide : toutes.
         page: Numéro de la page, à partir de 1.
 
     Returns:
         La page, par ordre alphabétique.
     """
-    voulus = sa.select(Compte)
-    if recherche:
-        voulus = voulus.where(
-            sa.or_(
-                Compte.nom.icontains(recherche, autoescape=True),
-                Compte.email.icontains(recherche, autoescape=True),
-            )
-        )
+    voulus = sa.select(Compte).where(contient(recherche, sans_accent(Compte.nom, Compte.email)))
     voulus = voulus.order_by(sa.func.lower(Compte.nom), Compte.email)
     total, comptes = await lire_page(session, voulus, PAR_PAGE, page)
     return PersonnesDuJournal(

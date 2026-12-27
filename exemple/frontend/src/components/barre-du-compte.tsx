@@ -8,10 +8,20 @@ import { usePersonne } from "@/components/connecte";
 import { RechercheRapide } from "@/components/recherche-rapide";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
+import { ancreDe } from "@/lib/aide";
 import { envoyer, ErreurApi } from "@/lib/api";
 import { effacerLesBrouillons } from "@/lib/brouillons";
 import type { EntreeDeMenu } from "@/lib/menu";
-import { aller, COMPTE, CONNEXION, EQUIPES, JOURNAL, ROLES, UTILISATEURS } from "@/lib/navigation";
+import {
+  AIDE,
+  aller,
+  COMPTE,
+  CONNEXION,
+  EQUIPES,
+  JOURNAL,
+  ROLES,
+  UTILISATEURS,
+} from "@/lib/navigation";
 import { MODULES } from "@/modules/registre";
 
 /** Pages de la barre, avec le droit que chacune demande : celles des modules d'abord. */
@@ -24,7 +34,7 @@ const PAGES: EntreeDeMenu[] = [
 ];
 
 /**
- * Pages que la personne peut ouvrir, recherche rapide, lien vers son compte et bouton pour se
+ * Pages que la personne peut ouvrir, aide, recherche rapide, lien vers son compte et bouton pour se
  * déconnecter.
  *
  * À placer sous `Connecte`.
@@ -33,7 +43,8 @@ const PAGES: EntreeDeMenu[] = [
  */
 export function BarreDuCompte() {
   const { compte, peut, protectionManquante } = usePersonne();
-  const ici = usePathname();
+  // Nul hors de Next, dans un test.
+  const ici = (usePathname() as string | null) ?? location.pathname;
   // Sans la protection demandée, ces pages ramèneraient aussitôt à « Mon compte ».
   const permises = protectionManquante ? [] : PAGES.filter(({ droit }) => peut(droit));
   const pages = permises.length > 0 ? [{ adresse: "/", titre: "Accueil" }, ...permises] : [];
@@ -59,8 +70,24 @@ export function BarreDuCompte() {
           {compte.nom}
         </Link>
         <div className="flex flex-wrap gap-2">
+          {!protectionManquante && (
+            // Sur la page d'un module, l'aide s'ouvre à ce qu'elle en dit.
+            <Link
+              href={ici === AIDE ? AIDE : `${AIDE}#${ancreDe(ici)}`}
+              aria-current={ici === AIDE ? "page" : undefined}
+              className="self-center px-2 underline underline-offset-4"
+            >
+              Aide
+            </Link>
+          )}
           {pages.length > 0 && (
-            <RechercheRapide pages={[...pages, { adresse: COMPTE, titre: "Mon compte" }]} />
+            <RechercheRapide
+              pages={[
+                ...pages,
+                { adresse: COMPTE, titre: "Mon compte" },
+                { adresse: AIDE, titre: "Aide" },
+              ]}
+            />
           )}
           <Button variant="outline" size="sm" onClick={() => void seDeconnecter()}>
             Se déconnecter

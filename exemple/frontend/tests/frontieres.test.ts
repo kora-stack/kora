@@ -37,6 +37,7 @@ describe("frontières entre modules", () => {
     ["modules/ventes/page.tsx", 'import { a } from "@/modules/stocks";'],
     ["modules/ventes/page.tsx", 'import { a } from "@/modules/ventes_en_gros/outil";'],
     ["modules/ventes/page.tsx", 'import { MODULES } from "@/modules/registre";'],
+    ["modules/ventes/page.tsx", 'import { AIDES } from "@/modules/registre-aide";'],
     ["modules/ventes/page.tsx", 'import type { A } from "@/modules/stocks/outil";'],
     ["modules/ventes/page.tsx", 'type A = import("@/modules/stocks/outil").A;'],
     ["modules/ventes/page.tsx", 'export * from "@/modules/stocks/outil";'],
@@ -61,6 +62,8 @@ describe("frontières entre modules", () => {
     ["modules/ventes/page.tsx", 'import { a } from "@/lib/api"; import b from "react";'],
     ["modules/registre.ts", 'import { MENU as ventes } from "@/modules/ventes/menu";'],
     ["components/barre.tsx", 'import { MODULES } from "@/modules/registre";'],
+    ["modules/registre-aide.ts", 'import { AIDE as ventes } from "@/modules/ventes/aide";'],
+    ["components/aide.tsx", 'import { AIDES } from "@/modules/registre-aide";'],
     ["app/ventes/page.tsx", 'import { Ventes } from "@/modules/ventes/page";'],
   ])("accepte, dans %s : %s", (fichier, ligne) => {
     expect(defauts(fichier, ligne)).toEqual([]);

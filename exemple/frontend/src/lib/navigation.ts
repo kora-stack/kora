@@ -9,6 +9,8 @@
 export const CONNEXION = "/connexion/";
 /** Page où chacun gère son compte. */
 export const COMPTE = "/compte/";
+/** Page où l'on apprend à se servir de l'application. */
+export const AIDE = "/aide/";
 /** Page où l'on gère les utilisateurs, avec le droit « comptes.gerer ». */
 export const UTILISATEURS = "/utilisateurs/";
 /** Page où l'on gère les rôles, avec le droit « roles.gerer ». */

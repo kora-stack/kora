@@ -7,14 +7,14 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import type { Rule } from "eslint";
 
 const SOURCES = join(import.meta.dirname, "..", "src");
-const REGISTRE = "registre";
+const REGISTRES = ["registre", "registre-aide"];
 
 /**
  * Nomme le module auquel un fichier appartient.
  *
  * @param chemin - Chemin complet du fichier, avec ou sans son extension.
- * @returns Le nom du dossier du module, « registre » pour la liste des modules, un texte
- * vide pour le dossier des modules lui-même, ou undefined hors de src/modules/.
+ * @returns Le nom du dossier du module, « registre » ou « registre-aide » pour une liste des modules,
+ * un texte vide pour le dossier des modules lui-même, ou undefined hors de src/modules/.
  */
 function moduleDe(chemin: string): string | undefined {
   const [dossier, nom = ""] = relative(SOURCES, chemin).split(sep);
@@ -23,7 +23,7 @@ function moduleDe(chemin: string): string | undefined {
 
 /**
  * Refuse un import qui passe une frontière : d'un module vers un autre, ou du socle vers un
- * module. Le socle peut lire la liste des modules, et les pages de src/app/ montrent celles
+ * module. Le socle peut lire les listes des modules, et les pages de src/app/ montrent celles
  * d'un module.
  */
 export const frontieres: Rule.RuleModule = {
@@ -38,7 +38,7 @@ export const frontieres: Rule.RuleModule = {
   create(contexte) {
     const ici = moduleDe(contexte.filename);
     const [dossier] = relative(SOURCES, contexte.filename).split(sep);
-    if (ici === REGISTRE || dossier === "app") return {};
+    if (REGISTRES.includes(ici ?? "") || dossier === "app") return {};
 
     /**
      * Contrôle un import, quelle que soit la façon de l'écrire.
@@ -57,7 +57,7 @@ export const frontieres: Rule.RuleModule = {
       const la = moduleDe(vise);
       if (la === undefined || la === ici) return;
       if (ici !== undefined) contexte.report({ node: noeud, messageId: "voisin" });
-      else if (la !== REGISTRE) contexte.report({ node: noeud, messageId: "socle" });
+      else if (!REGISTRES.includes(la)) contexte.report({ node: noeud, messageId: "socle" });
     }
 
     return {

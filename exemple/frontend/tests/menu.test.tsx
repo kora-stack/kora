@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { BarreDuCompte } from "@/components/barre-du-compte";
@@ -48,5 +48,28 @@ describe("la barre de menu", () => {
 
   it("ne montre un module qu'à qui peut le lire", async () => {
     expect(await liens("ventes.lire", "achats.modifier")).toEqual(["Accueil", "Ventes"]);
+  });
+
+  it("mène à l'aide, que la recherche rapide propose aussi", async () => {
+    await liens("ventes.lire");
+    expect(screen.getByRole("link", { name: "Aide" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: /^Chercher/ }));
+    expect(await screen.findByRole("option", { name: /^Aide/ })).toBeDefined();
+  });
+
+  it("cache l'aide tant que la double authentification demandée manque", async () => {
+    essai.reponses["GET /api/session"] = json({
+      manque: "protection",
+      secours: false,
+      compte: { ...COMPTE, droits: ["ventes.lire"] },
+    });
+    visiter("/compte/");
+    render(
+      <Connecte>
+        <BarreDuCompte />
+      </Connecte>,
+    );
+    expect(await screen.findByRole("button", { name: "Se déconnecter" })).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Aide" })).toBeNull();
   });
 });

@@ -10,6 +10,7 @@ import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
 import { Confirmation, Fenetre } from "@/components/ui/fenetre";
 import { Cases, Champ, Formulaire } from "@/components/ui/formulaire";
+import { Blocages } from "@/components/validation/blocages";
 import type { Limite } from "@/contrats/commun";
 import type { DroitPerdu, ModuleDeDroits, RoleDuClient, RoleSaisi } from "@/contrats/roles";
 import { envoyer, ErreurApi, lire } from "@/lib/api";
@@ -184,6 +185,7 @@ export function Roles() {
           Créer un rôle
         </Button>
       </div>
+      {roles && <Blocages apres={roles} />}
       {panne && (
         <div className="flex flex-col items-start gap-3">
           <Alerte genre="erreur">{panne}</Alerte>

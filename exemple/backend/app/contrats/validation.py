@@ -153,6 +153,29 @@ class EtatDeLElement(StrEnum):
     refusee = 'refusee'
 
 
+class EtapeBloquee(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    titre: str
+    """
+    Nom du module.
+    """
+    etape: str
+    auteurs: list[str]
+    """
+    Personnes dont la saisie resterait bloquée, cinq au plus. Vide si personne ne peut valider, qui que soit l'auteur.
+    """
+    nombre: int
+    """
+    Combien elles sont.
+    """
+    partis: list[str]
+    """
+    Personnes que l'étape nomme, et qui ne peuvent pas se connecter.
+    """
+
+
 class DemandeEnAttente(Forme):
     model_config = ConfigDict(
         extra='forbid',
@@ -369,6 +392,21 @@ class DemandesListe(Forme):
     """
     pages: int
     elements: list[DemandeEnAttente]
+
+
+class Blocages(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    etapes: list[EtapeBloquee]
+    demandes: list[DemandeEnAttente]
+    """
+    Les plus anciennes demandes bloquées, 20 au plus, parmi celles dont la personne voit l'élément.
+    """
+    nombre: int
+    """
+    Combien sont bloquées parmi les 1000 plus anciennes en cours, visibles ou non.
+    """
 
 
 class Demande(Forme):

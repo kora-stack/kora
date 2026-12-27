@@ -193,6 +193,20 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/DemandesListe" }
         default: { $ref: "#/components/responses/Erreur" }
+  /api/validation/blocages:
+    get:
+      operationId: lireLesBlocages
+      summary: Dit où des demandes attendent, ou attendraient, sans personne pour décider.
+      description: >-
+        Pour qui règle un circuit, ou gère les comptes, les rôles ou les équipes. Donne 403 aux
+        autres.
+      responses:
+        "200":
+          description: Les étapes et les demandes bloquées.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Blocages" }
+        default: { $ref: "#/components/responses/Erreur" }
   /api/validation/demandes/{id}:
     get:
       operationId: lireLaDemande
@@ -610,6 +624,45 @@ components:
         elements:
           type: array
           items: { $ref: "#/components/schemas/DemandeEnAttente" }
+    Blocages:
+      type: object
+      required: [etapes, demandes, nombre]
+      additionalProperties: false
+      properties:
+        etapes:
+          type: array
+          items: { $ref: "#/components/schemas/EtapeBloquee" }
+        demandes:
+          description: >-
+            Les plus anciennes demandes bloquées, 20 au plus, parmi celles dont la personne voit
+            l'élément.
+          type: array
+          items: { $ref: "#/components/schemas/DemandeEnAttente" }
+        nombre:
+          description: Combien sont bloquées parmi les 1000 plus anciennes en cours, visibles ou non.
+          type: integer
+    EtapeBloquee:
+      type: object
+      required: [titre, etape, auteurs, nombre, partis]
+      additionalProperties: false
+      properties:
+        titre:
+          description: Nom du module.
+          type: string
+        etape: { type: string }
+        auteurs:
+          description: >-
+            Personnes dont la saisie resterait bloquée, cinq au plus. Vide si personne ne peut
+            valider, qui que soit l'auteur.
+          type: array
+          items: { type: string }
+        nombre:
+          description: Combien elles sont.
+          type: integer
+        partis:
+          description: Personnes que l'étape nomme, et qui ne peuvent pas se connecter.
+          type: array
+          items: { type: string }
     DemandeEnAttente:
       type: object
       required:

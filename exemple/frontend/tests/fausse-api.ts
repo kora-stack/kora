@@ -251,8 +251,9 @@ beforeEach(() => {
   essai.reponses = {
     "GET /api/session": json(CONNECTEE),
     "GET /api/compte/sessions": json([]),
-    // « Mon compte » la demande dès qu'un module du projet suit un circuit de validation.
+    // Des pages du socle les demandent dès qu'un module du projet suit un circuit de validation.
     "GET /api/validation/remplacements": json({ peut_decider: false, tous: false, elements: [] }),
+    "GET /api/validation/blocages": json({ etapes: [], demandes: [], nombre: 0 }),
   };
   vi.stubGlobal(
     "fetch",

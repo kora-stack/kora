@@ -8,6 +8,7 @@ import type {
   CircuitDuModule,
   Decideur,
   Etape,
+  EtapeBloquee,
   Etat,
   EtatDeLElement,
   Geste,
@@ -160,6 +161,30 @@ export function raconterLEtape(
   ]
     .filter(Boolean)
     .join(". ");
+}
+
+/**
+ * Dit pourquoi des demandes resteraient bloquées à une étape.
+ *
+ * @param blocage - Le module, l'étape, et qui elle bloque.
+ * @returns « Dépenses, étape « Direction » : personne ne peut valider. Mariam ne peut pas se
+ * connecter. », ou « … : ce que saisit Awa resterait bloqué, faute d'une autre personne pour
+ * valider. »
+ */
+export function raconterLeBlocage(blocage: EtapeBloquee): string {
+  const { titre, etape, auteurs, nombre, partis } = blocage;
+  const effet =
+    nombre === 0
+      ? "personne ne peut valider"
+      : `ce que ${nombre > 1 ? "saisissent" : "saisit"} ${enumerer(auteurs, nombre).replace(" ou ", " et ")} resterait bloqué, faute d'une autre personne pour valider`;
+  const absents = enumerer(partis, partis.length).replace(" ou ", " et ");
+  return [
+    `${titre}, étape « ${etape} » : ${effet}.`,
+    partis.length > 0 &&
+      `${absents} ne ${partis.length > 1 ? "peuvent" : "peut"} pas se connecter.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /**

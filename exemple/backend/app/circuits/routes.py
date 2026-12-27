@@ -18,12 +18,13 @@ from app.base.modeles import Jetable
 from app.base.portees import EQUIPE, SIENNES, Portee, dans_la_portee
 from app.base.recherche import contient, sans_accent
 from app.base.verrous import A_VALIDER, EN_PLACE
-from app.circuits import attente, demandes, essai, remplacants
+from app.circuits import attente, blocages, demandes, essai, remplacants
 from app.circuits.circuit import Circuit, Circuits, reunir_les_circuits
 from app.circuits.modeles import Decision, Demande, Remplacement, VersionDuCircuit
 from app.circuits.regles import Etape, Regles, Tranche, ecrire, lire, lire_les_etapes
 from app.comptes.acces import DroitManquantError, LesDroits, Moi, Peut, connecte
 from app.comptes.connexion import exiger_du_texte
+from app.comptes.droits import GERER_LES_COMPTES, GERER_LES_EQUIPES, GERER_LES_ROLES
 from app.comptes.modeles import Compte
 from app.comptes.suivi import lire_le_suivi
 from app.contrats import validation as contrat
@@ -38,6 +39,9 @@ VERSIONS = 50
 
 DEMANDES = 20
 """Demandes d'un même élément montrées, les plus récentes."""
+
+BLOQUEES = 20
+"""Demandes bloquées montrées, les plus anciennes. Le nombre dit le reste."""
 
 NOMS = 5
 """Noms donnés de ceux qui peuvent décider. Le nombre dit le reste."""
@@ -515,29 +519,96 @@ async def lister_ce_qui_attend(
     noms = await _nommer(
         session, {qui for a in montrees for qui in (a.demande.envoyee_par, a.remplace)}
     )
-    elements: list[contrat.DemandeEnAttente] = []
-    for attendue in montrees:
-        demande = attendue.demande
-        circuit = circuits[demande.module]
-        valeur, choix = _montrer_la_valeur(circuit, demande.valeur)
-        elements.append(
-            contrat.DemandeEnAttente(
-                id=demande.id,
-                titre=circuit.titre,
-                adresse=circuit.adresse,
-                element=demande.element_id,
-                nom=demande.nom,
-                champ=circuit.libelle,
-                valeur=valeur,
-                choix=choix,
-                etape=lire_les_etapes(demande.etapes)[demande.etape - 1].nom,
-                envoyee_le=demande.envoyee_le,
-                envoyee_par=noms.get(demande.envoyee_par),
-                remplace=noms.get(attendue.remplace),
-            )
-        )
     return contrat.DemandesListe(
-        total=len(toutes), pages=compter_les_pages(len(toutes), nombre), elements=elements
+        total=len(toutes),
+        pages=compter_les_pages(len(toutes), nombre),
+        elements=[
+            _resumer(circuits[a.demande.module], a.demande, noms, remplace=a.remplace)
+            for a in montrees
+        ],
+    )
+
+
+def _resumer(
+    circuit: Circuit,
+    demande: Demande,
+    noms: Mapping[UUID | None, str],
+    *,
+    remplace: UUID | None = None,
+) -> contrat.DemandeEnAttente:
+    """Met une demande dans la forme que montrent les listes.
+
+    Args:
+        circuit: Le circuit de son module.
+        demande: La demande, à valider.
+        noms: Au moins le nom de qui l'a envoyée, et de la personne absente.
+        remplace: Personne absente à la place de qui la décision serait prise.
+
+    Returns:
+        Son résumé.
+    """
+    valeur, choix = _montrer_la_valeur(circuit, demande.valeur)
+    return contrat.DemandeEnAttente(
+        id=demande.id,
+        titre=circuit.titre,
+        adresse=circuit.adresse,
+        element=demande.element_id,
+        nom=demande.nom,
+        champ=circuit.libelle,
+        valeur=valeur,
+        choix=choix,
+        etape=lire_les_etapes(demande.etapes)[demande.etape - 1].nom,
+        envoyee_le=demande.envoyee_le,
+        envoyee_par=noms.get(demande.envoyee_par),
+        remplace=noms.get(remplace),
+    )
+
+
+@routeur.get("/blocages", operation_id="lireLesBlocages", dependencies=[connecte()])
+async def lire_les_blocages(
+    session: SessionDuClient, circuits: LesCircuits, droits: LesDroits, peut: Peut
+) -> contrat.Blocages:
+    """Dit où des demandes attendent, ou attendraient, une personne qui n'existe pas.
+
+    Args:
+        session: Session de la base.
+        circuits: Les circuits de l'application.
+        droits: Droits des rôles du client.
+        peut: Dit si la personne a un droit.
+
+    Returns:
+        Les étapes sans personne pour décider, et les demandes déjà bloquées.
+
+    Raises:
+        ProblemeError: La personne ne règle aucun circuit, et ne gère ni les comptes, ni les rôles,
+            ni les équipes : elle n'y pourrait rien.
+    """
+    gere = any(peut(droit) for droit in (GERER_LES_COMPTES, GERER_LES_ROLES, GERER_LES_EQUIPES))
+    siens = [circuit for circuit in circuits.values() if gere or peut(circuit.regler)]
+    if circuits and not siens:
+        raise ProblemeError(403, "Vous ne réglez aucun circuit, et vous ne gérez pas les comptes.")
+    etapes = [e for circuit in siens for e in await blocages.prevoir(session, circuit, droits)]
+    bloquees = await blocages.trouver(session, siens, droits)
+    lisibles = [circuit for circuit in siens if peut(circuit.lire)]
+    montrees = (await blocages.garder_les_visibles(session, lisibles, bloquees))[:BLOQUEES]
+    noms = await _nommer(
+        session,
+        {qui for e in etapes for qui in (*e.auteurs[:NOMS], *e.partis)}
+        | {demande.envoyee_par for demande in montrees},
+    )
+    return contrat.Blocages(
+        etapes=[
+            contrat.EtapeBloquee(
+                titre=e.circuit.titre,
+                etape=e.etape,
+                auteurs=[noms[compte] for compte in e.auteurs[:NOMS]],
+                nombre=len(e.auteurs),
+                partis=[noms[compte] for compte in e.partis if compte in noms],
+            )
+            for e in etapes
+        ],
+        demandes=[_resumer(circuits[demande.module], demande, noms) for demande in montrees],
+        nombre=len(bloquees),
     )
 
 

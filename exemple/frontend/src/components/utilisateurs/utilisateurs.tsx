@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Confirmation, Fenetre } from "@/components/ui/fenetre";
 import { Cases, Champ, Formulaire } from "@/components/ui/formulaire";
 import { LienAEnvoyer } from "@/components/utilisateurs/lien-a-envoyer";
+import { Blocages } from "@/components/validation/blocages";
 import { Utilisateur } from "@/components/utilisateurs/utilisateur";
 import type {
   LienAEnvoyer as Lien,
@@ -73,6 +74,7 @@ export function Utilisateurs() {
 
   return (
     <>
+      <Blocages apres={lectures} />
       <Liste<Personne>
         adresse="/api/utilisateurs"
         titre="Utilisateurs"

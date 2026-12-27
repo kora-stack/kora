@@ -11,6 +11,7 @@ Example:
             adresse="/depenses/",
             lire=LIRE,
             modifier=MODIFIER,
+            ajouter=AJOUTER,
             regler=REGLER,
             rouvrir=ROUVRIR,
             annonces=depot.ANNONCES,
@@ -62,6 +63,8 @@ class Circuit:
         annonces: Ce que le module annonce aux autres. Validé, refusé, renvoyé et rouvert s'y
             ajoutent.
         decrire: Lit un élément tel que l'API le rend, pour ces annonces. « depot.lire » convient.
+        ajouter: Droit d'ajouter un élément, s'il est à part. Qui l'a sans pouvoir modifier saisit
+            aussi : l'avertissement de blocage en tient compte.
         choix: Pour une liste de choix, ses valeurs et leur nom. Vide pour une somme d'argent.
         documents: Champs de fichiers qu'une étape peut exiger, et leur nom : « devis », « Devis ».
             Aucun ne peut être réservé à un droit : qui décide doit pouvoir l'ouvrir.
@@ -82,6 +85,7 @@ class Circuit:
     rouvrir: str
     annonces: Annonces[Any]
     decrire: Callable[[AsyncSession, UUID], Awaitable[BaseModel | None]]
+    ajouter: str = ""
     choix: Mapping[str, str] = field(default_factory=dict[str, str])
     documents: Mapping[str, str] = field(default_factory=dict[str, str])
     fichiers: type[Joint] | None = None
@@ -151,7 +155,13 @@ def _defaut(circuit: Circuit, droits: Catalogue) -> str:
     Returns:
         La raison du refus, ou un texte vide.
     """
-    for nom in (circuit.lire, circuit.modifier, circuit.regler, circuit.rouvrir):
+    for nom in (
+        circuit.lire,
+        circuit.modifier,
+        circuit.ajouter or circuit.modifier,
+        circuit.regler,
+        circuit.rouvrir,
+    ):
         if nom not in droits:
             return f"aucun module ne déclare le droit « {nom} »."
     for nom in (circuit.regler, circuit.rouvrir):

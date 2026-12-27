@@ -277,6 +277,38 @@ export type DemandesListe = {
     elements: Array<DemandeEnAttente>;
 };
 
+export type Blocages = {
+    etapes: Array<EtapeBloquee>;
+    /**
+     * Les plus anciennes demandes bloquées, 20 au plus, parmi celles dont la personne voit l'élément.
+     */
+    demandes: Array<DemandeEnAttente>;
+    /**
+     * Combien sont bloquées parmi les 1000 plus anciennes en cours, visibles ou non.
+     */
+    nombre: number;
+};
+
+export type EtapeBloquee = {
+    /**
+     * Nom du module.
+     */
+    titre: string;
+    etape: string;
+    /**
+     * Personnes dont la saisie resterait bloquée, cinq au plus. Vide si personne ne peut valider, qui que soit l'auteur.
+     */
+    auteurs: Array<string>;
+    /**
+     * Combien elles sont.
+     */
+    nombre: number;
+    /**
+     * Personnes que l'étape nomme, et qui ne peuvent pas se connecter.
+     */
+    partis: Array<string>;
+};
+
 export type DemandeEnAttente = {
     id: string;
     /**
@@ -824,6 +856,31 @@ export type LireCeQuiAttendResponses = {
 };
 
 export type LireCeQuiAttendResponse = LireCeQuiAttendResponses[keyof LireCeQuiAttendResponses];
+
+export type LireLesBlocagesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/validation/blocages';
+};
+
+export type LireLesBlocagesErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type LireLesBlocagesError = LireLesBlocagesErrors[keyof LireLesBlocagesErrors];
+
+export type LireLesBlocagesResponses = {
+    /**
+     * Les étapes et les demandes bloquées.
+     */
+    200: Blocages;
+};
+
+export type LireLesBlocagesResponse = LireLesBlocagesResponses[keyof LireLesBlocagesResponses];
 
 export type LireLaDemandeData = {
     body?: never;

@@ -48,6 +48,10 @@ const BOUTONS: Readonly<Record<Geste, Bouton>> = {
   rouvre: { texte: "Rouvrir", annonce: "Demande rouverte.", motif: "Pourquoi la rouvrir ?" },
 };
 
+/** Ce que peut faire une personne qui règle les circuits, devant une demande bloquée. */
+export const COMMENT_DEBLOQUER =
+  "Réactivez la personne que l'étape nomme, donnez le rôle de l'étape à une autre, ou rouvrez la demande.";
+
 /**
  * Fait un geste sur une demande.
  *
@@ -72,7 +76,7 @@ async function faireLeGeste({ id, etat, etape }: Demande, geste: Geste, motif: s
  * @returns Son contenu, sans aucun bouton.
  */
 export function ContenuDeLaDemande({ demande }: { demande: Demande }) {
-  const { etat, etape, etapes, attend, nombre, decisions } = demande;
+  const { etat, etape, etapes, attend, nombre, decisions, gestes } = demande;
   const enCours = etat === "a_valider";
   return (
     <div className="flex flex-col gap-3 text-sm">
@@ -107,8 +111,10 @@ export function ContenuDeLaDemande({ demande }: { demande: Demande }) {
       </ol>
       {enCours && nombre === 0 && (
         <Alerte>
-          Personne ne peut décider à cette étape : la demande est bloquée. Prévenez la personne qui
-          règle les circuits.
+          Personne ne peut décider à cette étape : la demande est bloquée.{" "}
+          {gestes.includes("rouvre")
+            ? COMMENT_DEBLOQUER
+            : "Prévenez la personne qui règle les circuits."}
         </Alerte>
       )}
       {decisions.length > 0 && (
@@ -253,28 +259,32 @@ export function DemandeADecider({
 }
 
 /**
- * Fenêtre d'une demande, depuis la page « À valider ».
+ * Fenêtre d'une demande, depuis la page « À valider », ou « Circuits » si elle est bloquée.
  *
  * @param props - Propriétés du composant.
  * @param props.id - Identifiant de la demande.
  * @param props.nom - Nom de l'élément, montré en titre.
+ * @param props.bloquee - Vrai si elle n'attend pas la personne : sinon, la fermer dirait qu'elle ne
+ * l'attend plus.
  * @param props.fermer - Retire la fenêtre. Reçoit ce qui vient d'être fait, s'il y a lieu.
  * @returns La fenêtre.
  */
 export function FenetreDeLaDemande({
   id,
   nom,
+  bloquee = false,
   fermer,
 }: {
   id: string;
   nom: string;
+  bloquee?: boolean;
   fermer: (annonce?: string) => void;
 }) {
   const { lue: demande, panne, relire } = useLecture<Demande>(`/api/validation/demandes/${id}`);
 
   /** Ferme la fenêtre. Si quelqu'un d'autre a décidé, la ligne va partir de la liste : on le dit. */
   function quitter() {
-    const partie = demande && !demande.gestes.includes("valide");
+    const partie = !bloquee && demande && !demande.gestes.includes("valide");
     fermer(partie ? "Cette demande n'attend plus votre décision." : undefined);
   }
 

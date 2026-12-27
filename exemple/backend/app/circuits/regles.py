@@ -16,8 +16,9 @@ Example:
 """
 
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
+from itertools import islice
 from typing import Any, Literal, NamedTuple
 from uuid import UUID
 
@@ -28,6 +29,9 @@ from app.saisie import Controle
 
 ETAPES_MAX = 10
 """Étapes d'une tranche, au plus. Au-delà, personne ne sait plus où en est sa demande."""
+
+_QUELQU_UN = UUID(int=0)
+"""Le compte de personne : une personne quelconque, dont seules comptent les équipes."""
 
 type SaSaisie = Literal["jamais", "seule", "plafond"]
 """Ce qu'une étape permet à qui a saisi l'élément."""
@@ -311,19 +315,34 @@ def candidats(
     Returns:
         Leurs comptes. Aucun : la demande est bloquée.
     """
-    chef_de = ajoute_par or envoye_par
     return frozenset(
         personne.compte
         for personne in personnes
-        if (
-            personne.compte in etape.comptes
-            or (
-                not personne.roles.isdisjoint(etape.roles)
-                and (not etape.meme_equipe or _ensemble(personne, chef_de))
-            )
-        )
-        and _voit(personne, ajoute_par)
+        if _designe(etape, personne, ajoute_par=ajoute_par, envoye_par=envoye_par)
     )
+
+
+def _designe(
+    etape: Etape, personne: Personne, *, ajoute_par: Personne | None, envoye_par: Personne | None
+) -> bool:
+    """Dit si l'étape désigne une personne, qui voit aussi l'élément.
+
+    Args:
+        etape: L'étape.
+        personne: La personne.
+        ajoute_par: Qui a ajouté l'élément. None si c'est l'application.
+        envoye_par: Qui l'a envoyé.
+
+    Returns:
+        Vrai si elle est nommée, ou si l'un de ses rôles l'est pour son équipe.
+    """
+    return (
+        personne.compte in etape.comptes
+        or (
+            not personne.roles.isdisjoint(etape.roles)
+            and (not etape.meme_equipe or _ensemble(personne, ajoute_par or envoye_par))
+        )
+    ) and _voit(personne, ajoute_par)
 
 
 def suppleants(
@@ -359,6 +378,51 @@ def suppleants(
         ):
             trouves.setdefault(remplacant, absent)
     return trouves
+
+
+def trouver_les_bloques(
+    etape: Etape, valeur: Valeur, personnes: Iterable[Personne], auteurs: Iterable[Personne]
+) -> frozenset[UUID] | None:
+    """Cherche les auteurs dont la demande resterait bloquée à une étape.
+
+    Args:
+        etape: L'étape.
+        valeur: Montant ou choix de l'élément.
+        personnes: Celles qui peuvent se connecter.
+        auteurs: Celles qui saisissent des éléments.
+
+    Returns:
+        Leurs comptes, un ensemble vide si personne ne peut valider qui que soit l'auteur, ou None
+        si rien ne bloque.
+    """
+    decideurs = {
+        personne.compte: personne
+        for personne in personnes
+        if personne.voit is not None
+        and (personne.compte in etape.comptes or not personne.roles.isdisjoint(etape.roles))
+    }
+    if not decideurs:
+        return frozenset()
+    bloques: set[UUID] = set()
+    # Qui d'autre décide pour une personne ne dépend que de ses équipes. Deux noms suffisent, car
+    # l'un peut être le sien : comparer chacun à tous figerait l'application chez un gros client.
+    par_equipes: dict[frozenset[UUID], frozenset[UUID]] = {}
+    for auteur in auteurs:
+        if auteur.equipes not in par_equipes:
+            autre = replace(auteur, compte=_QUELQU_UN)
+            trouves = (
+                compte
+                for compte, decideur in decideurs.items()
+                if _designe(etape, decideur, ajoute_par=autre, envoye_par=autre)
+            )
+            par_equipes[auteur.equipes] = frozenset(islice(trouves, 2))
+        peuvent = par_equipes[auteur.equipes] - {auteur.compte}
+        lui = decideurs.get(auteur.compte)
+        if lui and _designe(etape, lui, ajoute_par=auteur, envoye_par=auteur):
+            peuvent |= {auteur.compte}
+        if all(refus(etape, qui, peuvent, {auteur.compte}, valeur) for qui in peuvent):
+            bloques.add(auteur.compte)
+    return frozenset(bloques) or None
 
 
 def _ensemble(personne: Personne, autre: Personne | None) -> bool:

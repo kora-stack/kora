@@ -157,6 +157,9 @@ test("changer de page ne fait pas attendre, même si l'API tarde", async ({ page
     route.fulfill({ json: { total: 0, pages: 0, elements: [] } }),
   );
   await page.route("**/api/utilisateurs/roles", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/validation/blocages", (route) =>
+    route.fulfill({ json: { etapes: [], demandes: [], nombre: 0 } }),
+  );
   await page.goto("/");
   const lien = page.getByRole("link", { name: "Utilisateurs" });
   await expect(lien).toBeVisible();

@@ -77,7 +77,7 @@ async def lister(
                 etape["roles"].has_any(array(roles, type_=sa.Text)),  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
                 etape["comptes"].has_any(array(comptes, type_=sa.Text)),  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
             ),
-            sa.or_(*(_visible(circuit) for circuit in lisibles)),
+            sa.or_(*(visible(circuit) for circuit in lisibles)),
         )
         .order_by(Demande.envoyee_le, Demande.id)
         .limit(MAXIMUM)
@@ -121,7 +121,7 @@ def _table(demande: Demande) -> str:
     return demande.module
 
 
-def _visible(circuit: Circuit) -> sa.ColumnElement[bool]:
+def visible(circuit: Circuit) -> sa.ColumnElement[bool]:
     """Écrit la condition qui ne garde que les demandes d'un module dont on voit l'élément.
 
     Args:

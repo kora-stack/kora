@@ -6,6 +6,7 @@ import { Ligne, Liste, useFenetres } from "@/components/liste";
 import { Button } from "@/components/ui/button";
 import { Confirmation, Fenetre } from "@/components/ui/fenetre";
 import { Formulaire } from "@/components/ui/formulaire";
+import { Blocages } from "@/components/validation/blocages";
 import type { Equipe } from "@/contrats/equipes";
 import { envoyer } from "@/lib/api";
 
@@ -37,6 +38,7 @@ export function Equipes() {
         Un rôle peut limiter un droit aux éléments de l&apos;équipe. Les personnes d&apos;une même
         équipe voient alors ce que chacune a ajouté.
       </p>
+      <Blocages apres={liste.lectures} />
       <Liste<Equipe>
         adresse="/api/equipes"
         titre="Équipes"

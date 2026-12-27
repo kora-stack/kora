@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePersonne } from "@/components/connecte";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
+import { Blocages } from "@/components/validation/blocages";
 import { Remplacants } from "@/components/validation/remplacants";
 import { FenetreDeReglage } from "@/components/validation/reglage";
 import { EtapesDuCircuit } from "@/components/validation/resume";
@@ -69,6 +70,7 @@ export function Circuits() {
       <p role="status" className="text-sm text-muted-foreground">
         {fait ?? (lus || panne ? "Qui doit donner son accord, et jusqu'à combien." : "Chargement…")}
       </p>
+      {lus && lus.circuits.length > 0 && <Blocages apres={lus} demandes />}
       {panne && (
         <div className="flex flex-col items-start gap-3">
           <Alerte genre="erreur">{panne}</Alerte>

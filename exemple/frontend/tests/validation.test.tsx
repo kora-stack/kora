@@ -394,7 +394,7 @@ describe("AValider", () => {
     });
     await examiner();
     expect(screen.getByText("Vous avez saisi cet élément.")).toBeDefined();
-    expect(screen.getByText(/la demande est bloquée/)).toBeDefined();
+    expect(screen.getByText(/la demande est bloquée\. Prévenez la personne/)).toBeDefined();
   });
 
   it("dit la panne dans la fenêtre", async () => {

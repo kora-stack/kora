@@ -82,12 +82,16 @@ async def ouvrir(
     return jeton
 
 
-async def retrouver(session: AsyncSession, jeton: str) -> SessionOuverte | None:
+async def retrouver(
+    session: AsyncSession, jeton: str, *, active: bool = True
+) -> SessionOuverte | None:
     """Trouve la session d'un navigateur, et note son activité.
 
     Args:
         session: Session de la base.
         jeton: Jeton reçu du navigateur.
+        active: Faux si la page fait cette demande seule. La session ne dure alors pas plus
+            longtemps : personne n'est peut-être devant l'écran.
 
     Returns:
         La session avec son compte, ou None si le jeton est inconnu chez ce client, si
@@ -103,7 +107,7 @@ async def retrouver(session: AsyncSession, jeton: str) -> SessionOuverte | None:
         )
         .where(SessionOuverte.jeton == jetons.empreinte(jeton), Compte.actif, _en_cours())
     )
-    if trouvee is not None and trouvee.vue_le <= horloge.maintenant() - _PRECISION:
+    if active and trouvee is not None and trouvee.vue_le <= horloge.maintenant() - _PRECISION:
         await _noter_l_activite(session, trouvee)
     return trouvee
 

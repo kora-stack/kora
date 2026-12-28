@@ -47,7 +47,14 @@ def test_le_registre_nomme_chaque_dossier() -> None:
 def test_les_modules_du_registre_sont_branches(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(registre, "MODULES", (module("ventes"),))
     droits = [titre for titre, _ in creer_api(REGLAGES).state.droits.modules()]
-    assert droits == ["Utilisateurs", "Journal", "Données personnelles", "Travaux", "Ventes"]
+    assert droits == [
+        "Utilisateurs",
+        "Journal",
+        "Données personnelles",
+        "Travaux",
+        "Alertes",
+        "Ventes",
+    ]
 
 
 def test_un_module_apporte_ses_routes_et_ses_droits(scene: Scene) -> None:
@@ -70,6 +77,7 @@ def test_un_module_apporte_ses_routes_et_ses_droits(scene: Scene) -> None:
         "Journal",
         "Données personnelles",
         "Travaux",
+        "Alertes",
         "Ventes",
         "Achats",
     ]

@@ -35,6 +35,7 @@ FICHIER = "fichier"
 """Route d'un morceau de page, comme une image ou un script. Le wrapper ne le compte pas."""
 
 DU_SOCLE = {
+    "alertes": "Alertes",
     "compte": "Mon compte",
     "donnees-personnelles": "Données personnelles",
     "droits": "Rôles",

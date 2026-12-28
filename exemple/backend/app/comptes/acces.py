@@ -54,6 +54,11 @@ class AccesNonDitError(Exception):
     """
 
 
+EN_TETE_SEULE = "x-kora-seule"
+"""En-tête d'une demande que la page fait seule, comme toutes les dix minutes. Elle ne prolonge pas
+la session : sinon, une page oubliée ouverte la garderait des jours."""
+
+
 def nom_du_cookie(reglages: Reglages) -> str:
     """Donne le nom du cookie qui porte la session.
 
@@ -82,11 +87,13 @@ async def _lire_la_session(requete: Request, donnees: DonneesDuClient) -> Sessio
     jeton = requete.cookies.get(nom_du_cookie(reglages))
     if not jeton:
         return None
+    # Une demande qui change quelque chose vient d'une personne, quoi qu'en dise l'en-tête.
+    active = requete.method != "GET" or EN_TETE_SEULE not in requete.headers
     if isinstance(donnees, ClientEnSecours):
-        copiee = donnees.session(jeton)
+        copiee = donnees.session(jeton, active=active)
         copie = donnees.copie
         return copiee and sessions.de_la_copie(copie.client, copie.version, copiee)
-    return await sessions.retrouver(donnees, jeton)
+    return await sessions.retrouver(donnees, jeton, active=active)
 
 
 SessionFacultative = Annotated[SessionOuverte | None, Depends(_lire_la_session)]

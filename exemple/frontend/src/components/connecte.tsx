@@ -13,12 +13,14 @@ import {
 
 import { Attente } from "@/components/attente";
 import { BandeauDeSecours, RELECTURE } from "@/components/bandeau-de-secours";
+import { BandeauDesAlertes } from "@/components/bandeau-des-alertes";
 import { useSessionPartagee } from "@/components/session-partagee";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
 import type { Suivi } from "@/contrats/commun";
 import type { MonCompte, SessionCourante } from "@/contrats/comptes";
-import { BASE_ARRETEE, DROITS_CHANGES, ErreurApi, lire } from "@/lib/api";
+import { VOIR_LES_ALERTES } from "@/lib/alertes";
+import { BASE_ARRETEE, DROITS_CHANGES, ErreurApi, lire, lireEnSilence } from "@/lib/api";
 import { effacerLesBrouillons } from "@/lib/brouillons";
 import { aller, allerALaConnexion, COMPTE } from "@/lib/navigation";
 import { comprend, porteeDe } from "@/lib/portees";
@@ -95,12 +97,13 @@ export function Connecte({ children }: { children: ReactNode }) {
    *
    * @param discret - Vrai pour ne rien dire si l'API ne répond pas : la page déjà là reste,
    *   avec ce qui y est saisi.
+   * @param seule - Vrai si la page la relit d'elle-même : cela ne prolonge pas la session.
    */
   const relire = useCallback(
-    async (discret: boolean) => {
+    async (discret: boolean, seule = false) => {
       const numero = ++demandes.current.partie;
       try {
-        const lue = await lire<SessionCourante>("/api/session");
+        const lue = await (seule ? lireEnSilence : lire)<SessionCourante>("/api/session");
         if (numero < demandes.current.servie) return;
         demandes.current.servie = numero;
         if (lue.compte === null) allerALaConnexion();
@@ -121,7 +124,7 @@ export function Connecte({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!secours) return;
-    const minuterie = setInterval(() => void relire(true), RELECTURE);
+    const minuterie = setInterval(() => void relire(true, true), RELECTURE);
     return () => {
       clearInterval(minuterie);
     };
@@ -193,6 +196,7 @@ export function Connecte({ children }: { children: ReactNode }) {
         actualiser,
       }}
     >
+      {compte.droits.includes(VOIR_LES_ALERTES) && <BandeauDesAlertes compte={compte.email} />}
       {secours && <BandeauDeSecours />}
       {children}
     </Contexte>

@@ -430,6 +430,16 @@ def test_une_longue_panne_ne_deconnecte_pas_qui_travaille(panne: Panne, horloge:
         assert visite.get("/api/stock").status_code == 200
 
 
+def test_une_page_oubliee_ne_prolonge_rien_pendant_la_panne(panne: Panne, horloge: Horloge) -> None:
+    panne.scene.inscrire()
+    with panne.connectee() as visite:
+        panne.base.couper()
+        assert visite.get("/api/stock").status_code == 200
+        for attendu in (200, 401):
+            horloge.avancer(timedelta(hours=5))
+            assert visite.get("/api/stock", headers={"x-kora-seule": "1"}).status_code == attendu
+
+
 def test_se_deconnecter_pendant_la_panne(panne: Panne) -> None:
     panne.scene.inscrire()
     with panne.connectee() as visite:

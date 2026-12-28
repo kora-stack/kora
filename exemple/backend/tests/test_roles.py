@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from httpx2 import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.alertes import VOIR
 from app.audit.droits import LIRE as LIRE_LE_JOURNAL
 from app.base.audit import Trace
 from app.base.connexion import Base
@@ -121,10 +122,11 @@ def test_les_droits_se_lisent_par_module(chef: TestClient) -> None:
         "Journal",
         "Données personnelles",
         "Travaux",
+        "Alertes",
         "Factures",
         "Autres",
     ]
-    assert modules[4]["droits"][0] == {
+    assert modules[5]["droits"][0] == {
         "nom": LIRE,
         "phrase": "Voir les factures",
         "sensible": False,
@@ -586,6 +588,7 @@ def test_on_ne_donne_pas_un_droit_que_l_on_n_a_pas(scene: Scene, chef: TestClien
             CHERCHER: False,
             EFFACER: False,
             SUIVRE: False,
+            VOIR: False,
             LIRE: True,
             REGLER: False,
         }

@@ -77,11 +77,13 @@ class ClientEnSecours:
         self.vues: dict[UUID, datetime] = {}
         self._sessions = {copiee.empreinte: copiee for copiee in copie.sessions}
 
-    def session(self, jeton: str) -> SessionCopiee | None:
+    def session(self, jeton: str, *, active: bool = True) -> SessionCopiee | None:
         """Trouve la session d'un navigateur, et note son activité.
 
         Args:
             jeton: Jeton reçu du navigateur.
+            active: Faux si la page fait cette demande seule, comme pour
+                « app.comptes.sessions.retrouver ».
 
         Returns:
             La session, ou None si la copie ne la connaît pas ou si elle est finie : les
@@ -94,7 +96,8 @@ class ClientEnSecours:
         vue_le = self.vues.get(trouvee.id, trouvee.vue_le)
         if vue_le <= maintenant - INACTIVITE or trouvee.cree_le <= maintenant - DUREE_MAXIMALE:
             return None
-        self.vues[trouvee.id] = maintenant
+        if active:
+            self.vues[trouvee.id] = maintenant
         return trouvee
 
     def retirer(self, session: UUID) -> None:

@@ -68,6 +68,13 @@ def test_lit_si_le_wrapper_suit_les_demandes() -> None:
     assert lire(KORA_ACTIVITE="1").activite
 
 
+def test_lit_la_cle_du_canal_en_direct() -> None:
+    assert lire().direct is None
+    reglages = lire(KORA_DIRECT="dW5lIGNsw6k=")
+    assert reglages.direct == "une clé".encode()
+    assert "une cl" not in repr(reglages)
+
+
 def test_lit_le_fuseau() -> None:
     assert lire().fuseau == ZoneInfo("Africa/Abidjan")
     assert lire(KORA_FUSEAU="").fuseau == ZoneInfo("Africa/Abidjan")

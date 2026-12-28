@@ -97,6 +97,7 @@ type = "forbidden"
 source_modules = [
     "app.__main__",
     "app.activite",
+    "app.alertes",
     "app.audit",
     "app.base",
     "app.circuits",
@@ -106,6 +107,7 @@ source_modules = [
     "app.courriel",
     "app.demarrage",
     "app.diagnostic",
+    "app.direct",
     "app.droits",
     "app.erreurs",
     "app.fichiers",

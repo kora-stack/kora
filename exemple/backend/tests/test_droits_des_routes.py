@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.alertes import VOIR
 from app.audit.droits import LIRE as LIRE_LE_JOURNAL
 from app.comptes.acces import connecte, droit, publique
 from app.comptes.droits import DROITS
@@ -25,7 +26,7 @@ FACTURES = [
     Droit(REGLER, "Régler une facture"),
 ]
 TOUS = {
-    *(LIRE, SAISIR, REGLER, LIRE_LE_JOURNAL, CHERCHER, EFFACER, SUIVRE),
+    *(LIRE, SAISIR, REGLER, LIRE_LE_JOURNAL, CHERCHER, EFFACER, SUIVRE, VOIR),
     *(prevu.nom for prevu in DROITS),
 }
 

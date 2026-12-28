@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from httpx2 import ASGITransport, AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.alertes import VOIR
 from app.audit.droits import LIRE as LIRE_LE_JOURNAL
 from app.base.connexion import Base
 from app.base.portees import EQUIPE, SIENNES, Limites, Portee
@@ -572,6 +573,7 @@ def test_le_dernier_administrateur_reste(scene: Scene, chef: TestClient) -> None
         CHERCHER,
         EFFACER,
         SUIVRE,
+        VOIR,
     )
     scene.inscrire(role=tout)
     with scene.ouvrir(developpement=True) as visite:

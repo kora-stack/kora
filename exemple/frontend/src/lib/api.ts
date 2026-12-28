@@ -91,6 +91,23 @@ export async function lire<Reponse>(chemin: string, signal?: AbortSignal): Promi
 }
 
 /**
+ * Lit une adresse de l'API sans que la personne l'ait demandé, comme toutes les dix minutes.
+ *
+ * Elle ne prolonge pas la session : personne n'est peut-être devant l'écran. Et un refus ne change
+ * rien à la page, où quelqu'un est peut-être en train d'écrire.
+ *
+ * @typeParam Reponse - Forme de la réponse, comme pour {@link lire}.
+ * @param chemin - Adresse sans nom de serveur.
+ * @returns Le contenu de la réponse.
+ * @throws {@link ErreurApi} dans les mêmes cas que {@link lire}.
+ */
+export async function lireEnSilence<Reponse>(chemin: string): Promise<Reponse> {
+  const reponse = await atteindre(chemin, { headers: { "x-kora-seule": "1" } });
+  if (!reponse.ok) throw await expliquer(reponse);
+  return (await lireLaReponse(reponse)) as Reponse;
+}
+
+/**
  * Demande à l'API de changer quelque chose.
  *
  * @typeParam Reponse - Forme de la réponse, comme pour {@link lire}. À omettre si

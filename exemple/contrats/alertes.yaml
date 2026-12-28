@@ -1,0 +1,40 @@
+# Contrat du bandeau des alertes du serveur, pour ceux qui ont le droit « alertes.voir ».
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+#
+# Les alertes elles-mêmes ne passent pas par l'API : le wrapper de Kora les envoie aux pages
+# ouvertes, même quand l'application est tombée. L'API dit seulement qui peut les suivre.
+openapi: 3.1.0
+info:
+  title: Alertes
+  description: Accès aux alertes du serveur, envoyées aux pages ouvertes.
+  version: 0.1.0
+paths:
+  /api/alertes/acces:
+    get:
+      operationId: suivreLesAlertes
+      summary: Donne de quoi suivre les alertes du serveur, pendant dix minutes.
+      description: La page le redemande tant qu'elle reste ouverte.
+      responses:
+        "200":
+          description: L'accès.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccesAuDirect" }
+        default:
+          description: Erreur.
+          content:
+            application/problem+json:
+              schema: { $ref: "./commun.yaml#/components/schemas/Probleme" }
+components:
+  schemas:
+    AccesAuDirect:
+      type: object
+      required: [jeton]
+      additionalProperties: false
+      properties:
+        jeton:
+          description: >-
+            À montrer au wrapper en ouvrant la connexion. Vide si personne n'envoie d'alertes, comme
+            sous « kora dev ».
+          type: [string, "null"]

@@ -7,6 +7,7 @@ Pour ajouter un réglage : un champ dans Reglages, puis sa lecture dans
 Reglages.lire.
 """
 
+import base64
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -171,6 +172,8 @@ class Reglages:
             liens des e-mails. None si le serveur n'a pas de domaine.
         activite: Vrai si le wrapper attend de savoir ce que vise chaque demande
             (app/activite.py).
+        direct: Clé qui signe l'accès à ce que le wrapper envoie aux pages (app/direct.py), ou None
+            s'il n'envoie rien. Elle ne s'affiche pas avec les autres réglages.
 
     Example:
         Dans un test, les réglages se donnent directement::
@@ -197,6 +200,7 @@ class Reglages:
     boite: Boite | None = None
     adresse: str | None = None
     activite: bool = False
+    direct: bytes | None = field(default=None, repr=False)
 
     @classmethod
     def lire(cls, environnement: Mapping[str, str]) -> Reglages:
@@ -207,8 +211,8 @@ class Reglages:
                 KORA_PORT et KORA_SECRET (obligatoires), KORA_HOTE (127.0.0.1 par
                 défaut), KORA_BASE, KORA_DONNEES, KORA_FICHIERS_PAR_CLIENT (en octets, 0 pour
                 aucune limite), KORA_ANTIVIRUS, KORA_CLAMAV, KORA_DOMAINE, KORA_ADRESSE,
-                KORA_COURRIEL, KORA_FUSEAU, KORA_ACTIVITE, KORA_DEV et KORA_TRACE (« 1 » pour
-                activer), et celles d'« AccesAuStockage.lire ».
+                KORA_COURRIEL, KORA_FUSEAU, KORA_DIRECT (en base64), KORA_ACTIVITE, KORA_DEV et
+                KORA_TRACE (« 1 » pour activer), et celles d'« AccesAuStockage.lire ».
 
         Returns:
             Les réglages, contrôlés.
@@ -270,6 +274,7 @@ class Reglages:
             boite=boite,
             adresse=environnement.get("KORA_ADRESSE", "").rstrip("/") or None,
             activite=environnement.get("KORA_ACTIVITE") == "1",
+            direct=base64.b64decode(environnement.get("KORA_DIRECT", "")) or None,
         )
 
 

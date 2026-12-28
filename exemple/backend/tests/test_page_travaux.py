@@ -209,6 +209,40 @@ def test_relancer_un_travail_regulier_ne_touche_pas_au_suivant(
     assert suivant["id"] != travail
 
 
+@pytest.mark.parametrize("regulier", [True, False])
+def test_essayer_maintenant_apres_une_erreur(
+    chef: TestClient, scene: Scene, *, regulier: bool
+) -> None:
+    attendre(lambda: titres(chef, "a_venir") == ["Compter les visites"])
+    (prochain,) = lire(chef, "a_venir")["elements"]
+    # Rien n'a échoué : il attend seulement son heure.
+    refus = chef.post(f"{ADRESSE}/{prochain['id']}/relance")
+    assert (refus.status_code, refus.json()["detail"]) == (409, DEJA)
+    travail = prochain["id"]
+    if not regulier:
+        travail = poser(
+            scene, etat=Etat.ATTENTE, a_faire_le=horloge.maintenant() + timedelta(hours=6)
+        )
+
+    async def echouer(base: Base) -> None:
+        """Lui donne une erreur, et de quoi réussir ensuite.
+
+        Args:
+            base: La base ouverte.
+        """
+        async with base.session(scene.acme) as session:
+            ligne = await session.get_one(LigneDeTravail, (scene.acme, UUID(travail)))
+            ligne.essais, ligne.erreur = 1, "Panne."
+            ligne.donnees = {"telephone": "0708091011"}
+
+    scene.faire(echouer)
+    reponse = chef.post(f"{ADRESSE}/{travail}/relance")
+    assert (reponse.status_code, reponse.json()["regulier"]) == (200, regulier)
+    titre = "Compter les visites" if regulier else "Rappeler une consultation"
+    attendre(lambda: titres(chef, "termines") == [titre])
+    assert titres(chef, "a_venir") == ["Compter les visites"]
+
+
 def test_abandonner(chef: TestClient, scene: Scene) -> None:
     demain = horloge.maintenant() + timedelta(days=1)
     for etat in (Etat.ECHEC, Etat.RETARD, Etat.ATTENTE):

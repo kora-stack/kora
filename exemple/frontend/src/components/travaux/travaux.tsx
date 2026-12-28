@@ -4,11 +4,11 @@ import { useState } from "react";
 
 import { Liste, useFenetres } from "@/components/liste";
 import { Alerte } from "@/components/ui/alerte";
-import { Button } from "@/components/ui/button";
-import { Confirmation } from "@/components/ui/fenetre";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Confirmation, Fenetre } from "@/components/ui/fenetre";
 import { useGeste } from "@/components/ui/geste";
-import type { TravailSuivi, Vue } from "@/contrats/travaux";
-import { envoyer } from "@/lib/api";
+import type { MessageLu, TravailSuivi, Vue } from "@/contrats/travaux";
+import { envoyer, lire } from "@/lib/api";
 import { montrerMoment } from "@/lib/champs";
 
 /** Ce que la page peut montrer, dans l'ordre des boutons. */
@@ -146,11 +146,14 @@ function LigneDeTravail({
   abandonner: () => void;
 }) {
   const { faire, erreur, occupe } = useGeste();
+  const [message, setMessage] = useState<MessageLu>();
   const { titre, etat } = travail;
   const aDecider = etat === "echec" || etat === "retard";
   // L'application ne sait plus faire ce travail : le relancer serait refusé.
   const connu = travail.essais_permis !== null;
-  const geste = etat === "retard" ? "Le faire" : "Relancer";
+  // Après une erreur, il recommence seul, parfois six heures plus tard.
+  const recommence = etat === "attente" && travail.erreur !== null;
+  const geste = recommence ? "Essayer maintenant" : etat === "retard" ? "Le faire" : "Relancer";
   return (
     <li className="flex flex-col gap-3 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -167,7 +170,22 @@ function LigneDeTravail({
           </span>
         </div>
         <div className="flex flex-wrap gap-2">
-          {aDecider && connu && (
+          {travail.a_lire && (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Lire le message : ${titre}`}
+              aria-disabled={occupe}
+              onClick={() => {
+                faire(async () => {
+                  setMessage(await lire<MessageLu>(`/api/travaux/${travail.id}/message`));
+                });
+              }}
+            >
+              Lire le message
+            </Button>
+          )}
+          {(aDecider || recommence) && connu && (
             <Button
               variant="outline"
               size="sm"
@@ -193,6 +211,45 @@ function LigneDeTravail({
         </div>
       </div>
       {erreur && <Alerte genre="erreur">{erreur}</Alerte>}
+      {message && (
+        <Message
+          message={message}
+          fermer={() => {
+            setMessage(undefined);
+          }}
+        />
+      )}
     </li>
+  );
+}
+
+/**
+ * Un e-mail qui n'est pas parti, tel que la personne le recevrait. Seul « kora dev » en montre.
+ *
+ * @param props - Propriétés de la fenêtre.
+ * @param props.message - L'e-mail.
+ * @param props.fermer - Retire la fenêtre.
+ * @returns La fenêtre.
+ */
+function Message({ message, fermer }: { message: MessageLu; fermer: () => void }) {
+  return (
+    <Fenetre titre={message.sujet} fermer={fermer}>
+      <div className="flex flex-col gap-4 text-sm wrap-anywhere">
+        <p className="text-muted-foreground">
+          Pour {message.a}. Il n&apos;est pas parti : « kora dev » n&apos;envoie aucun e-mail.
+        </p>
+        <p className="whitespace-pre-line">{message.texte}</p>
+        <div className="flex flex-wrap gap-2">
+          {message.bouton && message.page && (
+            <a href={message.page} className={buttonVariants()}>
+              {message.bouton}
+            </a>
+          )}
+          <Button variant="outline" onClick={fermer}>
+            Fermer
+          </Button>
+        </div>
+      </div>
+    </Fenetre>
   );
 }

@@ -10,8 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import horloge
 from app.base.listes import lire_page
 from app.comptes.modeles import Compte
-from app.contrats.travaux import EtatDuTravail, TravailSuivi, TravauxListe, Vue
+from app.contrats.travaux import EtatDuTravail, MessageLu, TravailSuivi, TravauxListe, Vue
+from app.courriel.poste import ENVOI, ILLISIBLE, Pli, Poste
 from app.erreurs import ProblemeError
+from app.secret import SecretIllisibleError
 from app.travaux.tables import Etat, LigneDeTravail
 from app.travaux.travail import Travail
 
@@ -22,6 +24,7 @@ ABSENT = "Ce travail n'est plus dans la liste."
 EN_COURS = "Ce travail est en train de se faire. Attendez sa fin."
 REVIENT = "Ce travail revient de lui-même : il ne s'abandonne pas."
 DEJA = "Ce travail n'attend plus de décision. Rechargez la page."
+SANS_MESSAGE = "Il n'y a pas de message à lire ici."
 RETIRE = "L'application ne connaît plus ce travail. Vous pouvez seulement l'abandonner."
 
 
@@ -31,6 +34,8 @@ async def lister(
     voir: Vue,
     page: int,
     nombre: int,
+    *,
+    lisibles: bool,
 ) -> TravauxListe:
     """Donne une page de travaux.
 
@@ -40,6 +45,7 @@ async def lister(
         voir: Lesquels montrer.
         page: Numéro de la page, à partir de 1.
         nombre: Nombre de travaux d'une page.
+        lisibles: Vrai si les e-mails se lisent dans la page.
 
     Returns:
         La page.
@@ -62,14 +68,17 @@ async def lister(
     return TravauxListe(
         total=total,
         pages=max(1, -(-total // nombre)),
-        elements=await _montrer(session, connus, lignes),
+        elements=await _montrer(session, connus, lignes, lisibles=lisibles),
     )
 
 
 async def relancer(
     session: AsyncSession, connus: Mapping[str, Travail[Any]], travail: UUID, par: UUID
 ) -> TravailSuivi:
-    """Remet un travail en échec ou en retard dans la file, avec tous ses essais.
+    """Fait un travail tout de suite, avec tous ses essais.
+
+    Il est en échec, en retard, ou attend son prochain essai après une erreur : la boîte d'envoi
+    vient d'être réglée, et personne ne veut attendre six heures.
 
     Args:
         session: Session de la base.
@@ -81,16 +90,18 @@ async def relancer(
         Le travail, de nouveau en attente.
 
     Raises:
-        ProblemeError: Il n'existe plus : 404. Il n'est ni en échec ni en retard, ou l'application
-            ne sait plus le faire : 409.
+        ProblemeError: Il n'existe plus : 404. Rien n'est à relancer, ou l'application ne sait
+            plus le faire : 409.
     """
     ligne = await _verrouiller(session, travail)
-    if ligne.etat not in A_DECIDER:
+    attend = ligne.etat == Etat.ATTENTE and ligne.erreur is not None
+    if ligne.etat not in A_DECIDER and not attend:
         raise ProblemeError(409, DEJA)
     if ligne.genre not in connus:
         raise ProblemeError(409, RETIRE)
     # Celui qui revient de lui-même a déjà sa prochaine fois dans la file : celui-ci est en plus.
-    ligne.regulier = False
+    # S'il attend encore un essai, c'est lui, la prochaine fois.
+    ligne.regulier = ligne.regulier and attend
     ligne.etat, ligne.a_faire_le = Etat.ATTENTE, horloge.maintenant()
     ligne.essais, ligne.erreur, ligne.commence_le, ligne.fini_le = 0, None, None, None
     ligne.decide_par = par
@@ -122,8 +133,43 @@ async def abandonner(
     if ligne.etat == Etat.ATTENTE and ligne.regulier:
         raise ProblemeError(409, REVIENT)
     ligne.etat, ligne.fini_le, ligne.decide_par = Etat.ABANDONNE, horloge.maintenant(), par
+    ligne.donnees = {}  # Elles peuvent nommer une personne, et ne serviront plus.
     await session.flush()
     return (await _montrer(session, connus, [ligne]))[0]
+
+
+async def lire_un_message(session: AsyncSession, poste: Poste | None, travail: UUID) -> MessageLu:
+    """Lit un e-mail dans la file.
+
+    Args:
+        session: Session de la base.
+        poste: Le poste des e-mails. None s'ils ne se lisent pas ici.
+        travail: Le travail qui devait l'envoyer.
+
+    Returns:
+        Le message, avec l'adresse entière de son bouton.
+
+    Raises:
+        ProblemeError: Il n'existe pas, ou ne se lit pas ici : 404. Le secret de l'application a
+            changé depuis : 409.
+    """
+    ligne = await session.scalar(
+        sa.select(LigneDeTravail).where(LigneDeTravail.id == travail, LigneDeTravail.genre == ENVOI)
+    )
+    if poste is None or ligne is None or not ligne.donnees:
+        raise ProblemeError(404, SANS_MESSAGE)
+    try:
+        message = poste.desceller(Pli.model_validate(ligne.donnees), ligne.tenant_id)
+    except SecretIllisibleError as erreur:
+        raise ProblemeError(409, ILLISIBLE) from erreur
+    bouton = message.bouton
+    return MessageLu(
+        a=message.a,
+        sujet=message.sujet,
+        texte=message.texte,
+        bouton=bouton.texte if bouton else None,
+        page=await poste.adresse(session, bouton.chemin) if bouton else None,
+    )
 
 
 async def _verrouiller(session: AsyncSession, travail: UUID) -> LigneDeTravail:
@@ -149,7 +195,11 @@ async def _verrouiller(session: AsyncSession, travail: UUID) -> LigneDeTravail:
 
 
 async def _montrer(
-    session: AsyncSession, connus: Mapping[str, Travail[Any]], lignes: Sequence[LigneDeTravail]
+    session: AsyncSession,
+    connus: Mapping[str, Travail[Any]],
+    lignes: Sequence[LigneDeTravail],
+    *,
+    lisibles: bool = False,
 ) -> list[TravailSuivi]:
     """Met des travaux dans la forme du contrat, sans leurs données.
 
@@ -157,6 +207,7 @@ async def _montrer(
         session: Session de la base.
         connus: Les travaux que l'application sait faire, par nom.
         lignes: Les travaux.
+        lisibles: Vrai si les e-mails se lisent dans la page.
 
     Returns:
         Les mêmes, dans le même ordre.
@@ -186,6 +237,7 @@ async def _montrer(
                 lance_par=noms.get(ligne.lance_par),
                 fini_le=ligne.fini_le,
                 decide_par=noms.get(ligne.decide_par),
+                a_lire=lisibles and ligne.genre == ENVOI and bool(ligne.donnees),
             )
         )
     return suivis

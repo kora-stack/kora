@@ -25,6 +25,7 @@ const RAPPEL: TravailSuivi = {
   lance_par: "Koffi",
   fini_le: "2026-03-02T16:36:00Z",
   decide_par: null,
+  a_lire: false,
 };
 
 /**
@@ -107,6 +108,24 @@ describe("la page « Travaux »", () => {
     });
   });
 
+  it("essaie maintenant ce qui attend après une erreur, et rien d'autre", async () => {
+    const attend = { ...RAPPEL, id: "t0", etat: "attente", essais: 2 } as const;
+    essai.reponses[A_VENIR] = [
+      page(attend, { ...attend, id: "t1", titre: "Compter les visites", erreur: null }),
+      page(),
+    ];
+    essai.reponses["POST /api/travaux/t0/relance"] = json({ ...attend, erreur: null });
+    await ouvrir();
+    await cliquer("À venir");
+    await ligne("Compter les visites");
+    expect(screen.queryByRole("button", { name: "Relancer : Compter les visites" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Essayer maintenant/ })).toHaveLength(1);
+    await cliquer("Essayer maintenant : Rappeler une consultation");
+    await waitFor(() => {
+      expect(etat().textContent).toContain("« Rappeler une consultation » est relancé.");
+    });
+  });
+
   it("dit pourquoi une relance est refusée, sur la ligne", async () => {
     essai.reponses["POST /api/travaux/t0/relance"] = refus(409, "Quelqu'un l'a déjà relancé.");
     await ouvrir();
@@ -149,6 +168,34 @@ describe("la page « Travaux »", () => {
     expect(await boutons("Bilan")).toEqual([]);
     expect(await boutons("Envoi")).toEqual(["Abandonner"]);
     expect(await boutons("Tri")).toEqual([]);
+  });
+
+  it("montre un e-mail qui n'est pas parti, avec ce que son bouton ouvre", async () => {
+    essai.reponses[A_DECIDER] = page({ titre: "Envoyer un e-mail", a_lire: true });
+    essai.reponses["GET /api/travaux/t0/message"] = [
+      refus(404, "Ce message ne se lit plus."),
+      json({
+        a: "mariam@exemple.ci",
+        sujet: "Votre séance de samedi",
+        texte: "Bonjour Mariam,\n\nVotre place est gardée.",
+        bouton: "Voir ma place",
+        page: "http://127.0.0.1:3000/places/7",
+      }),
+    ];
+    await ouvrir();
+    await cliquer("Lire le message : Envoyer un e-mail");
+    expect(await screen.findByText("Ce message ne se lit plus.")).toBeDefined();
+    await cliquer("Lire le message : Envoyer un e-mail");
+    const fenetre = await screen.findByRole("dialog", { name: "Votre séance de samedi" });
+    expect(fenetre.textContent).toContain("Pour mariam@exemple.ci");
+    expect(fenetre.textContent).toContain("Votre place est gardée.");
+    expect(within(fenetre).getByRole("link", { name: "Voir ma place" }).getAttribute("href")).toBe(
+      "http://127.0.0.1:3000/places/7",
+    );
+    fireEvent.click(within(fenetre).getByRole("button", { name: "Fermer" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
   });
 
   it("change de vue, et dit qui a décidé", async () => {

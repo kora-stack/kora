@@ -57,6 +57,27 @@ export type TravailSuivi = {
      * Nom de qui l'a relancé ou abandonné en dernier.
      */
     decide_par: string | null;
+    /**
+     * Vrai si c'est un e-mail qui se lit ici. Seulement sous « kora dev ».
+     */
+    a_lire: boolean;
+};
+
+/**
+ * Un e-mail, tel que la personne le recevrait.
+ */
+export type MessageLu = {
+    a: string;
+    sujet: string;
+    texte: string;
+    /**
+     * Ce que dit son bouton. null s'il n'en a pas.
+     */
+    bouton: string | null;
+    /**
+     * Adresse que son bouton ouvre.
+     */
+    page: string | null;
 };
 
 /**
@@ -196,3 +217,30 @@ export type AbandonnerUnTravailResponses = {
 };
 
 export type AbandonnerUnTravailResponse = AbandonnerUnTravailResponses[keyof AbandonnerUnTravailResponses];
+
+export type LireUnMessageData = {
+    body?: never;
+    path: {
+        travail: string;
+    };
+    query?: never;
+    url: '/api/travaux/{travail}/message';
+};
+
+export type LireUnMessageErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type LireUnMessageError = LireUnMessageErrors[keyof LireUnMessageErrors];
+
+export type LireUnMessageResponses = {
+    /**
+     * Le message.
+     */
+    200: MessageLu;
+};
+
+export type LireUnMessageResponse = LireUnMessageResponses[keyof LireUnMessageResponses];

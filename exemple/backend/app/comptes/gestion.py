@@ -16,6 +16,7 @@ from app import horloge
 from app.comptes import double, liens, limites, sessions
 from app.comptes.modeles import Compte, RoleDuCompte, normaliser_email
 from app.comptes.trace import tracer
+from app.courriel.boite import est_un_email
 from app.droits.modeles import ADMINISTRATEUR, ROLES, Role, VersionDesDroits
 from app.droits.politique import Roles
 
@@ -116,7 +117,7 @@ async def inviter(
         DejaInscritError: La personne a déjà choisi son mot de passe.
     """
     email = normaliser_email(email)
-    if not _ressemble_a_un_email(email):
+    if not est_un_email(email):
         raise EmailRefuseError(f"« {email} » n'est pas une adresse e-mail.")
     # Sans effet si le compte existe : deux invitations simultanées n'en font qu'un.
     await session.execute(
@@ -261,22 +262,3 @@ async def _trouver(session: AsyncSession, email: str) -> Compte:
     if not compte.actif:
         raise CompteDesactiveError(f"Le compte {email} est désactivé.")
     return compte
-
-
-def _ressemble_a_un_email(email: str) -> bool:
-    """Écarte une faute de frappe évidente. Seul un envoi prouverait que l'adresse existe.
-
-    Args:
-        email: Adresse sans espace autour.
-
-    Returns:
-        Vrai pour « awa@exemple.ci » comme pour « awa@serveur ».
-    """
-    nom, _, domaine = email.rpartition("@")
-    return (
-        bool(nom and domaine)
-        and "@" not in nom
-        and len(email) <= 254
-        and email.isprintable()
-        and " " not in email
-    )

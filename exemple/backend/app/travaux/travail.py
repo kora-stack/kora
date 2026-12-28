@@ -56,11 +56,26 @@ class TravailRefuseError(Exception):
     La phrase paraît dans la page « Travaux ». Elle ne nomme donc personne. Le travail recommence
     plus tard, comme après toute autre erreur.
 
+    Attributes:
+        definitif: Vrai si recommencer ne changerait rien : le travail s'arrête, et une personne
+            décide.
+
     Example:
         ::
 
             raise TravailRefuseError("La boîte d'envoi ne répond pas.")
+            raise TravailRefuseError("Cette adresse n'existe pas.", definitif=True)
     """
+
+    def __init__(self, raison: str, *, definitif: bool = False) -> None:
+        """Prépare le refus.
+
+        Args:
+            raison: La phrase à montrer.
+            definitif: Vrai pour ne pas recommencer.
+        """
+        super().__init__(raison)
+        self.definitif = definitif
 
 
 @dataclass(frozen=True, slots=True)

@@ -71,6 +71,31 @@ class TravailSuivi(Forme):
     """
     Nom de qui l'a relancé ou abandonné en dernier.
     """
+    a_lire: bool
+    """
+    Vrai si c'est un e-mail qui se lit ici. Seulement sous « kora dev ».
+    """
+
+
+class MessageLu(Forme):
+    """
+    Un e-mail, tel que la personne le recevrait.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    a: str
+    sujet: str
+    texte: str
+    bouton: str | None
+    """
+    Ce que dit son bouton. null s'il n'en a pas.
+    """
+    page: str | None
+    """
+    Adresse que son bouton ouvre.
+    """
 
 
 class TravauxListe(Forme):

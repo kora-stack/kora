@@ -243,6 +243,8 @@ class Base:
             l'a dit : un module refuse alors d'enregistrer, plutôt que d'oublier un abonné.
         reveil: À appeler quand un travail de fond vient d'être enregistré, pour qu'il commence
             tout de suite. None : il attend le prochain passage des ouvriers.
+        apports: Ce que le reste du socle confie à chaque session, par nom, comme le poste des
+            e-mails. Une fonction le retrouve dans « session.info », sans que la route le lui passe.
     """
 
     def __init__(self, adresse: str | None) -> None:
@@ -259,6 +261,7 @@ class Base:
         self.au_retour: Callable[[OuvrirSession], Awaitable[Collection[UUID]]] | None = None
         self.abonnements: Sequence[Abonnement] | None = None
         self.reveil: Callable[[], None] | None = None
+        self.apports: Mapping[str, object] = {}
         self._adresse = adresse
         self.raison = ""
         self._reprise: asyncio.Task[None] | None = None
@@ -522,6 +525,7 @@ class Base:
             attacher(session, client)
             session.info[ABONNEMENTS] = self.abonnements
             session.info[REVEIL] = self.reveil
+            session.info.update(self.apports)
             session.info[RESERVES] = {champ: droit for droit, champ in self.reserves.items()}
             with self._surveiller():
                 # Ouvre la connexion tout de suite : la suite n'échoue plus pour cela.
@@ -628,6 +632,7 @@ def attacher(session: AsyncSession, client: UUID, *, meme_ferme: bool = False) -
         if limites := session.info.get(LIMITES):
             connexion.execute(_REGLER, {"reglage": LIMITES, "valeur": limites})
 
+    session.info[REGLAGE] = client
     event.listen(session.sync_session, "after_begin", choisir)
 
 

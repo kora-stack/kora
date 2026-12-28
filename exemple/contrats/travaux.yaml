@@ -36,7 +36,7 @@ paths:
   /api/travaux/{travail}/relance:
     post:
       operationId: relancerUnTravail
-      summary: Fait de nouveau, ou enfin, un travail en échec ou en retard.
+      summary: Fait tout de suite un travail en échec, en retard, ou qui attend un autre essai.
       parameters: [{ $ref: "#/components/parameters/Travail" }]
       responses:
         "200":
@@ -56,6 +56,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TravailSuivi" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/travaux/{travail}/message:
+    get:
+      operationId: lireUnMessage
+      summary: Lit un e-mail qui n'est pas parti, car « kora dev » n'en envoie aucun.
+      parameters: [{ $ref: "#/components/parameters/Travail" }]
+      responses:
+        "200":
+          description: Le message.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageLu" }
         default: { $ref: "#/components/responses/Erreur" }
 components:
   parameters:
@@ -107,6 +119,7 @@ components:
           lance_par,
           fini_le,
           decide_par,
+          a_lire,
         ]
       additionalProperties: false
       properties:
@@ -138,4 +151,22 @@ components:
         fini_le: { type: [string, "null"], format: date-time }
         decide_par:
           description: Nom de qui l'a relancé ou abandonné en dernier.
+          type: [string, "null"]
+        a_lire:
+          description: Vrai si c'est un e-mail qui se lit ici. Seulement sous « kora dev ».
+          type: boolean
+    MessageLu:
+      description: Un e-mail, tel que la personne le recevrait.
+      type: object
+      required: [a, sujet, texte, bouton, page]
+      additionalProperties: false
+      properties:
+        a: { type: string }
+        sujet: { type: string }
+        texte: { type: string }
+        bouton:
+          description: Ce que dit son bouton. null s'il n'en a pas.
+          type: [string, "null"]
+        page:
+          description: Adresse que son bouton ouvre.
           type: [string, "null"]

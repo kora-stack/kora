@@ -96,6 +96,7 @@ source_modules = [
     "app.comptes",
     "app.compression",
     "app.contrats",
+    "app.courriel",
     "app.demarrage",
     "app.diagnostic",
     "app.droits",

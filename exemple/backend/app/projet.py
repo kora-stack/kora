@@ -20,6 +20,10 @@ IDENTIFIANT = "exemple"
 NOM = "Exemple"  # fmt: skip
 """Nom de l'application, montré aux personnes."""
 
+COULEUR = "#171717"
+"""Couleur du nom et du bouton dans les e-mails : un dièse, puis six chiffres ou lettres de a à f.
+Celles des pages sont dans frontend/src/app/globals.css."""
+
 CLIENT_PAR_DEFAUT = "defaut"
 """Nom court du client qui existe toujours, le seul en mono-tenant."""
 

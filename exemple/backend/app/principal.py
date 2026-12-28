@@ -20,6 +20,7 @@ from app.circuits import routes as routes_des_circuits
 from app.compression import PagesCompressees
 from app.comptes import acces, routes, routes_equipes, routes_roles, routes_utilisateurs
 from app.comptes.droits import DROITS
+from app.courriel.poste import POSTE, Poste
 from app.droits.catalogue import Catalogue, declarer
 from app.droits.politique import Politiques
 from app.fichiers import antivirus, place
@@ -172,9 +173,11 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     declarer(api, "Travaux", droits_des_travaux.DROITS)
     api.include_router(routes_des_travaux.routeur)
     branches = registre.MODULES if modules is None else modules
-    travaux = [travail for module in branches for travail in module.travaux]
+    poste = Poste(reglages)
+    base.apports = {POSTE: poste}
+    travaux = [poste.travail, *(travail for module in branches for travail in module.travaux)]
     horloge.regler_le_lieu(reglages.fuseau)
-    ouvriers = Ouvriers(base, travaux, reglages.fuseau)
+    ouvriers = Ouvriers(base, travaux, reglages.fuseau, garder=reglages.developpement)
     # Un test y appelle « tout_faire », et la page y lit le titre de chaque travail.
     api.state.ouvriers = ouvriers
     base.abonnements = reunir(branches)

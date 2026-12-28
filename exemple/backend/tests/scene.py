@@ -1,7 +1,7 @@
 """Application entière devant un vrai PostgreSQL, et gestes que plusieurs tests font."""
 
 import asyncio
-from collections.abc import Callable, Coroutine, Generator, Sequence
+from collections.abc import Callable, Coroutine, Generator, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
@@ -15,11 +15,14 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from pydantic import BaseModel
 from pyotp.totp import TOTP
+from sqlalchemy import select
 
 from app.base.connexion import Base
 from app.comptes import liens, motdepasse
 from app.comptes.acces import connecte
 from app.comptes.modeles import Compte
+from app.courriel.message import Message
+from app.courriel.poste import ENVOI, POSTE, Pli, Poste
 from app.droits.modeles import MEMBRE
 from app.module import Module, reunir
 from app.principal import assembler, creer_api
@@ -74,7 +77,10 @@ class Scene:
             antivirus="aucun",
             domaine="exemple.ci",
             resolution="sous-domaine",
+            adresse="https://exemple.ci",
         )
+        # Comme sous « kora dev » : aucun message ne quitte les tests, et ils se lisent.
+        self._poste = Poste(replace(self.reglages, developpement=True))
 
     @contextmanager
     def ouvrir(
@@ -138,6 +144,7 @@ class Scene:
             """
             async with ouverte(self.adresses.application) as base:
                 base.abonnements = ()
+                base.apports = {POSTE: self._poste}
                 return await travail(base)
 
         # À part : le vrai navigateur d'un parcours occupe déjà la boucle de ce fil.
@@ -148,11 +155,62 @@ class Scene:
         """Fait les travaux de fond qui attendent, ceux de l'application ouverte par « ouvrir ».
 
         Returns:
-            Le nombre d'essais faits. Un travail qui échoue ne lève rien : il est dans la page
-            « Travaux ». L'erreur est dans le journal que pytest montre avec un test raté.
+            Le nombre d'essais faits, e-mails compris : ils sont dans « messages ». Un travail qui
+            échoue ne lève rien : il est dans la page « Travaux ». L'erreur est dans le journal que
+            pytest montre avec un test raté.
         """
         connus = cast("Ouvriers", self.api.state.ouvriers).connus.values()
-        return self.faire(lambda base: Ouvriers(base, connus, self.reglages.fuseau).tout_faire())
+        return self.faire(lambda base: self._ouvriers(base, connus).tout_faire())
+
+    def _ouvriers(self, base: Base, connus: Iterable[Travail[Any]]) -> Ouvriers:
+        """Prépare des ouvriers qui n'envoient aucun e-mail, et gardent ceux qu'ils ont faits.
+
+        Args:
+            base: La base ouverte.
+            connus: Les travaux qu'ils savent faire.
+
+        Returns:
+            Les ouvriers.
+        """
+        autres = (travail for travail in connus if travail.nom != ENVOI)
+        return Ouvriers(base, [self._poste.travail, *autres], self.reglages.fuseau, garder=True)
+
+    def messages(self, client: UUID | None = None) -> list[Message]:
+        """Donne les e-mails que l'application a demandé d'envoyer, dans l'ordre.
+
+        Args:
+            client: Leur client, « acme » par défaut.
+
+        Returns:
+            Les messages, déjà partis ou non.
+
+        Example:
+            ::
+
+                [message] = scene.messages()
+                assert message.a == "awa@exemple.ci"
+                assert "9 heures" in message.texte
+        """
+        chez = client or self.acme
+
+        async def lire(base: Base) -> list[Message]:
+            """Lit la file.
+
+            Args:
+                base: La base ouverte.
+
+            Returns:
+                Les messages.
+            """
+            async with base.session(chez) as session:
+                plis = await session.scalars(
+                    select(LigneDeTravail.donnees)
+                    .where(LigneDeTravail.genre == ENVOI)
+                    .order_by(LigneDeTravail.id)
+                )
+                return [self._poste.desceller(Pli.model_validate(pli), chez) for pli in plis if pli]
+
+        return self.faire(lire)
 
     def travailler[Donnees: BaseModel](self, travail: Travail[Donnees], donnees: Donnees) -> None:
         """Lance un travail de fond chez « acme » et le fait tout de suite, même s'il est régulier.
@@ -175,7 +233,7 @@ class Scene:
             """
             async with base.session(self.acme) as session:
                 id = await travail.lancer(session, donnees)
-            await Ouvriers(base, [travail], self.reglages.fuseau).tout_faire()
+            await self._ouvriers(base, [travail]).tout_faire()
             async with base.session(self.acme) as session:
                 ligne = await session.get_one(LigneDeTravail, (self.acme, id))
                 assert ligne.etat == Etat.FINI, ligne.erreur

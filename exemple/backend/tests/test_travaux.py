@@ -352,7 +352,34 @@ async def test_un_travail_trop_long_est_arrete(documents: Adresses) -> None:
         assert await ecrits(base, acme) == []
 
 
-async def test_repris_apres_un_arret_au_milieu(documents: Adresses, horloge: Horloge) -> None:
+async def test_un_travail_presque_fini_finit_avant_l_arret(documents: Adresses) -> None:
+    acme = creer_client(documents, "acme")
+    commence = asyncio.Event()
+
+    async def durer(session: AsyncSession, donnees: Nom) -> None:
+        """Prend un peu de temps.
+
+        Args:
+            session: Session de la base.
+            donnees: Nom du document.
+        """
+        commence.set()
+        await asyncio.sleep(0.3)
+        await ajouter(session, donnees.nom)
+
+    async with application(documents, quoi := travail(durer)) as (base, ouvriers):
+        await lancer(base, acme, quoi, "un", "deux", "trois", "quatre", "cinq")
+        ouvriers.demarrer()
+        await asyncio.wait_for(commence.wait(), 10)
+        await ouvriers.arreter()
+        # Ceux qui étaient commencés, et aucun autre.
+        assert 1 <= len(await ecrits(base, acme)) <= PAR_CLIENT
+
+
+async def test_repris_apres_un_arret_au_milieu(
+    documents: Adresses, horloge: Horloge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fichier, "PATIENCE", 0.1)
     acme = creer_client(documents, "acme")
     commence = asyncio.Event()
 

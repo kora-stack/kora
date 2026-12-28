@@ -46,6 +46,10 @@ BALAYAGE = 3600
 DELAIS = tuple(timedelta(minutes=minutes) for minutes in (1, 5, 30, 120, 360))
 """Attente après chaque échec. La dernière vaut pour les suivants."""
 
+PATIENCE = 5
+"""Secondes laissées à un travail en cours quand l'application s'arrête. Le serveur la tue au bout
+de dix : le reste est pour fermer la base."""
+
 REPRISE = timedelta(minutes=1)
 """Temps laissé à un essai compté pour verrouiller sa ligne. Avant, un autre ouvrier le croirait
 interrompu. Le même est dans la migration 0018."""
@@ -101,13 +105,22 @@ class Ouvriers:
             Il sait ainsi quand un travail est fini.
     """
 
-    def __init__(self, base: Base, travaux: Iterable[Travail[Any]], fuseau: ZoneInfo) -> None:
+    def __init__(
+        self,
+        base: Base,
+        travaux: Iterable[Travail[Any]],
+        fuseau: ZoneInfo,
+        *,
+        garder: bool = False,
+    ) -> None:
         """Prépare les ouvriers, sans les lancer.
 
         Args:
             base: La base.
             travaux: Tous ceux que l'application sait faire.
             fuseau: Fuseau du lieu, pour ceux qui reviennent à heure fixe.
+            garder: Vrai pour garder les données d'un travail fini, afin de les lire en développant.
+                Sinon elles s'effacent avec lui : elles peuvent nommer une personne.
 
         Raises:
             TravailMalDeclareError: Deux travaux ont le même nom.
@@ -119,12 +132,14 @@ class Ouvriers:
         self.a_la_demande = False
         self._base = base
         self._fuseau = fuseau
+        self._garder = garder
         self._reveil = asyncio.Event()
         self._places = asyncio.Semaphore(ENSEMBLE)
         self._chez: Counter[UUID] = Counter()
         self._accueillis: set[UUID] = set()
         self._en_service: set[asyncio.Task[None]] = set()
         self._tache: asyncio.Task[None] | None = None
+        self._arret = False
 
     def reveiller(self) -> None:
         """Fait regarder la file tout de suite."""
@@ -134,16 +149,24 @@ class Ouvriers:
         """Lance les ouvriers à côté des demandes."""
         if self.a_la_demande:
             return
+        self._arret = False
         self._base.reveil = self.reveiller
         self._tache = asyncio.create_task(self._tourner())
 
     async def arreter(self) -> None:
-        """Arrête les ouvriers. Un travail interrompu recommence au prochain démarrage."""
+        """Arrête les ouvriers, après leur avoir laissé un moment pour finir.
+
+        Un e-mail parti juste avant repartirait sinon au prochain démarrage. Un travail plus long
+        est interrompu, et recommence alors.
+        """
         if self._tache is None:
             return
         self._base.reveil = None
+        self._arret = True
+        self._tache.cancel()
         taches = [self._tache, *self._en_service]
-        for tache in taches:
+        _, restent = await asyncio.wait(taches, timeout=PATIENCE)
+        for tache in restent:
             tache.cancel()
         await asyncio.gather(*taches, return_exceptions=True)
 
@@ -261,6 +284,8 @@ class Ouvriers:
             while True:
                 # Rendue entre deux travaux : les clients qui attendent passent à leur tour.
                 async with self._places:
+                    if self._arret:
+                        return
                     if not await self._en_faire_un(client):
                         break
             # Un travail en cours ailleurs garde les siens : la copie qui le fait peut s'arrêter, et
@@ -364,14 +389,14 @@ class Ouvriers:
             BaseIndisponibleError: La base s'est arrêtée, ou le client a été fermé. L'essai
                 recommencera.
         """
-        delai = asyncio.timeout(pris.travail.duree.total_seconds())
+        delai, definitif = asyncio.timeout(pris.travail.duree.total_seconds()), False
         try:
             async with delai, self._base.session(client) as session:
                 await self._faire(session, pris)
         except BaseIndisponibleError:
             raise
         except TravailRefuseError as refus:
-            raison = str(refus)
+            raison, definitif = str(refus), refus.definitif
         except Exception as erreur:
             if isinstance(erreur, TimeoutError) and delai.expired():
                 raison = TROP_LONG
@@ -385,7 +410,7 @@ class Ouvriers:
         async with self._base.session(client) as session:
             ligne = await _retrouver(session, pris)
             if ligne is not None:
-                await self._remettre(session, ligne, pris, raison)
+                await self._remettre(session, ligne, pris, raison, definitif=definitif)
 
     async def _faire(self, session: AsyncSession, pris: _Pris) -> None:
         """Fait le travail et note sa fin, dans la même transaction.
@@ -415,10 +440,18 @@ class Ouvriers:
         async with sans_limite(session):
             await pris.travail.faire(session, donnees)
         _finir(ligne, Etat.FINI, None)
+        if not self._garder:
+            ligne.donnees = {}
         await self._prevoir(session, pris.travail, ligne.a_faire_le)
 
     async def _remettre(
-        self, session: AsyncSession, ligne: LigneDeTravail, pris: _Pris, raison: str
+        self,
+        session: AsyncSession,
+        ligne: LigneDeTravail,
+        pris: _Pris,
+        raison: str,
+        *,
+        definitif: bool,
     ) -> None:
         """Prévoit un autre essai, ou arrête là.
 
@@ -427,8 +460,9 @@ class Ouvriers:
             ligne: Le travail, verrouillé.
             pris: L'essai qui vient d'échouer.
             raison: Pourquoi, en une phrase à montrer.
+            definitif: Vrai si recommencer ne changerait rien.
         """
-        if pris.essai >= pris.travail.essais:
+        if definitif or pris.essai >= pris.travail.essais:
             _finir(ligne, Etat.ECHEC, raison)
             # Celui de demain a peut-être sa chance.
             await self._prevoir(session, pris.travail, ligne.a_faire_le)

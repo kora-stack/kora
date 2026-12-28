@@ -13,12 +13,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from app.projet import CLIENT_PAR_DEFAUT, RESOLUTION, Resolution
 
 RACINE = Path(__file__).resolve().parents[2]
 """Dossier du projet, qui contient backend/ et frontend/."""
 
+
+FUSEAU = ZoneInfo("Africa/Abidjan")
+"""Fuseau du lieu, si rien d'autre n'est réglé. C'est aussi l'heure universelle."""
 
 PLACE_PAR_CLIENT = None if RESOLUTION == "aucune" else 10 * 1024**3
 """Octets de fichiers d'un client, au plus, si rien d'autre n'est réglé : 10 Go. Une application qui
@@ -160,6 +164,7 @@ class Reglages:
             si le domaine est « exemple.ci ».
         resolution: Où se lit le client d'une demande. Choisi à la création du projet.
         client_par_defaut: Client servi quand l'application n'en a qu'un.
+        fuseau: Fuseau du lieu, pour les travaux qui reviennent à heure fixe.
 
     Example:
         Dans un test, les réglages se donnent directement::
@@ -182,6 +187,7 @@ class Reglages:
     domaine: str | None = None
     resolution: Resolution = RESOLUTION
     client_par_defaut: str = CLIENT_PAR_DEFAUT
+    fuseau: ZoneInfo = FUSEAU
 
     @classmethod
     def lire(cls, environnement: Mapping[str, str]) -> Reglages:
@@ -191,8 +197,8 @@ class Reglages:
             environnement: Variables à lire, d'ordinaire os.environ. Sont lues
                 KORA_PORT et KORA_SECRET (obligatoires), KORA_HOTE (127.0.0.1 par
                 défaut), KORA_BASE, KORA_DONNEES, KORA_FICHIERS_PAR_CLIENT (en octets, 0 pour
-                aucune limite), KORA_ANTIVIRUS, KORA_CLAMAV, KORA_DOMAINE, KORA_DEV et
-                KORA_TRACE (« 1 » pour activer), et celles d'« AccesAuStockage.lire ».
+                aucune limite), KORA_ANTIVIRUS, KORA_CLAMAV, KORA_DOMAINE, KORA_FUSEAU, KORA_DEV
+                et KORA_TRACE (« 1 » pour activer), et celles d'« AccesAuStockage.lire ».
 
         Returns:
             Les réglages, contrôlés.
@@ -200,8 +206,8 @@ class Reglages:
         Raises:
             ReglageInvalideError: KORA_PORT manque ou n'est pas un port, KORA_SECRET manque
                 ou se devine, KORA_FICHIERS_PAR_CLIENT n'est pas un nombre,
-                KORA_ANTIVIRUS n'est pas une valeur connue, ou KORA_STOCKAGE est mal réglé ou
-                donné hors de « kora dev ».
+                KORA_ANTIVIRUS n'est pas une valeur connue, KORA_FUSEAU n'existe pas, ou
+                KORA_STOCKAGE est mal réglé ou donné hors de « kora dev ».
         """
         # Pas de port par défaut : il pourrait déjà servir à un autre logiciel.
         port = environnement.get("KORA_PORT")
@@ -245,4 +251,29 @@ class Reglages:
             clamav=environnement.get("KORA_CLAMAV") or None,
             stockage=AccesAuStockage.lire(environnement),
             domaine=environnement.get("KORA_DOMAINE") or None,
+            fuseau=_lire_le_fuseau(environnement.get("KORA_FUSEAU", "")),
         )
+
+
+def _lire_le_fuseau(nom: str) -> ZoneInfo:
+    """Trouve un fuseau par son nom.
+
+    Args:
+        nom: Un continent et une ville, comme « Europe/Paris ». Vide : le fuseau de départ.
+
+    Returns:
+        Le fuseau.
+
+    Raises:
+        ReglageInvalideError: Aucun fuseau ne porte ce nom.
+    """
+    if not nom:
+        return FUSEAU
+    try:
+        return ZoneInfo(nom)
+    # ValueError : un nom qui ressemble à un chemin. OSError : celui d'un continent, un dossier.
+    except KeyError, ValueError, OSError:
+        raise ReglageInvalideError(
+            f"KORA_FUSEAU vaut « {nom} », qui n'est pas un fuseau horaire. Écrivez un continent et"
+            " une ville, comme « Africa/Abidjan »."
+        ) from None

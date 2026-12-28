@@ -35,6 +35,7 @@ from app.droits.politique import Politique
 from app.erreurs import ProblemeError
 from app.personnes.droits import CHERCHER, EFFACER
 from app.principal import assembler
+from app.travaux.droits import SUIVRE
 from tests.donnees import Horloge, creer_role, navigateur, ouverte, socle
 from tests.scene import EMAIL, MOT_DE_PASSE, Scene, connecter
 
@@ -119,10 +120,11 @@ def test_les_droits_se_lisent_par_module(chef: TestClient) -> None:
         "Utilisateurs",
         "Journal",
         "Données personnelles",
+        "Travaux",
         "Factures",
         "Autres",
     ]
-    assert modules[3]["droits"][0] == {
+    assert modules[4]["droits"][0] == {
         "nom": LIRE,
         "phrase": "Voir les factures",
         "sensible": False,
@@ -583,6 +585,7 @@ def test_on_ne_donne_pas_un_droit_que_l_on_n_a_pas(scene: Scene, chef: TestClien
             LIRE_LE_JOURNAL: False,
             CHERCHER: False,
             EFFACER: False,
+            SUIVRE: False,
             LIRE: True,
             REGLER: False,
         }

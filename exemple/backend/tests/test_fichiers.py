@@ -41,7 +41,6 @@ from app.contrats.commun import FichierJoint
 from app.fichiers import antivirus, genres, place
 from app.fichiers import envoi as envois
 from app.fichiers import menage as menages
-from app.fichiers.antivirus import FAUX_VIRUS
 from app.fichiers.champ import Champ, decrire, joindre
 from app.fichiers.envoi import EnvoiDeFichier, LectureDeFichier
 from app.fichiers.rangement import Attente, Disque
@@ -53,6 +52,7 @@ from tests.donnees import Horloge, en_transaction, executer, jouer
 from tests.fichiers import JPEG, PDF, photo_situee
 from tests.scene import EMAIL, Scene, connecter
 from tests.stockage import FauxStockage, faux_stockage
+from tests.test_antivirus import INOFFENSIF
 
 KOFFI = "koffi@exemple.ci"
 ADRESSE = "/api/essai-factures"
@@ -1005,16 +1005,17 @@ def test_l_antivirus_du_serveur_bloque_un_envoi(
         attendu = protege and fichier.parent.name == "attente" and fichier.exists()
         if attendu:
             with ouvrir_vraiment(fichier, "rb") as contenu:
-                if FAUX_VIRUS in contenu.read():
+                if INOFFENSIF in contenu.read():
                     raise PermissionError(errno.EPERM, "bloqué", str(fichier))
         return ouvrir_vraiment(fichier, *reste, **options)
 
+    monkeypatch.setattr(antivirus, "FAUX_VIRUS", INOFFENSIF)
     monkeypatch.setattr(Path, "open", ouvrir_surveille)
     monkeypatch.setattr(antivirus, "REGARDS", (0.01,))
     with ouvrir(antivirus="systeme") as awa:
         connecter(awa)
         assert envoyer(awa).status_code == 201
-        refus = envoyer(awa, b"%PDF-1.7 " + FAUX_VIRUS)
+        refus = envoyer(awa, b"%PDF-1.7 " + INOFFENSIF)
         assert refus.status_code == 415
         assert "l'antivirus de ce serveur" in refus.json()["detail"]
     protege = False

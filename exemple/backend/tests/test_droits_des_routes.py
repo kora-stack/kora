@@ -14,6 +14,7 @@ from app.droits.catalogue import Droit, declarer
 from app.droits.modeles import ADMINISTRATEUR, LECTEUR, MEMBRE
 from app.personnes.droits import CHERCHER, EFFACER
 from app.principal import assembler
+from app.travaux.droits import SUIVRE
 from tests.donnees import Horloge, creer_role, navigateur, socle
 from tests.scene import EMAIL, Scene, connecter
 
@@ -23,7 +24,10 @@ FACTURES = [
     Droit(SAISIR, "Saisir une facture", membre=True),
     Droit(REGLER, "Régler une facture"),
 ]
-TOUS = {LIRE, SAISIR, REGLER, LIRE_LE_JOURNAL, CHERCHER, EFFACER, *(prevu.nom for prevu in DROITS)}
+TOUS = {
+    *(LIRE, SAISIR, REGLER, LIRE_LE_JOURNAL, CHERCHER, EFFACER, SUIVRE),
+    *(prevu.nom for prevu in DROITS),
+}
 
 
 def ouvrir(scene: Scene, client: str = "acme", base: str | None = None) -> TestClient:

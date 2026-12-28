@@ -5,6 +5,7 @@ import {
   EQUIPES,
   JOURNAL,
   ROLES,
+  TRAVAUX,
   UTILISATEURS,
   VALIDATION,
 } from "@/lib/navigation";
@@ -156,6 +157,20 @@ export const PAGES_DE_KORA: readonly AideDuModule[] = [
     aSavoir: [
       "Deux personnes portent parfois le même nom : vérifiez chaque fiche avant de la cocher.",
       "Effacer vide le nom, le téléphone et les fichiers de la personne. Le reste, comme un montant, ne change pas.",
+    ],
+  },
+  {
+    adresse: TRAVAUX,
+    titre: "Travaux",
+    droit: "travaux.suivre",
+    resume: "Ce que l'application fait seule, en arrière-plan : un rappel, un bilan chaque matin.",
+    gestes: [
+      { dit: "Voir ce qui n'a pas pu se faire, et pourquoi", droit: "travaux.suivre" },
+      { dit: "Relancer un travail, ou y renoncer", droit: "travaux.suivre" },
+    ],
+    aSavoir: [
+      "Un travail qui échoue recommence seul plusieurs fois avant d'attendre votre décision.",
+      "Un travail en retard de plus d'un jour attend votre accord : un vieux rappel gênerait.",
     ],
   },
 ];

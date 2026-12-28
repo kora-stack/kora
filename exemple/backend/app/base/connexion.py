@@ -69,6 +69,10 @@ type OuvrirSession = Callable[[UUID], AbstractAsyncContextManager[AsyncSession]]
 """Ouvre une session chez un client, comme « Base.session »."""
 
 
+REVEIL = "kora.reveil"
+"""Où la session garde de quoi réveiller les ouvriers (app/travaux/ouvriers.py)."""
+
+
 class BaseIndisponibleError(Exception):
     """La base ne peut pas servir pour l'instant.
 
@@ -237,6 +241,8 @@ class Base:
             les étapes. La base doit refuser d'y changer un élément validé.
         abonnements: Qui écoute les modules, donné par « creer_api ». None tant que personne ne
             l'a dit : un module refuse alors d'enregistrer, plutôt que d'oublier un abonné.
+        reveil: À appeler quand un travail de fond vient d'être enregistré, pour qu'il commence
+            tout de suite. None : il attend le prochain passage des ouvriers.
     """
 
     def __init__(self, adresse: str | None) -> None:
@@ -252,6 +258,7 @@ class Base:
         self.verrous: Mapping[str, tuple[str, str]] = {}
         self.au_retour: Callable[[OuvrirSession], Awaitable[Collection[UUID]]] | None = None
         self.abonnements: Sequence[Abonnement] | None = None
+        self.reveil: Callable[[], None] | None = None
         self._adresse = adresse
         self.raison = ""
         self._reprise: asyncio.Task[None] | None = None
@@ -514,6 +521,7 @@ class Base:
         async with self._sessions() as session:
             attacher(session, client)
             session.info[ABONNEMENTS] = self.abonnements
+            session.info[REVEIL] = self.reveil
             session.info[RESERVES] = {champ: droit for droit, champ in self.reserves.items()}
             with self._surveiller():
                 # Ouvre la connexion tout de suite : la suite n'échoue plus pour cela.

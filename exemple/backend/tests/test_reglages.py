@@ -1,6 +1,7 @@
 """Lecture des réglages donnés par le wrapper ou par kora dev."""
 
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -60,6 +61,15 @@ def test_lit_la_place_d_un_client() -> None:
     assert lire(KORA_FICHIERS_PAR_CLIENT="0").place_par_client is None
     with pytest.raises(ReglageInvalideError, match="nombre d'octets"):
         lire(KORA_FICHIERS_PAR_CLIENT="10 Go")
+
+
+def test_lit_le_fuseau() -> None:
+    assert lire().fuseau == ZoneInfo("Africa/Abidjan")
+    assert lire(KORA_FUSEAU="").fuseau == ZoneInfo("Africa/Abidjan")
+    assert lire(KORA_FUSEAU="Europe/Paris").fuseau == ZoneInfo("Europe/Paris")
+    for faux in ("Abidjan", "Africa", "../Africa/Abidjan", "/etc/passwd"):
+        with pytest.raises(ReglageInvalideError, match="fuseau horaire"):
+            lire(KORA_FUSEAU=faux)
 
 
 def test_lit_l_antivirus() -> None:

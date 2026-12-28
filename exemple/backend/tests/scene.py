@@ -13,6 +13,7 @@ from uuid import UUID
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
+from pydantic import BaseModel
 from pyotp.totp import TOTP
 
 from app.base.connexion import Base
@@ -23,6 +24,9 @@ from app.droits.modeles import MEMBRE
 from app.module import Module, reunir
 from app.principal import assembler, creer_api
 from app.reglages import Reglages
+from app.travaux.ouvriers import Ouvriers
+from app.travaux.tables import Etat, LigneDeTravail
+from app.travaux.travail import Travail
 from tests.donnees import (
     SECRET,
     Adresses,
@@ -80,6 +84,7 @@ class Scene:
         modules: Sequence[Module] = (),
         abonnes: Sequence[Module] = (),
         ajouter: Callable[[FastAPI], None] | None = None,
+        ouvriers: bool = False,
         **changements: Any,  # noqa: ANN401
     ) -> Generator[TestClient]:
         """Lance l'application et y ouvre un navigateur.
@@ -93,6 +98,8 @@ class Scene:
                 défaut : un élément ajouté par un test n'en crée pas un second dans un autre
                 module. Le test d'un abonné donne MODULES.
             ajouter: Ajoute des routes à l'API.
+            ouvriers: Vrai pour que les travaux de fond se fassent d'eux-mêmes, comme dans
+                l'application livrée. Sinon, le test les fait par « faire_les_travaux ».
             **changements: Réglages à remplacer.
 
         Yields:
@@ -106,6 +113,7 @@ class Scene:
         reglages = replace(reglages, **changements)
         api = self.api = creer_api(reglages, modules=modules)
         cast("Base", api.state.base).abonnements = reunir(abonnes)
+        cast("Ouvriers", api.state.ouvriers).a_la_demande = not ouvriers
         api.add_api_route("/api/essai", lambda: "ouvert", dependencies=[connecte()])
         if ajouter is not None:
             ajouter(api)
@@ -135,6 +143,44 @@ class Scene:
         # À part : le vrai navigateur d'un parcours occupe déjà la boucle de ce fil.
         with ThreadPoolExecutor(1) as fil:
             return fil.submit(asyncio.run, dedans()).result()
+
+    def faire_les_travaux(self) -> int:
+        """Fait les travaux de fond qui attendent, ceux de l'application ouverte par « ouvrir ».
+
+        Returns:
+            Le nombre d'essais faits. Un travail qui échoue ne lève rien : il est dans la page
+            « Travaux ». L'erreur est dans le journal que pytest montre avec un test raté.
+        """
+        connus = cast("Ouvriers", self.api.state.ouvriers).connus.values()
+        return self.faire(lambda base: Ouvriers(base, connus, self.reglages.fuseau).tout_faire())
+
+    def travailler[Donnees: BaseModel](self, travail: Travail[Donnees], donnees: Donnees) -> None:
+        """Lance un travail de fond chez « acme » et le fait tout de suite, même s'il est régulier.
+
+        Args:
+            travail: Le travail.
+            donnees: Ce qu'il lui faut.
+
+        Example:
+            ::
+
+                scene.travailler(RETARDS, ChaqueNuit())
+        """
+
+        async def faire(base: Base) -> None:
+            """Le met dans la file, le fait, puis regarde comment il a fini.
+
+            Args:
+                base: La base ouverte.
+            """
+            async with base.session(self.acme) as session:
+                id = await travail.lancer(session, donnees)
+            await Ouvriers(base, [travail], self.reglages.fuseau).tout_faire()
+            async with base.session(self.acme) as session:
+                ligne = await session.get_one(LigneDeTravail, (self.acme, id))
+                assert ligne.etat == Etat.FINI, ligne.erreur
+
+        self.faire(faire)
 
     def inscrire(
         self,

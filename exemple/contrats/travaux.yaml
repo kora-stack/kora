@@ -1,0 +1,141 @@
+# Contrat de la page « Travaux », pour ceux qui ont le droit « travaux.suivre ».
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+#
+# Le code des modules lance les travaux (backend/app/travaux). Ici, ils se suivent.
+openapi: 3.1.0
+info:
+  title: Travaux
+  description: Ce que l'application fait en arrière-plan, et ce qui n'a pas pu se faire.
+  version: 0.1.0
+paths:
+  /api/travaux:
+    get:
+      operationId: listerLesTravaux
+      summary: Liste une page de travaux.
+      parameters:
+        - name: voir
+          in: query
+          description: Ceux à montrer. D'abord ceux qui attendent une décision.
+          schema: { $ref: "#/components/schemas/Vue" }
+        - name: page
+          in: query
+          description: Numéro de la page, à partir de 1.
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - name: nombre
+          in: query
+          description: Nombre de travaux d'une page.
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: La page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TravauxListe" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/travaux/{travail}/relance:
+    post:
+      operationId: relancerUnTravail
+      summary: Fait de nouveau, ou enfin, un travail en échec ou en retard.
+      parameters: [{ $ref: "#/components/parameters/Travail" }]
+      responses:
+        "200":
+          description: Il est de nouveau dans la file.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TravailSuivi" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/travaux/{travail}/abandon:
+    post:
+      operationId: abandonnerUnTravail
+      summary: Renonce à un travail qui attend, est en retard ou a échoué.
+      parameters: [{ $ref: "#/components/parameters/Travail" }]
+      responses:
+        "200":
+          description: Il ne se fera pas.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TravailSuivi" }
+        default: { $ref: "#/components/responses/Erreur" }
+components:
+  parameters:
+    Travail:
+      name: travail
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Erreur:
+      description: Erreur.
+      content:
+        application/problem+json:
+          schema: { $ref: "./commun.yaml#/components/schemas/Probleme" }
+  schemas:
+    Vue:
+      description: >-
+        « a_decider » réunit les retards et les échecs, « a_venir » ce qui attend ou se fait,
+        « termines » ce qui est fini ou abandonné.
+      type: string
+      enum: [a_decider, a_venir, termines]
+    EtatDuTravail:
+      type: string
+      enum: [attente, en_cours, retard, echec, fini, abandonne]
+    TravauxListe:
+      type: object
+      required: [total, pages, elements]
+      additionalProperties: false
+      properties:
+        total: { type: integer }
+        pages: { type: integer }
+        elements:
+          type: array
+          items: { $ref: "#/components/schemas/TravailSuivi" }
+    TravailSuivi:
+      description: Un travail. Ses données peuvent nommer une personne, elles ne sont pas données.
+      type: object
+      required:
+        [
+          id,
+          titre,
+          etat,
+          regulier,
+          a_faire_le,
+          essais,
+          essais_permis,
+          erreur,
+          lance_le,
+          lance_par,
+          fini_le,
+          decide_par,
+        ]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        titre:
+          description: Ce qu'il fait, dit par le module. Son nom dans la file s'il est inconnu.
+          type: string
+        etat: { $ref: "#/components/schemas/EtatDuTravail" }
+        regulier:
+          description: Vrai s'il revient de lui-même.
+          type: boolean
+        a_faire_le:
+          description: Date à partir de laquelle il se fait, ou se refait.
+          type: string
+          format: date-time
+        essais:
+          description: Nombre d'essais commencés.
+          type: integer
+        essais_permis:
+          description: Nombre d'essais avant d'arrêter. null si l'application ne le connaît plus.
+          type: [integer, "null"]
+        erreur:
+          description: Pourquoi le dernier essai a échoué.
+          type: [string, "null"]
+        lance_le: { type: string, format: date-time }
+        lance_par:
+          description: Nom de qui l'a demandé. null si l'application a agi seule.
+          type: [string, "null"]
+        fini_le: { type: [string, "null"], format: date-time }
+        decide_par:
+          description: Nom de qui l'a relancé ou abandonné en dernier.
+          type: [string, "null"]

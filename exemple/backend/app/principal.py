@@ -12,7 +12,7 @@ from uuid import UUID
 from fastapi import FastAPI
 from starlette.types import ASGIApp
 
-from app import erreurs, recherche_rapide, systeme
+from app import erreurs, horloge, recherche_rapide, systeme
 from app.audit import droits as droits_du_journal
 from app.audit import routes as routes_du_journal
 from app.base.connexion import Base, OuvrirSession
@@ -38,6 +38,9 @@ from app.secours.fichiers import Fichiers
 from app.secours.mode import Secours
 from app.secours.tenue import Tenue
 from app.securite import Protection, politiques_des_pages
+from app.travaux import droits as droits_des_travaux
+from app.travaux import routes as routes_des_travaux
+from app.travaux.ouvriers import Ouvriers
 
 
 def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> FastAPI:
@@ -57,6 +60,7 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     Raises:
         DroitMalDeclareError: Un module déclare mal un droit ou son circuit de validation, ou sa
             recherche rapide demande un droit qui n'existe pas ; l'application ne démarre pas.
+        TravailMalDeclareError: Deux modules donnent le même nom à un travail de fond.
     """
     base = Base(reglages.base)
     catalogue = Catalogue()
@@ -127,11 +131,13 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
             )
         await veille.demarrer()
         restes.demarrer()
+        ouvriers.demarrer()
         # À part : un stockage qui démarre met quinze secondes à savoir écrire.
         essai = asyncio.create_task(annoncer(stockage)) if stockage else None
         yield
         if essai is not None:
             essai.cancel()
+        await ouvriers.arreter()
         await restes.arreter()
         await veille.arreter()
         await tenue.arreter()
@@ -163,7 +169,14 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     api.include_router(routes_du_journal.routeur)
     declarer(api, "Données personnelles", droits_des_personnes.DROITS)
     api.include_router(routes_des_personnes.routeur)
+    declarer(api, "Travaux", droits_des_travaux.DROITS)
+    api.include_router(routes_des_travaux.routeur)
     branches = registre.MODULES if modules is None else modules
+    travaux = [travail for module in branches for travail in module.travaux]
+    horloge.regler_le_lieu(reglages.fuseau)
+    ouvriers = Ouvriers(base, travaux, reglages.fuseau)
+    # Un test y appelle « tout_faire », et la page y lit le titre de chaque travail.
+    api.state.ouvriers = ouvriers
     base.abonnements = reunir(branches)
     for module in branches:
         declarer(api, module.titre, module.droits)

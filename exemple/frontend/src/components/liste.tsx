@@ -62,7 +62,7 @@ interface Lue<Element> extends Page<Element> {
  * @typeParam Element - Ce que la liste contient, d'après le contrat.
  * @param props - Propriétés de la liste.
  * @param props.adresse - Route de l'API, qui prend `page` et `nombre`, et rend `total`, `pages`
- * et `elements`.
+ * et `elements`. Elle peut déjà porter un choix, comme « ?etat=ouvert », avec un `nom`.
  * @param props.titre - Nom de la liste, pour un lecteur d'écran.
  * @param props.vide - Phrase montrée tant que rien n'a été ajouté.
  * @param props.recherche - Libellé de la recherche. Absent : la liste n'en a pas.
@@ -229,7 +229,10 @@ export function Liste<Element>({
       if (recherche) demande.set("recherche", recherche);
       try {
         const [rendue] = await Promise.all([
-          lire<Page<Element>>(`${adresse}?${demande.toString()}`, abandon.signal),
+          lire<Page<Element>>(
+            `${adresse}${adresse.includes("?") ? "&" : "?"}${demande.toString()}`,
+            abandon.signal,
+          ),
           avec?.(abandon.signal),
         ]);
         if (abandon.signal.aborted) return;

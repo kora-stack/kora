@@ -318,6 +318,30 @@ def test_un_client_revient_et_l_autre_ne_bouge_pas(
     assert noms(chercher(chef, "fatou diop")) == ["F-1", "Fatou Diop"]
 
 
+def test_un_travail_deja_fait_depuis_attend_un_accord(scene: Scene, essai: Adresses) -> None:
+    ajouter = (
+        "insert into travaux (tenant_id, id, genre, donnees, etat, regulier, a_faire_le, essais,"
+        " lance_le) select '{}', gen_random_uuid(), genre, '{{}}', 'attente', regulier, le, 0,"
+        " now() from (values ('a.passe', false, now() - interval '1 hour'),"
+        " ('a.venir', false, now() + interval '1 hour'),"
+        " ('a.regulier', true, now() - interval '1 hour')) v (genre, regulier, le)"
+    )
+    for client in (scene.acme, scene.globex):
+        chez(scene, client, ajouter.format(client))
+    sauvegarder(scene, essai)
+    chez(scene, scene.acme, "update travaux set etat = 'fini', fini_le = now()")
+
+    remettre(scene, essai)
+    lus = "select genre, etat, erreur is null from travaux order by genre"
+    attendus = [
+        ("a.passe", "retard", False),
+        ("a.regulier", "attente", True),
+        ("a.venir", "attente", True),
+    ]
+    assert lire(scene, lus) == attendus
+    assert ("a.passe", "attente", True) in lire(scene, lus, client=scene.globex)
+
+
 def test_des_tables_qui_se_citent_l_une_l_autre(scene: Scene, essai: Adresses) -> None:
     salle, balcon, seance = (f"0198c0de-0000-7000-8000-00000000000{n}" for n in (1, 2, 3))
     chez(

@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from typing import Any
 
 from fastapi import APIRouter
 
@@ -9,6 +10,7 @@ from app.base.evenements import Abonnement
 from app.base.recherche import Chercher
 from app.circuits.circuit import Circuit
 from app.droits.catalogue import Droit
+from app.travaux.travail import Travail
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +44,7 @@ class Module:
         abonnements: Ce qu'il écoute chez les autres modules (app/base/evenements.py).
         recherche: Ce qu'il montre dans la recherche rapide. None : seule sa page s'y trouve.
         circuit: Le circuit de validation que suivent ses éléments. None : aucun.
+        travaux: Ce qu'il sait faire en arrière-plan (app/travaux/travail.py).
 
     Example:
         Le fichier app/modules/factures/__init__.py::
@@ -59,6 +62,7 @@ class Module:
     abonnements: tuple[Abonnement, ...] = ()
     recherche: Recherche | None = None
     circuit: Circuit | None = None
+    travaux: tuple[Travail[Any], ...] = ()
 
 
 def reunir(modules: Iterable[Module]) -> tuple[Abonnement, ...]:

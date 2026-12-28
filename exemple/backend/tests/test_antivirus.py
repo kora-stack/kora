@@ -197,6 +197,11 @@ class OccupeError(PermissionError):
         super().__init__(errno.EACCES, "utilisé par un autre programme", str(fichier))
 
 
+INOFFENSIF = b"faux virus, pour les tests seulement"
+"""Ce que l'application pose sur le disque dans un test, à la place du texte que tout antivirus
+connaît."""
+
+
 class Surveillance:
     """Antivirus qui regarde chaque fichier quand on l'ouvre.
 
@@ -240,7 +245,7 @@ class Surveillance:
             contenu = ouvert.read()
         if self.etat == "ferme":
             raise PermissionError(errno.EACCES, "fermé", str(fichier))
-        if contenu == FAUX_VIRUS:
+        if contenu == antivirus.FAUX_VIRUS:
             self.lectures += 1
             if self.etat == "occupe":
                 raise OccupeError(fichier)
@@ -264,7 +269,7 @@ class Surveillance:
         Raises:
             PermissionError: L'antivirus bloque ce contenu dès l'écriture.
         """
-        if contenu == FAUX_VIRUS and self.etat == "des l'écriture":
+        if contenu == antivirus.FAUX_VIRUS and self.etat == "des l'écriture":
             self.vus += 1
             raise PermissionError(errno.EPERM, "bloqué", str(fichier))
         with fichier.open("wb") as ouvert:
@@ -379,6 +384,8 @@ def surveille(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Surve
         """
         return surveillance.ecrire(fichier, contenu)
 
+    # Le vrai antivirus du poste, comme celui de Windows, bloquerait le vrai texte avant celui-ci.
+    monkeypatch.setattr(antivirus, "FAUX_VIRUS", INOFFENSIF)
     monkeypatch.setattr(Path, "read_bytes", lire_surveille)
     monkeypatch.setattr(Path, "write_bytes", ecrire_surveille)
     monkeypatch.setattr(antivirus, "REGARDS", (0.01, 0.01))

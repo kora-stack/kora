@@ -25,6 +25,8 @@ export const CIRCUITS = "/validation/circuits/";
 export const JOURNAL = "/journal/";
 /** Page où l'on trouve ce que l'application sait d'une personne, avec « donnees-personnelles.chercher ». */
 export const DONNEES_PERSONNELLES = "/donnees-personnelles/";
+/** Page où l'on suit ce qui se fait en arrière-plan, avec le droit « travaux.suivre ». */
+export const TRAVAUX = "/travaux/";
 
 /**
  * Mène à une page de l'application, sauf si l'on y est déjà.

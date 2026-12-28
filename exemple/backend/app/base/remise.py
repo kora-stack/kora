@@ -113,6 +113,15 @@ _RENDRE_LES_RESTES = """
     on conflict do nothing
 """
 
+# La file revient avec le reste. Un travail dont l'heure est passée s'est peut-être fait depuis la
+# sauvegarde : un message repartirait. Le wrapper fait pareil quand il remet toute la base
+# (internal/base/travaux.go).
+_DEMANDER = sa.text("""
+    update travaux set etat = 'retard', commence_le = null,
+        erreur = 'Les données viennent d''une sauvegarde : ce travail est peut-être déjà fait.'
+    where etat = 'attente' and not regulier and a_faire_le <= now()
+""")
+
 _NOTER = sa.text("""
     insert into audit (id, source, geste, fait) values (:id, :source, 'fait', :fait)
 """)
@@ -190,6 +199,7 @@ async def remettre(
             ecartes = await _ecartes_depuis(la, ici)
             lignes = await _echanger(la, ici, client, tables)
         await la.execute(_FERMER, {"comptes": ecartes})
+        await la.execute(_DEMANDER)
         await la.execute(
             _NOTER, {"id": uuid7(), "source": SOURCE, "fait": f"Données remises comme le {date}"}
         )

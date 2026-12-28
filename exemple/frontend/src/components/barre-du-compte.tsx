@@ -23,6 +23,7 @@ import {
   EQUIPES,
   JOURNAL,
   ROLES,
+  TRAVAUX,
   UTILISATEURS,
   VALIDATION,
 } from "@/lib/navigation";
@@ -42,6 +43,7 @@ const GESTION: EntreeDeMenu[] = [
     titre: "Données personnelles",
     droit: "donnees-personnelles.chercher",
   },
+  { adresse: TRAVAUX, titre: "Travaux", droit: "travaux.suivre" },
 ];
 
 /** Lien de la barre. */

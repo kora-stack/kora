@@ -89,6 +89,8 @@ class Poste:
     Attributes:
         travail: Le travail de fond, à donner aux ouvriers.
         ouvert: Vrai si un message peut partir, ou se lire sous « kora dev ».
+        ouvert_aux_boutons: La même chose pour un message qui a un bouton : l'application doit aussi
+            connaître son adresse.
     """
 
     def __init__(self, reglages: Reglages) -> None:
@@ -106,6 +108,7 @@ class Poste:
         self._jeton: tuple[str, datetime] | None = None
         self._refus: tuple[str, datetime] | None = None
         self.ouvert = self._developpement or self._boite is not None
+        self.ouvert_aux_boutons = self.ouvert and self._adresse is not None
         # Plus que toutes les attentes d'un envoi : arrêté avant, il pourrait partir quand même.
         self.travail = Travail(
             ENVOI, "Envoyer un e-mail", Pli, self._faire, duree=timedelta(minutes=30)
@@ -223,16 +226,22 @@ class Poste:
         return self._jeton[0]
 
 
-def est_ouvert(session: AsyncSession) -> bool:
+def est_ouvert(session: AsyncSession, *, bouton: bool = False) -> bool:
     """Dit si un message partirait, pour proposer autre chose sinon.
 
     Args:
         session: Session de la base.
+        bouton: Vrai si le message a un bouton. Il lui faut alors aussi l'adresse de l'application,
+            donc un domaine.
 
     Returns:
-        Vrai si une boîte d'envoi est réglée, ou sous « kora dev ».
+        Vrai si une boîte d'envoi est réglée, ou sous « kora dev ». Faux pour une session que
+        l'application n'a pas ouverte, comme celle d'une commande.
     """
-    return cast("Poste", session.info[POSTE]).ouvert
+    poste = cast("Poste | None", session.info.get(POSTE))
+    if poste is None:
+        return False
+    return poste.ouvert_aux_boutons if bouton else poste.ouvert
 
 
 async def envoyer(

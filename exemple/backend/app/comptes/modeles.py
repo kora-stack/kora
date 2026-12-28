@@ -194,7 +194,9 @@ class Echecs(DuClient, Modele):
     """Essais de connexion ratés, comptés par « limites ».
 
     Attributes:
-        sorte: « compte », « paire » (compte et adresse ensemble) ou « adresse ».
+        sorte: « compte », « paire » (compte et adresse ensemble) ou « adresse ». « oubli »,
+            « oubli_adresse » et « oubli_jour » comptent les liens demandés par « Mot de passe
+            oublié ? ».
         cible: Empreinte de ce qui est compté. L'e-mail saisi n'y est pas lisible :
             c'est parfois un mot de passe tapé dans la mauvaise case.
         nombre: Essais ratés.

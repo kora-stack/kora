@@ -76,7 +76,7 @@ export type Activation = {
 };
 
 /**
- * Lien montré une seule fois. L'application ne l'envoie pas elle-même.
+ * Lien montré une seule fois.
  */
 export type LienAEnvoyer = {
     email: string;
@@ -85,6 +85,10 @@ export type LienAEnvoyer = {
      */
     chemin: string;
     expire_le: string;
+    /**
+     * Vrai s'il part aussi par e-mail à cette personne. Faux pour un téléphone perdu, ou si l'application n'a pas de boîte d'envoi ou de domaine : il est alors à envoyer autrement.
+     */
+    envoye: boolean;
 };
 
 /**

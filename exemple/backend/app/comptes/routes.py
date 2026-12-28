@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.base.client import DonneesDuClient, SessionDuClient
-from app.comptes import connexion, double, sessions
+from app.comptes import connexion, double, oubli, sessions
 from app.comptes.acces import (
     LesDroits,
     LesPolitiques,
@@ -26,6 +26,7 @@ from app.comptes.modeles import SessionOuverte
 from app.comptes.sessions import DUREE_MAXIMALE, Visiteur
 from app.comptes.trace import tracer
 from app.contrats.comptes import (
+    AdresseOubliee,
     CeQuiManque,
     CodeSaisi,
     CodesDeSecours,
@@ -35,10 +36,12 @@ from app.contrats.comptes import (
     LienRecu,
     Navigateur,
     NouveauMotDePasse,
+    Oubli,
     Preuve,
     ReglageDuTelephone,
     SessionCourante,
 )
+from app.courriel import poste
 from app.erreurs import ProblemeError
 from app.reglages import Reglages
 from app.secours.mode import ClientEnSecours, Secours
@@ -288,6 +291,38 @@ async def employer_lien(
     return await connexion.decrire(
         session, compte, politiques, reglages, complete=compte.secret_du_code is None
     )
+
+
+@routeur.get("/api/liens/oubli", operation_id="lireOubli", dependencies=[publique()])
+async def lire_oubli(session: SessionDuClient) -> Oubli:
+    """Dit si « Mot de passe oublié ? » peut envoyer un lien.
+
+    Args:
+        session: Session de la base.
+
+    Returns:
+        Vrai si l'application envoie des e-mails. Sinon, la page dit à qui demander.
+    """
+    return Oubli(par_courriel=poste.est_ouvert(session, bouton=True))
+
+
+@routeur.post(
+    "/api/liens/oubli",
+    operation_id="demanderUnLien",
+    status_code=204,
+    dependencies=[publique()],
+)
+async def demander_un_lien(
+    recu: AdresseOubliee, session: SessionDuClient, visiteur: LeVisiteur
+) -> None:
+    """Envoie un lien à qui a oublié son mot de passe.
+
+    Args:
+        recu: Adresse saisie.
+        session: Session de la base.
+        visiteur: D'où vient la demande.
+    """
+    await oubli.demander(session, recu.email, visiteur)
 
 
 @routeur.get(

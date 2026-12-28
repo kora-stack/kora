@@ -17,25 +17,40 @@ from app.comptes.modeles import Compte, Lien
 DUREE = timedelta(hours=24)
 
 
-async def creer(session: AsyncSession, compte: UUID) -> str:
+async def creer(session: AsyncSession, compte: UUID, *, garder: bool = False) -> str:
     """Crée le lien d'un compte. Celui d'avant ne sert plus.
 
     Args:
         session: Session de la base.
         compte: Identifiant du compte.
+        garder: Vrai pour laisser servir ceux d'avant. N'importe qui peut demander un lien pour une
+            autre personne : il ne doit pas éteindre celui qu'elle est en train d'ouvrir. Les
+            périmés s'effacent quand même.
 
     Returns:
         Le jeton à mettre dans l'adresse. Il ne se retrouve pas ensuite.
     """
     # Un seul à la fois : deux demandes simultanées laisseraient deux liens valables.
     await session.execute(sa.select(Compte.id).where(Compte.id == compte).with_for_update())
-    await session.execute(
-        sa.delete(Lien).where(Lien.compte_id == compte, Lien.employe_le.is_(None))
-    )
+    await retirer(session, compte, perimes=garder)
     jeton, empreinte = jetons.nouveau()
     session.add(Lien(compte_id=compte, jeton=empreinte, expire_le=horloge.maintenant() + DUREE))
     await session.flush()
     return jeton
+
+
+async def retirer(session: AsyncSession, compte: UUID, *, perimes: bool = False) -> None:
+    """Éteint les liens d'un compte qui n'ont pas servi.
+
+    Args:
+        session: Session de la base.
+        compte: Identifiant du compte.
+        perimes: Vrai pour n'effacer que ceux dont les 24 heures sont passées.
+    """
+    ordre = sa.delete(Lien).where(Lien.compte_id == compte, Lien.employe_le.is_(None))
+    if perimes:
+        ordre = ordre.where(Lien.expire_le <= horloge.maintenant())
+    await session.execute(ordre)
 
 
 async def lire(session: AsyncSession, jeton: str) -> Compte | None:

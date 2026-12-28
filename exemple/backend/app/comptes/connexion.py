@@ -70,7 +70,8 @@ class LienPerduError(ProblemeError):
         super().__init__(
             404,
             "Ce lien n'est plus valable : il a déjà servi, il a plus de 24 heures, ou un autre "
-            "l'a remplacé. Demandez-en un nouveau à votre administrateur.",
+            "l'a remplacé. Pour en avoir un nouveau, ouvrez la page de connexion, puis « Mot de "
+            "passe oublié ? ».",
         )
 
 
@@ -396,6 +397,8 @@ async def par_lien(
     # nomme, au lieu de l'application.
     await agir_pour(session, compte.id)
     compte.nom, compte.mot_de_passe = nom, empreinte
+    # Un autre, demandé deux minutes avant, attend peut-être encore dans une messagerie.
+    await liens.retirer(session, compte.id)
     await sessions.fermer_toutes(session, compte.id)
     await limites.debloquer(session, compte.email, visiteur.adresse)
     noter(
@@ -426,6 +429,7 @@ async def changer_mot_de_passe(
     empreinte = await _choisir(session, moi.compte, mot_de_passe)
     compte = await reserver(session, moi)
     compte.mot_de_passe = empreinte
+    await liens.retirer(session, compte.id)
     await sessions.fermer_les_autres(session, moi)
     noter(moi.compte, "mot de passe changé")
 

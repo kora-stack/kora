@@ -38,6 +38,17 @@ FENETRE = timedelta(minutes=15)
 ECHECS_PAR_COMPTE = 100
 """Échecs de suite sur un compte, d'où qu'ils viennent, avant de le bloquer."""
 
+LIENS_PAR_COMPTE = 3
+LIENS_PAR_ADRESSE = 20
+HEURE = timedelta(hours=1)
+"""Liens demandés par « Mot de passe oublié ? » pendant cette durée, pour une adresse e-mail et
+depuis une adresse de visiteur. Tout un bureau, au retour des congés, n'en a souvent qu'une."""
+
+LIENS_PAR_JOUR = 10
+JOUR = timedelta(days=1)
+"""Liens demandés pendant cette durée, pour une adresse e-mail. Un lien sert 24 heures : la personne
+que quelqu'un veut gêner en a donc toujours un bon dans sa messagerie."""
+
 _OUBLI = timedelta(days=1)
 _OUBLI_DU_COMPTE = timedelta(days=90)
 
@@ -61,16 +72,20 @@ class TropDEssaisError(HTTPException):
         if attente is None:
             super().__init__(
                 429,
-                "Trop d'échecs : ce compte est bloqué. Demandez un nouveau lien à votre "
-                "administrateur.",
+                "Trop d'échecs : ce compte est bloqué. Il faut un nouveau lien : voyez « Mot de "
+                "passe oublié ? ».",
             )
             return
         # Arrondi vers le haut : revenir à l'heure dite doit suffire.
         secondes = math.ceil(attente.total_seconds())
         minutes = math.ceil(secondes / 60)
+        heures = math.ceil(minutes / 60)
+        duree = (
+            f"{heures} heures" if heures > 1 else f"{minutes} minute{'s' if minutes > 1 else ''}"
+        )
         super().__init__(
             429,
-            f"Trop d'essais. Réessayez dans {minutes} minute{'s' if minutes > 1 else ''}.",
+            f"Trop d'essais. Réessayez dans {duree}.",
             {"retry-after": str(secondes)},
         )
 
@@ -119,6 +134,42 @@ async def compter(session: AsyncSession, email: str, adresse: str) -> None:
     if provenance.nombre >= ECHECS_PAR_ADRESSE:
         provenance.libre_le = provenance.depuis + FENETRE
     await session.commit()
+
+
+async def compter_un_oubli(session: AsyncSession, email: str, adresse: str) -> None:
+    """Compte une demande de « Mot de passe oublié ? » : personne n'en noie une autre d'e-mails.
+
+    Args:
+        session: Session de la base. La demande est comptée avec ce qu'elle enregistre.
+        email: Adresse e-mail saisie, connue ou non : le refus n'apprend pas si elle a un compte.
+        adresse: Adresse du visiteur.
+
+    Raises:
+        TropDEssaisError: Il y en a eu trop depuis une heure, ou depuis un jour. Celle-ci n'est pas
+            comptée.
+    """
+    maintenant = horloge.maintenant()
+    await _oublier(session, maintenant)
+    (_, compte), _, (_, provenance) = _cibles(email, adresse)
+    comptes = [
+        (await _reserver(session, sorte, cible, maintenant), permis, duree)
+        for sorte, cible, permis, duree in (
+            ("oubli", compte, LIENS_PAR_COMPTE, HEURE),
+            ("oubli_adresse", provenance, LIENS_PAR_ADRESSE, HEURE),
+            ("oubli_jour", compte, LIENS_PAR_JOUR, JOUR),
+        )
+    ]
+    for demandes, _, duree in comptes:
+        if maintenant >= demandes.depuis + duree:
+            demandes.nombre, demandes.depuis = 0, maintenant
+    fins = [
+        demandes.depuis + duree for demandes, permis, duree in comptes if demandes.nombre >= permis
+    ]
+    if fins:
+        raise TropDEssaisError(max(fins) - maintenant)
+    for demandes, _, _ in comptes:
+        demandes.nombre += 1
+        demandes.dernier_le = maintenant
 
 
 async def reussir(session: AsyncSession, email: str, adresse: str) -> None:

@@ -24,9 +24,10 @@ from app import horloge
 from app.base.listes import lire_page
 from app.base.portees import PORTEES, TOUTES, Limites
 from app.base.recherche import contient, sans_accent
-from app.comptes import connexion, gestion, liens, limites, sessions
+from app.comptes import connexion, courriels, gestion, liens, limites, sessions
 from app.comptes.acces import DroitManquantError
-from app.comptes.modeles import Compte, Lien, RoleDuCompte, SessionOuverte, normaliser_email
+from app.comptes.courriels import Raison
+from app.comptes.modeles import Compte, RoleDuCompte, SessionOuverte, normaliser_email
 from app.comptes.trace import tracer
 from app.droits.modeles import ADMINISTRATEUR
 from app.droits.politique import Politique, Politiques, Roles
@@ -41,11 +42,13 @@ class LienCree:
         compte: Son compte.
         chemin: Fin de l'adresse à ouvrir. Il contient le jeton, et ne se retrouve pas.
         expire_le: Fin de validité.
+        envoye: Vrai s'il part aussi par e-mail à cette personne.
     """
 
     compte: Compte
     chemin: str
     expire_le: datetime
+    envoye: bool
 
 
 class Auteur:
@@ -293,7 +296,7 @@ async def inviter(auteur: Auteur, email: str, roles: list[str]) -> LienCree:
             409, "Cette personne a un compte désactivé : réactivez-le plutôt."
         ) from refus
     auteur.noter(f"compte {compte.id} invité, rôles « {auteur.droits.noms(compte.roles)} »")
-    return _lien(compte, jeton)
+    return await _lien(auteur, compte, jeton, Raison.INVITATION)
 
 
 async def changer_les_roles(
@@ -360,9 +363,7 @@ async def activer(auteur: Auteur, compte: UUID, *, actif: bool) -> Compte:
         if ADMINISTRATEUR in vise.roles:
             await _garder_un_administrateur(auteur, vise)
         await sessions.fermer_toutes(auteur.session, vise.id)
-        await auteur.session.execute(
-            sa.delete(Lien).where(Lien.compte_id == vise.id, Lien.employe_le.is_(None))
-        )
+        await liens.retirer(auteur.session, vise.id)
     vise.actif = actif
     auteur.noter(f"compte {vise.id} {'réactivé' if actif else 'désactivé'}")
     return vise
@@ -390,7 +391,8 @@ async def refaire_le_lien(auteur: Auteur, compte: UUID) -> LienCree:
     jeton = await liens.creer(auteur.session, vise.id)
     auteur.noter(f"nouveau lien pour le compte {vise.id}")
     await tracer(auteur.session, vise, "Nouveau lien créé")
-    return _lien(vise, jeton)
+    invitee = vise.mot_de_passe is None
+    return await _lien(auteur, vise, jeton, Raison.INVITATION if invitee else Raison.NOUVEAU_LIEN)
 
 
 async def depanner(auteur: Auteur, compte: UUID) -> LienCree:
@@ -414,7 +416,9 @@ async def depanner(auteur: Auteur, compte: UUID) -> LienCree:
     auteur.exiger_l_acces(vise)
     vise, jeton = await gestion.depanner(auteur.session, vise.email)
     auteur.noter(f"compte {vise.id} dépanné : double authentification retirée, nouveau lien")
-    return _lien(vise, jeton)
+    # Jamais par e-mail : sans double authentification, la messagerie de la personne suffirait à
+    # entrer. Qui dépanne lui donne le lien après avoir vérifié que c'est bien elle.
+    return await _lien(auteur, vise, jeton, None)
 
 
 def _exiger_actif(compte: Compte) -> None:
@@ -462,14 +466,20 @@ async def _garder_un_administrateur(auteur: Auteur, compte: Compte) -> None:
         )
 
 
-def _lien(compte: Compte, jeton: str) -> LienCree:
-    """Prépare un lien à montrer.
+async def _lien(auteur: Auteur, compte: Compte, jeton: str, raison: Raison | None) -> LienCree:
+    """Prépare un lien à montrer, et l'envoie par e-mail si l'application le peut.
 
     Args:
+        auteur: Personne qui l'a créé.
         compte: Compte à qui il sert.
         jeton: Jeton qui vient d'être créé.
+        raison: Pourquoi il est créé. None s'il ne doit pas partir par e-mail.
 
     Returns:
         Le lien.
     """
-    return LienCree(compte, gestion.chemin(jeton), horloge.maintenant() + liens.DUREE)
+    chemin, expire_le = gestion.chemin(jeton), horloge.maintenant() + liens.DUREE
+    envoye = raison is not None and await courriels.envoyer_un_lien(
+        auteur.session, compte, chemin, expire_le, raison, auteur=auteur.compte
+    )
+    return LienCree(compte, chemin, expire_le, envoye)

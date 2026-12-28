@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { AvertissementHttp } from "@/components/avertissement-http";
 import { RELECTURE } from "@/components/bandeau-de-secours";
+import { MotDePasseOublie } from "@/components/oubli";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -14,14 +15,20 @@ import { retourSur } from "@/lib/navigation";
 import { continuer } from "@/lib/session";
 
 /**
- * Connexion : e-mail et mot de passe, puis le code du téléphone s'il en faut un.
+ * Connexion : e-mail et mot de passe, puis le code du téléphone s'il en faut un. Qui a oublié son
+ * mot de passe y demande un lien.
  *
  * Elle ramène ensuite à la page demandée, lue dans « ?retour=… ».
  *
  * @returns Le formulaire de l'étape en cours.
  */
 export function Connexion() {
-  const [etape, setEtape] = useState<"mot de passe" | "code">("mot de passe");
+  const [etape, setEtape] = useState<"mot de passe" | "code" | "oubli">("mot de passe");
+  // Déjà saisie, l'adresse n'est pas à refaire d'une étape à l'autre.
+  const [email, setEmail] = useState("");
+  // Vrai si la personne revient à la première étape : le bouton qu'elle a employé a disparu, et le
+  // curseur va au premier champ. À l'ouverture, la page le laisse où il est.
+  const [revenue, setRevenue] = useState(false);
   // Pourquoi la première étape est à refaire. Le formulaire du code, lui, a disparu.
   const [retour, setRetour] = useState<string>();
   const [secours, setSecours] = useState(false);
@@ -88,6 +95,11 @@ export function Connexion() {
                 libelle="Adresse e-mail"
                 type="email"
                 autoComplete="username"
+                defaultValue={email}
+                autoFocus={revenue}
+                onChange={(evenement) => {
+                  setEmail(evenement.currentTarget.value);
+                }}
                 required
               />
               <Champ
@@ -98,18 +110,32 @@ export function Connexion() {
                 required
               />
             </Formulaire>
-            <details className="text-muted-foreground">
-              <summary className="cursor-pointer">Mot de passe oublié ?</summary>
-              <p className="pt-2">
-                Demandez un nouveau lien à votre administrateur. Vous y choisirez un autre mot de
-                passe.
-              </p>
-            </details>
+            <div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setRetour(undefined);
+                  setEtape("oubli");
+                }}
+              >
+                Mot de passe oublié ?
+              </Button>
+            </div>
           </>
+        ) : etape === "oubli" ? (
+          <MotDePasseOublie
+            email={email}
+            revenir={() => {
+              setRevenue(true);
+              setEtape("mot de passe");
+            }}
+          />
         ) : (
           <EtapeDuCode
             suivre={suivre}
             recommencer={(raison) => {
+              setRevenue(true);
               setRetour(raison);
               setEtape("mot de passe");
             }}

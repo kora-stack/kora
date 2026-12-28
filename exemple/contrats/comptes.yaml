@@ -117,6 +117,33 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SessionCourante" }
         default: { $ref: "#/components/responses/Erreur" }
+  /api/liens/oubli:
+    get:
+      operationId: lireOubli
+      summary: Dit si « Mot de passe oublié ? » peut envoyer un lien.
+      description: Route publique. Sans boîte d'envoi ou sans domaine, un administrateur donne le lien.
+      responses:
+        "200":
+          description: Ce que la page peut proposer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Oubli" }
+        default: { $ref: "#/components/responses/Erreur" }
+    post:
+      operationId: demanderUnLien
+      summary: Demande un lien pour choisir un nouveau mot de passe.
+      description: >-
+        Route publique. La réponse est la même, que l'adresse ait un compte ou non. Le lien
+        part par e-mail et n'est jamais dans la réponse. Trop de demandes donnent 429, avec
+        « Retry-After ». Sans boîte d'envoi ou sans domaine, 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdresseOubliee" }
+      responses:
+        "204": { description: "La demande est prise. Si cette adresse a un compte, un e-mail part." }
+        default: { $ref: "#/components/responses/Erreur" }
   /api/compte/sessions:
     get:
       operationId: listerSessions
@@ -307,6 +334,20 @@ components:
         nom:
           description: Vide si la personne ne l'a pas encore donné.
           type: string
+    Oubli:
+      type: object
+      required: [par_courriel]
+      additionalProperties: false
+      properties:
+        par_courriel:
+          description: Vrai si l'application envoie le lien par e-mail.
+          type: boolean
+    AdresseOubliee:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email: { type: string, minLength: 1, maxLength: 254 }
     EmploiDuLien:
       type: object
       required: [jeton, nom, mot_de_passe]

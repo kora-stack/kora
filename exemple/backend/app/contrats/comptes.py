@@ -111,6 +111,23 @@ class LienLu(Forme):
     """
 
 
+class Oubli(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    par_courriel: bool
+    """
+    Vrai si l'application envoie le lien par e-mail.
+    """
+
+
+class AdresseOubliee(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    email: Annotated[str, Field(max_length=254, min_length=1)]
+
+
 class EmploiDuLien(Forme):
     model_config = ConfigDict(
         extra='forbid',

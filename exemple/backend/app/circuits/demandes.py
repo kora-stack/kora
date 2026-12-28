@@ -8,7 +8,7 @@ Elles agissent pour la personne de la session (« agir_pour »). Les droits d'un
 """
 
 import contextlib
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -83,6 +83,14 @@ _DEJA = {
     "rouvre": "a rouvert cet élément",
 }
 """Fin de la phrase « Mariam a déjà validé »."""
+
+
+AVIS = "kora.avis"
+"""Où une session garde de quoi prévenir ceux qui décident. « creer_api » l'y met, et une commande
+n'en a pas."""
+
+type Prevenir = Callable[[AsyncSession, Demande], Awaitable[None]]
+"""Ce qui prévient ceux qui décident : « Avis.arriver », de app/circuits/avis.py."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -372,6 +380,7 @@ async def envoyer(
     session.add(demande)
     await session.flush()
     await session.refresh(demande)
+    await _prevenir(session, demande)
     return demande
 
 
@@ -854,7 +863,21 @@ async def _ecrire(
         await _annoncer(session, circuit, annonce, demande.element_id)
         # Un abonné a pu agir sur l'élément.
         await session.refresh(demande)
+    elif demande.etat == A_VALIDER:
+        await _prevenir(session, demande)
     return demande
+
+
+async def _prevenir(session: AsyncSession, demande: Demande) -> None:
+    """Prévient par e-mail ceux que l'étape en cours désigne, si l'application le peut.
+
+    Args:
+        session: Session de la base.
+        demande: La demande, qui vient d'arriver à cette étape.
+    """
+    prevenir = cast("Prevenir | None", session.info.get(AVIS))
+    if prevenir is not None:
+        await prevenir(session, demande)
 
 
 async def _annoncer(session: AsyncSession, circuit: Circuit, geste: Geste, element: UUID) -> None:

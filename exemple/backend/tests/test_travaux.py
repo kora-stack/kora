@@ -427,6 +427,70 @@ async def test_un_travail_qui_tue_l_application_finit_par_s_arreter(
         assert await ecrits(base, acme) == []
 
 
+async def test_un_travail_prend_les_suivants(documents: Adresses, horloge: Horloge) -> None:
+    """Trois demandes à la même heure font un seul document. Le reste de la file n'y perd rien."""
+    client = creer_client(documents, "acme")
+
+    async def ensemble(session: AsyncSession, donnees: Nom) -> None:
+        """Écrit un document pour toutes les demandes.
+
+        Args:
+            session: Session de la base.
+            donnees: La première.
+        """
+        suivants = await quoi.prendre_les_suivants(session)
+        await ajouter(session, "+".join(lu.nom for lu in (donnees, *suivants)))
+
+    quoi, autre = travail(ensemble), travail(nom="essais.autre")
+    async with application(documents, quoi, autre) as (base, ouvriers):
+        await lancer(base, client, quoi, "a", "b", "c")
+        await lancer(base, client, quoi, "demain", le=horloge.heure + timedelta(days=1))
+        await lancer(base, client, autre, "à part")
+        await lancer(base, client, quoi, "ancien")
+        async with base.session(client) as session:
+            ancien = LigneDeTravail.donnees["nom"].astext == "ancien"
+            await session.execute(
+                sa.update(LigneDeTravail).where(ancien).values(donnees={"nom": 3})
+            )
+        await ouvriers.tout_faire()
+        assert sorted(await ecrits(base, client)) == ["a+b+c", "à part"]
+        restent = {ligne.erreur for ligne in await file(base, client) if ligne.etat != Etat.FINI}
+        assert restent == {None, ILLISIBLE}
+        horloge.avancer(timedelta(days=1))
+        await ouvriers.tout_faire()
+        assert "demain" in await ecrits(base, client)
+
+
+async def test_un_ensemble_qui_echoue_revient_entier(documents: Adresses, horloge: Horloge) -> None:
+    """Rien n'est perdu si la fonction échoue après avoir pris les autres."""
+    client, essais = creer_client(documents, "acme"), 0
+
+    async def tomber(session: AsyncSession, donnees: Nom) -> None:
+        """Prend les autres, puis échoue la première fois.
+
+        Args:
+            session: Session de la base.
+            donnees: La première demande.
+
+        Raises:
+            TravailRefuseError: C'est le premier essai.
+        """
+        nonlocal essais
+        essais += 1
+        suivants = await quoi.prendre_les_suivants(session)
+        if essais == 1:
+            raise TravailRefuseError("La boîte d'envoi ne répond pas.")
+        await ajouter(session, "+".join(lu.nom for lu in (donnees, *suivants)))
+
+    quoi = travail(tomber)
+    async with application(documents, quoi) as (base, ouvriers):
+        await lancer(base, client, quoi, "a", "b")
+        await ouvriers.tout_faire()
+        horloge.avancer(timedelta(minutes=2))
+        await ouvriers.tout_faire()
+        assert sorted(await ecrits(base, client)) == ["a", "b"]
+
+
 async def test_deux_copies_se_partagent_la_file(documents: Adresses) -> None:
     acme, globex = (creer_client(documents, nom) for nom in ("acme", "globex"))
     # Un seul essai permis : un travail pris deux fois finirait en échec.

@@ -151,7 +151,7 @@ export function Utilisateurs() {
             <Champ
               nom="email"
               libelle="Adresse e-mail"
-              aide="Vous lui enverrez vous-même le lien : l'application n'envoie pas d'e-mail."
+              aide="Son lien s'affichera ensuite, à copier ou à partager. Il part aussi par e-mail si l'application en envoie."
               type="email"
               autoComplete="off"
               maxLength={254}

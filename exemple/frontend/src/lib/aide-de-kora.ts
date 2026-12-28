@@ -101,7 +101,10 @@ export const PAGES_DE_KORA: readonly AideDuModule[] = [
         droit: "comptes.gerer",
       },
     ],
-    aSavoir: ["Un lien ne sert qu'une fois, et n'est montré qu'une fois."],
+    aSavoir: [
+      "Un lien ne sert qu'une fois, et n'est montré qu'une fois.",
+      "Si l'application envoie des e-mails, le lien part aussi par e-mail, et chacun peut en demander un avec « Mot de passe oublié ? ».",
+    ],
   },
   {
     adresse: ROLES,

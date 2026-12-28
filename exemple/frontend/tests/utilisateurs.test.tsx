@@ -29,6 +29,7 @@ const LIEN = {
   email: "koffi@exemple.ci",
   chemin: "/activer/#jeton-secret",
   expire_le: "2026-12-24T09:16:00Z",
+  envoye: false,
 };
 
 /**
@@ -115,6 +116,26 @@ describe("Utilisateurs", () => {
     expect(copier).toHaveBeenCalledWith("http://essai.test/activer/#jeton-secret");
     await cliquer("Fermer");
     expect(document.body.innerHTML).not.toMatch("jeton-secret");
+  });
+
+  it("propose WhatsApp, et dit si le lien part aussi par e-mail", async () => {
+    essai.reponses[`POST /api/utilisateurs/${KOFFI.id}/lien`] = [
+      json(LIEN),
+      json({ ...LIEN, envoye: true }),
+    ];
+    afficher();
+    await cliquer("Nouveau lien");
+    const partager = await screen.findByRole<HTMLAnchorElement>("link", { name: /WhatsApp/ });
+    const { origin, pathname, searchParams } = new URL(partager.href);
+    expect(origin + pathname).toBe("https://wa.me/");
+    // Le lien entier, jeton compris : ce qui suit « # » ne doit pas se perdre en route.
+    expect(searchParams.get("text")).toContain("http://essai.test/activer/#jeton-secret");
+    expect(partager.rel).toBe("noreferrer");
+    expect(screen.getByRole("dialog").textContent).toContain("Envoyez ce lien à cette personne");
+    await cliquer("Fermer");
+    await cliquer("Nouveau lien");
+    const fenetre = await screen.findByRole("dialog");
+    expect(fenetre.textContent).toContain("Ce lien part aussi par e-mail");
   });
 
   it("n'offre pas de copier sans HTTPS, mais laisse le lien à la main", async () => {

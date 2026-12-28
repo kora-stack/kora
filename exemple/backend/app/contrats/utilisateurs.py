@@ -62,7 +62,7 @@ class Activation(Forme):
 
 class LienAEnvoyer(Forme):
     """
-    Lien montré une seule fois. L'application ne l'envoie pas elle-même.
+    Lien montré une seule fois.
     """
 
     model_config = ConfigDict(
@@ -74,6 +74,10 @@ class LienAEnvoyer(Forme):
     S'ajoute à l'adresse de l'application. Il contient le jeton.
     """
     expire_le: AwareDatetime
+    envoye: bool
+    """
+    Vrai s'il part aussi par e-mail à cette personne. Faux pour un téléphone perdu, ou si l'application n'a pas de boîte d'envoi ou de domaine : il est alors à envoyer autrement.
+    """
 
 
 class Utilisateur(Forme):

@@ -93,6 +93,48 @@ describe("Connexion", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch("incorrect");
   });
 
+  it("envoie un lien à qui a oublié son mot de passe", async () => {
+    essai.reponses["GET /api/liens/oubli"] = json({ par_courriel: true });
+    essai.reponses["POST /api/liens/oubli"] = [
+      refus(429, "Trop d'essais. Réessayez dans 60 minutes."),
+      vide,
+    ];
+    render(<Connexion />);
+    remplir("Adresse e-mail", "awa@exemple.ci");
+    await cliquer("Mot de passe oublié ?");
+    const champ = await screen.findByLabelText<HTMLInputElement>("Adresse e-mail");
+    expect(champ.value).toBe("awa@exemple.ci");
+    await cliquer("Recevoir le lien");
+    expect((await screen.findByRole("alert")).textContent).toMatch("60 minutes");
+    await cliquer("Recevoir le lien");
+    const suite = await screen.findByText(/a un compte ici/);
+    // Rien n'y dit que le compte existe.
+    expect(suite.textContent).toMatch(/^Si awa@exemple\.ci a un compte ici/);
+    expect(document.activeElement?.contains(suite)).toBe(true);
+    expect(essai.recues.at(-1)).toEqual(["POST /api/liens/oubli", { email: "awa@exemple.ci" }]);
+    await cliquer("Revenir à la connexion");
+    const retrouvee = screen.getByLabelText<HTMLInputElement>("Adresse e-mail");
+    expect(retrouvee.value).toBe("awa@exemple.ci");
+    expect(document.activeElement).toBe(retrouvee);
+  });
+
+  it("dit à qui demander le lien si l'application n'envoie pas d'e-mails", async () => {
+    essai.reponses["GET /api/liens/oubli"] = json({ par_courriel: false });
+    render(<Connexion />);
+    await cliquer("Mot de passe oublié ?");
+    // Le bouton a disparu : le curseur va au texte, qu'un lecteur d'écran lit alors.
+    const conseil = await screen.findByText(/à votre administrateur/);
+    expect(document.activeElement?.contains(conseil)).toBe(true);
+    expect(screen.queryByRole("button", { name: "Recevoir le lien" })).toBeNull();
+  });
+
+  it("dit la panne si l'on ne sait pas comment envoyer le lien", async () => {
+    essai.reponses["GET /api/liens/oubli"] = refus(503, "La base de données est arrêtée.");
+    render(<Connexion />);
+    await cliquer("Mot de passe oublié ?");
+    expect((await screen.findByRole("alert")).textContent).toMatch("arrêtée");
+  });
+
   it("prévient si la page n'est pas chiffrée", () => {
     vi.stubGlobal("isSecureContext", false);
     render(<Connexion />);

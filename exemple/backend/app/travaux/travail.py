@@ -25,6 +25,7 @@ Example:
         )
 """
 
+import contextlib
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -32,7 +33,8 @@ from datetime import datetime, timedelta
 from typing import cast
 from uuid import UUID
 
-from pydantic import BaseModel
+import sqlalchemy as sa
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -40,7 +42,10 @@ from sqlalchemy.orm import Session
 from app import horloge
 from app.base.connexion import COMPTE, REVEIL
 from app.travaux.rythme import Rythme
-from app.travaux.tables import LigneDeTravail
+from app.travaux.tables import Etat, LigneDeTravail
+
+ENSEMBLE_AU_PLUS = 1000
+"""Travaux que « prendre_les_suivants » prend à la fois, au plus."""
 
 _NOM = re.compile(r"[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*")
 _ECOUTEE = "kora.reveil_au_depart"
@@ -170,6 +175,48 @@ class Travail[Donnees: BaseModel]:
         await session.flush()
         _reveiller_au_depart(session)
         return ligne.id
+
+    async def prendre_les_suivants(self, session: AsyncSession) -> list[Donnees]:
+        """Prend, depuis la fonction qui fait ce travail, les autres du même nom déjà à faire.
+
+        Pour faire en une fois ce qui n'a pas de sens un par un : cinquante demandes dans la matinée
+        font un seul e-mail, et non cinquante. Ils quittent la file. Si la fonction échoue, ils y
+        reviennent.
+
+        Args:
+            session: Session que la fonction a reçue.
+
+        Returns:
+            Ce qu'il leur fallait, le plus ancien d'abord, « ENSEMBLE_AU_PLUS » au plus. Un travail
+            qu'un autre ouvrier a déjà pris n'y est pas : il se fait à part.
+
+        Example:
+            Un résumé des ventes, demandé à chaque vente pour la même heure::
+
+                async def resumer(session: AsyncSession, donnees: Vente) -> None:
+                    ventes = [donnees, *await RESUME.prendre_les_suivants(session)]
+        """
+        lignes = await session.scalars(
+            sa.select(LigneDeTravail)
+            .where(
+                LigneDeTravail.genre == self.nom,
+                LigneDeTravail.etat == Etat.ATTENTE,
+                LigneDeTravail.commence_le.is_(None),
+                LigneDeTravail.a_faire_le <= horloge.maintenant(),
+            )
+            .order_by(LigneDeTravail.a_faire_le, LigneDeTravail.id)
+            .limit(ENSEMBLE_AU_PLUS)
+            # Deux ouvriers qui prennent chacun le travail de l'autre s'attendraient sans fin.
+            .with_for_update(skip_locked=True)
+        )
+        pris: list[Donnees] = []
+        for ligne in lignes:
+            # Écrit autrement par une version d'avant, il échoue seul, sans arrêter ceux-ci.
+            with contextlib.suppress(ValidationError):
+                pris.append(self.forme.model_validate(ligne.donnees))
+                await session.delete(ligne)
+        await session.flush()
+        return pris
 
 
 def _reveiller_au_depart(session: AsyncSession) -> None:

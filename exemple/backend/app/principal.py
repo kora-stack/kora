@@ -17,9 +17,12 @@ from app.audit import droits as droits_du_journal
 from app.audit import routes as routes_du_journal
 from app.base.connexion import Base, OuvrirSession
 from app.circuits import routes as routes_des_circuits
+from app.circuits.avis import Avis
+from app.circuits.demandes import AVIS
 from app.compression import PagesCompressees
 from app.comptes import acces, routes, routes_equipes, routes_roles, routes_utilisateurs
 from app.comptes.droits import DROITS
+from app.comptes.oubli import OUBLI
 from app.courriel.poste import POSTE, Poste
 from app.droits.catalogue import Catalogue, declarer
 from app.droits.politique import Politiques
@@ -174,18 +177,20 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     api.include_router(routes_des_travaux.routeur)
     branches = registre.MODULES if modules is None else modules
     poste = Poste(reglages)
-    base.apports = {POSTE: poste}
-    travaux = [poste.travail, *(travail for module in branches for travail in module.travaux)]
     horloge.regler_le_lieu(reglages.fuseau)
-    ouvriers = Ouvriers(base, travaux, reglages.fuseau, garder=reglages.developpement)
-    # Un test y appelle « tout_faire », et la page y lit le titre de chaque travail.
-    api.state.ouvriers = ouvriers
     base.abonnements = reunir(branches)
     for module in branches:
         declarer(api, module.titre, module.droits)
         api.include_router(module.routeur)
     recherche_rapide.installer(api, branches)
     circuits = routes_des_circuits.installer(api, branches)
+    avis = Avis(circuits, politiques)
+    base.apports = {POSTE: poste, AVIS: avis.arriver}
+    travaux = [poste.travail, OUBLI, avis.travail]
+    travaux += [travail for module in branches for travail in module.travaux]
+    ouvriers = Ouvriers(base, travaux, reglages.fuseau, garder=reglages.developpement)
+    # Un test y appelle « tout_faire », et la page y lit le titre de chaque travail.
+    api.state.ouvriers = ouvriers
     base.verrous = {table: (c.nom, c.champ) for table, c in circuits.items()}
     base.portees = [droit.nom for droit in catalogue.values() if droit.portee]
     base.reserves = {droit.nom: droit.champ for droit in catalogue.values() if droit.champ}

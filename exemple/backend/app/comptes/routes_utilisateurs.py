@@ -235,4 +235,9 @@ def _a_envoyer(lien: LienCree) -> LienAEnvoyer:
     Returns:
         La réponse.
     """
-    return LienAEnvoyer(email=lien.compte.email, chemin=lien.chemin, expire_le=lien.expire_le)
+    return LienAEnvoyer(
+        email=lien.compte.email,
+        chemin=lien.chemin,
+        expire_le=lien.expire_le,
+        envoye=lien.envoye,
+    )

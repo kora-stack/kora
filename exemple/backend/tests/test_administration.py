@@ -176,6 +176,41 @@ def test_inviter_une_personne_qui_entre_avec_son_role(
     assert liste(chef)[KOFFI]["etat"] == "actif"
 
 
+def test_le_lien_part_aussi_par_e_mail(scene: Scene, chef: TestClient) -> None:
+    """La page montre le même lien, au cas où le message n'arriverait pas.
+
+    Celui de « Téléphone perdu » n'est que montré : la double authentification vient d'être retirée,
+    et la messagerie de la personne suffirait à entrer.
+    """
+    invitation = chef.post(ADRESSE, json={"email": KOFFI, "roles": [MEMBRE]}).json()
+    koffi = liste(chef)[KOFFI]["id"]
+    refaite = chef.post(f"{ADRESSE}/{koffi}/lien").json()
+    assert employer(chef, refaite).status_code == 200
+    connecter(chef, CHEF)
+    nouveau = chef.post(f"{ADRESSE}/{koffi}/lien").json()
+    assert chef.post(f"{ADRESSE}/{koffi}/depannage").json()["envoye"] is False
+    rendus = [invitation, refaite, nouveau]
+    assert all(lien["envoye"] for lien in rendus)
+    messages = scene.messages()
+    assert [m.bouton and m.bouton.chemin for m in messages] == [lien["chemin"] for lien in rendus]
+    assert {m.a for m in messages} == {KOFFI}
+    assert all(m.jusqu_a is not None for m in messages)
+    attendus = ("ouvert un accès", "ouvert un accès", "préparé un lien")
+    for message, phrase in zip(messages, attendus, strict=True):
+        assert f"{CHEF.partition('@')[0]} vous a {phrase}" in message.texte
+
+
+def test_sans_domaine_le_lien_reste_a_envoyer(scene: Scene, horloge: Horloge) -> None:
+    """Le bouton du message ne saurait pas où mener."""
+    del horloge
+    scene.inscrire(CHEF, role=ADMINISTRATEUR)
+    with scene.ouvrir(developpement=True, adresse=None) as visite:
+        connecter(visite, CHEF)
+        rendu = visite.post(ADRESSE, json={"email": KOFFI, "roles": [MEMBRE]})
+    assert (rendu.status_code, rendu.json()["envoye"]) == (201, False)
+    assert scene.messages() == []
+
+
 def test_l_invitation_se_refait_et_les_refus_le_disent(scene: Scene, chef: TestClient) -> None:
     premier = chef.post(ADRESSE, json={"email": KOFFI, "roles": [MEMBRE]}).json()
     second = chef.post(ADRESSE, json={"email": KOFFI, "roles": [LECTEUR]}).json()

@@ -112,7 +112,8 @@ paths:
       summary: Rend l'accès à qui a perdu son téléphone et ses codes de secours.
       description: >-
         Retire le mot de passe et la double authentification, déconnecte la personne
-        partout, et donne un lien. Donne 409 pour son propre compte.
+        partout, et donne un lien, qui ne part jamais par e-mail : la messagerie de la
+        personne suffirait à entrer. Donne 409 pour son propre compte.
       parameters: [{ $ref: "#/components/parameters/Compte" }]
       responses:
         "201":
@@ -224,9 +225,9 @@ components:
       properties:
         actif: { type: boolean }
     LienAEnvoyer:
-      description: Lien montré une seule fois. L'application ne l'envoie pas elle-même.
+      description: Lien montré une seule fois.
       type: object
-      required: [email, chemin, expire_le]
+      required: [email, chemin, expire_le, envoye]
       additionalProperties: false
       properties:
         email: { type: string }
@@ -234,3 +235,8 @@ components:
           description: S'ajoute à l'adresse de l'application. Il contient le jeton.
           type: string
         expire_le: { type: string, format: date-time }
+        envoye:
+          description: >-
+            Vrai s'il part aussi par e-mail à cette personne. Faux pour un téléphone perdu, ou si
+            l'application n'a pas de boîte d'envoi ou de domaine : il est alors à envoyer autrement.
+          type: boolean

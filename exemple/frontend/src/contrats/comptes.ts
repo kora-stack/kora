@@ -88,6 +88,17 @@ export type LienLu = {
     nom: string;
 };
 
+export type Oubli = {
+    /**
+     * Vrai si l'application envoie le lien par e-mail.
+     */
+    par_courriel: boolean;
+};
+
+export type AdresseOubliee = {
+    email: string;
+};
+
 export type EmploiDuLien = {
     jeton: string;
     nom: string;
@@ -356,6 +367,56 @@ export type EmployerLienResponses = {
 };
 
 export type EmployerLienResponse = EmployerLienResponses[keyof EmployerLienResponses];
+
+export type LireOubliData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/liens/oubli';
+};
+
+export type LireOubliErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type LireOubliError = LireOubliErrors[keyof LireOubliErrors];
+
+export type LireOubliResponses = {
+    /**
+     * Ce que la page peut proposer.
+     */
+    200: Oubli;
+};
+
+export type LireOubliResponse = LireOubliResponses[keyof LireOubliResponses];
+
+export type DemanderUnLienData = {
+    body: AdresseOubliee;
+    path?: never;
+    query?: never;
+    url: '/api/liens/oubli';
+};
+
+export type DemanderUnLienErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type DemanderUnLienError = DemanderUnLienErrors[keyof DemanderUnLienErrors];
+
+export type DemanderUnLienResponses = {
+    /**
+     * La demande est prise. Si cette adresse a un compte, un e-mail part.
+     */
+    204: void;
+};
+
+export type DemanderUnLienResponse = DemanderUnLienResponses[keyof DemanderUnLienResponses];
 
 export type ListerSessionsData = {
     body?: never;

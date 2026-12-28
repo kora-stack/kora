@@ -32,8 +32,9 @@ La décision est détaillée dans [adr/0002-multi-tenant.md](adr/0002-multi-tena
 - Mot de passe de 12 caractères au moins, refusé s'il est courant ou trop proche de l'adresse e-mail. Seule son empreinte est gardée (Argon2id).
 - Double authentification par un code du téléphone, avec dix codes de secours. Un rôle qui contient un droit sensible, comme celui d'administrateur, ne permet rien sans elle ; les autres personnes l'activent si elles le veulent. Sous `kora dev`, elle n'est pas exigée.
 - Les essais ratés font attendre de plus en plus longtemps, jusqu'à 15 minutes. Après 100 échecs de suite, le compte est bloqué jusqu'à un nouveau lien. La réponse ne dit jamais si le compte existe.
+- « Mot de passe oublié ? » envoie un lien par e-mail, si une boîte d'envoi et un domaine sont réglés. La réponse est la même pour une adresse sans compte, et trois liens par heure et dix par jour partent au plus. L'ancien mot de passe sert jusqu'à l'emploi du lien, la double authentification reste demandée, et un compte bloqué ne se rouvre qu'à ce moment. La messagerie d'une personne sans double authentification ouvre donc son compte : exigez-la pour les rôles qui comptent.
 - Une demande de plus de 1 Mio est refusée. L'envoi de fichiers n'est pas encore fourni.
-- La session est dans un cookie que les scripts de la page ne peuvent pas lire. Chacun voit ses sessions ouvertes sur `/compte/` et peut les fermer. Changer de mot de passe ferme les autres.
+- La session est dans un cookie que les scripts de la page ne peuvent pas lire. Chacun voit ses sessions ouvertes sur `/compte/` et peut les fermer. Changer de mot de passe ferme les autres, et éteint les liens qui n'ont pas servi.
 - Une demande venue d'un autre site est refusée (CSRF), et la politique de sécurité des pages (CSP) refuse tout script qui ne vient pas de l'application.
 - Toute route dit qui peut s'en servir : `droit("…")`, `connecte()` ou `publique()`. L'application refuse de démarrer s'il en manque une.
 

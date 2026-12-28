@@ -171,13 +171,14 @@ def test_les_lignes_ont_leur_feuille_et_disent_a_qui_elles_sont() -> None:
 
 def test_un_champ_reserve_n_a_pas_de_colonne_pour_qui_ne_le_voit_pas() -> None:
     seance = Seance(titre="Gala", cachet=Decimal(900000))
-    ouvrir_les_champs(frozenset())
-    assert "Cachet" not in ecrire(seance)["Séances"][0]
-    assert "900000" not in str(ecrire(seance))
-    ouvrir_les_champs(frozenset({"seances.cachet"}))
-    assert ecrire(seance)["Séances"][1][-1] == 900000
+    # À la fin du bloc, les droits reviennent comme avant : le test suivant n'en hérite pas.
     with tous_les_champs():
         assert "Cachet" in ecrire(seance)["Séances"][0]
+        ouvrir_les_champs(frozenset())
+        assert "Cachet" not in ecrire(seance)["Séances"][0]
+        assert "900000" not in str(ecrire(seance))
+        ouvrir_les_champs(frozenset({"seances.cachet"}))
+        assert ecrire(seance)["Séances"][1][-1] == 900000
 
 
 def test_une_liste_vide_garde_ses_titres() -> None:
@@ -276,10 +277,8 @@ def test_un_groupe_de_lignes_reserve_n_a_pas_de_feuille() -> None:
     classeur = Classeur("Séances", SeanceFermee, (Colonne("Titre", "titre"),), SEANCES.lignes)
     vendus = [Billet(place="A1", prix=Decimal(500))]
     seances = [SeanceFermee(titre="Soir", billets=vendus), SeanceFermee(titre="Nuit", billets=None)]
-    ouvrir_les_champs(frozenset())
-    try:
+    with tous_les_champs():
+        ouvrir_les_champs(frozenset())
         assert list(relire(classeur.ecrire(seances))) == ["Séances"]
         ouvrir_les_champs(frozenset({"seances.billets"}))
         assert len(relire(classeur.ecrire(seances))["Billets"]) == 2
-    finally:
-        ouvrir_les_champs(frozenset({"seances.cachet"}))

@@ -5,6 +5,11 @@ export type ClientOptions = {
 };
 
 /**
+ * « a4 » : la feuille de bureau. « recu » : le rouleau de 80 mm d'une imprimante de caisse.
+ */
+export type Papier = 'a4' | 'recu';
+
+/**
  * Erreur rendue par l'API, au format RFC 9457.
  */
 export type Probleme = {
@@ -239,6 +244,11 @@ export type NomDuFichier = string;
  * Identifiant du fichier.
  */
 export type Fichier = string;
+
+/**
+ * Papier du document. Absent, c'est celui que le module a choisi.
+ */
+export type Papier2 = Papier;
 
 /**
  * Le contenu du fichier, tel quel. Son genre est lu dedans, et non dans « content-type ».

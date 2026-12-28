@@ -9,6 +9,15 @@ from app.forme import Forme
 from pydantic import AwareDatetime, ConfigDict, Field
 
 
+class Papier(StrEnum):
+    """
+    « a4 » : la feuille de bureau. « recu » : le rouleau de 80 mm d'une imprimante de caisse.
+    """
+
+    a4 = 'a4'
+    recu = 'recu'
+
+
 class ErreurDeChamp(Forme):
     """
     Un champ refusé, et la raison du refus.

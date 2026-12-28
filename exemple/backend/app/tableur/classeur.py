@@ -111,7 +111,7 @@ class Classeur:
             ValueError: Une colonne ou une feuille ne convient pas. Le message dit laquelle.
         """
         for colonne in self.colonnes:
-            _controler(self.forme, colonne)
+            controler_la_colonne(self.forme, colonne)
         for groupe in self.lignes:
             forme = forme_des_lignes(self.forme, groupe.champ)
             if forme is None:
@@ -119,7 +119,7 @@ class Classeur:
                     f"« {groupe.champ} » ne porte pas de lignes dans {self.forme.__name__}"
                 )
             for colonne in groupe.colonnes:
-                _controler(forme, colonne)
+                controler_la_colonne(forme, colonne)
 
     def compter_les_lignes(self, element: Forme) -> int:
         """Compte les lignes d'un élément.
@@ -144,7 +144,7 @@ class Classeur:
         Returns:
             Le fichier. Un champ réservé que la personne ne peut pas voir n'y a pas de colonne.
         """
-        montrees = _montrees(self.forme, self.colonnes)
+        montrees = colonnes_montrees(self.forme, self.colonnes)
         noms = nommer_les_feuilles([self.titre, *(groupe.titre for groupe in self.lignes)])
         sortie = io.BytesIO()
         # Rien sur le disque du serveur : ce fichier peut porter des données personnelles.
@@ -152,7 +152,7 @@ class Classeur:
         with cast("Any", Workbook(sortie, {"in_memory": True})) as classeur:
             classeur.set_properties({"title": self.titre})
             _Feuille(classeur, noms[0], [NUMERO, *(colonne.titre for colonne in montrees)]).remplir(
-                [numero, *(_lire(element, colonne) for colonne in montrees)]
+                [numero, *(lire_la_colonne(element, colonne) for colonne in montrees)]
                 for numero, element in enumerate(elements, 1)
             )
             # Sa première colonne nomme un élément : elle se répète devant ses lignes.
@@ -163,13 +163,13 @@ class Classeur:
                     # Tout le groupe est réservé à un droit que la personne n'a pas.
                     continue
                 forme = forme_des_lignes(self.forme, groupe.champ) or self.forme
-                colonnes = _montrees(forme, groupe.colonnes)
+                colonnes = colonnes_montrees(forme, groupe.colonnes)
                 titres = [NUMERO, *(colonne.titre for colonne in (*nommees, *colonnes))]
                 _Feuille(classeur, nom, titres).remplir(
                     [
                         numero,
-                        *(_lire(element, colonne) for colonne in nommees),
-                        *(_lire(ligne, colonne) for colonne in colonnes),
+                        *(lire_la_colonne(element, colonne) for colonne in nommees),
+                        *(lire_la_colonne(ligne, colonne) for colonne in colonnes),
                     ]
                     for numero, element in enumerate(elements, 1)
                     for ligne in cast("Sequence[Forme]", getattr(element, groupe.champ) or ())
@@ -333,7 +333,7 @@ def _raccourcir(nom: str, suite: str = "") -> str:
     return (nom if len(nom) <= reste else nom[: reste - 1].rstrip("' ") + "…") + suite
 
 
-def _montrees(forme: type[Forme], colonnes: Iterable[Colonne]) -> list[Colonne]:
+def colonnes_montrees(forme: type[Forme], colonnes: Iterable[Colonne]) -> list[Colonne]:
     """Garde les colonnes que la personne peut voir.
 
     Args:
@@ -347,7 +347,7 @@ def _montrees(forme: type[Forme], colonnes: Iterable[Colonne]) -> list[Colonne]:
     return [colonne for colonne in colonnes if colonne.champ not in caches]
 
 
-def _controler(forme: type[Forme], colonne: Colonne) -> None:
+def controler_la_colonne(forme: type[Forme], colonne: Colonne) -> None:
     """Contrôle qu'une colonne peut s'écrire.
 
     Args:
@@ -397,7 +397,7 @@ def forme_des_lignes(forme: type[Forme], champ: str) -> type[Forme] | None:
     return None
 
 
-def _lire(source: Forme, colonne: Colonne) -> object:
+def lire_la_colonne(source: Forme, colonne: Colonne) -> object:
     """Lit ce qu'une colonne montre d'un élément ou d'une ligne.
 
     Args:

@@ -679,6 +679,8 @@ export interface Description {
  * @param props.suivi - Qui l'a ajouté, changé ou supprimé, d'après la base.
  * @param props.feminin - Vrai pour « une facture » : « Ajoutée par… ».
  * @param props.note - Phrase ajoutée en petit, sous les champs.
+ * @param props.imprimer - Adresse de son document en PDF, ouvert dans un autre onglet. Absente : pas
+ * de lien.
  * @param props.modifier - Ouvre l'élément pour le changer. Absent : pas de bouton, pour
  * qui n'en a pas le droit. Son `ErreurApi` s'affiche sur la ligne.
  * @param props.supprimer - Demande à le supprimer. Absent : pas de bouton.
@@ -702,10 +704,12 @@ export function Ligne({
   modifier,
   supprimer,
   validation,
+  imprimer,
   remettre,
 }: Description & {
   note?: string;
   validation?: { etat: string; ouvrir: () => void } | undefined;
+  imprimer?: string | undefined;
   modifier?: (() => Promise<void>) | undefined;
   supprimer?: (() => void) | undefined;
   remettre?: (() => Promise<void>) | undefined;
@@ -778,6 +782,16 @@ export function Ligne({
             >
               Remettre
             </Button>
+          )}
+          {imprimer && (
+            <a
+              href={imprimer}
+              target="_blank"
+              aria-label={`Imprimer ${nom} (nouvel onglet)`}
+              className="py-1.5 text-sm underline underline-offset-4"
+            >
+              Imprimer
+            </a>
           )}
           {id && <Histoire id={id} nom={nom} />}
         </div>

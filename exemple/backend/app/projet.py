@@ -21,8 +21,16 @@ NOM = "Exemple"  # fmt: skip
 """Nom de l'application, montré aux personnes."""
 
 COULEUR = "#171717"
-"""Couleur du nom et du bouton dans les e-mails : un dièse, puis six chiffres ou lettres de a à f.
-Celles des pages sont dans frontend/src/app/globals.css."""
+"""Couleur du nom et du bouton dans les e-mails, et des documents imprimés : un dièse, puis six
+chiffres ou lettres de a à f. Celles des pages sont dans frontend/src/app/globals.css."""
+
+LOGO = ""
+"""Logo des documents imprimés, comme « logo.png » : un PNG ou un JPEG posé à côté de ce fichier.
+Vide : le nom de l'application seul."""
+
+COORDONNEES: Sequence[str] = ()
+"""Ce qui suit le nom en haut des documents imprimés, une ligne chacune, comme
+("Rue des Jardins, Abidjan", "Tél. 27 22 00 00 00")."""
 
 CLIENT_PAR_DEFAUT = "defaut"
 """Nom court du client qui existe toujours, le seul en mono-tenant."""

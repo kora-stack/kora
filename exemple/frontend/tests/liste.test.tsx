@@ -616,6 +616,17 @@ describe("Ligne", () => {
     expect(ouvrir).toHaveBeenCalledOnce();
   });
 
+  it("ouvre le document à imprimer dans un autre onglet", () => {
+    const { rerender } = render(
+      <Ligne nom="Awa Koné" details={[]} imprimer="/api/patients/7/pdf" />,
+    );
+    const lien = screen.getByRole("link", { name: "Imprimer Awa Koné (nouvel onglet)" });
+    expect(lien.getAttribute("href")).toBe("/api/patients/7/pdf");
+    expect(lien.getAttribute("target")).toBe("_blank");
+    rerender(<Ligne nom="Awa Koné" details={[]} />);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("dit qui a ajouté l'élément, s'il le sait", () => {
     const suivi = { ...SANS_SUIVI, ajoute_le: "2020-01-03T10:00:00Z", ajoute_par: "Awa" };
     const { rerender } = render(<Ligne nom="F-1" details={[]} suivi={suivi} feminin />);

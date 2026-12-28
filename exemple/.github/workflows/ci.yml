@@ -72,10 +72,13 @@ jobs:
 
       # Seulement ce qui est livré avec l'application. La correction, ou le moyen d'accepter
       # une faille sans correction, est dans docs/securite.md.
+      # GHSA-rr9w-vmjp-9cg9, toutes versions de Pillow : un calcul d'ImageMath arrête le programme.
+      # Kora ne s'en sert pas : Pillow n'y réduit que le logo de l'équipe. À retirer dès qu'une
+      # version la corrige, et à revoir si votre code emploie ImageMath.
       - name: Chercher les failles connues
         run: |
           uv export --quiet --locked --no-dev --no-emit-project --output-file "$RUNNER_TEMP/livrees.txt"
-          uv run pip-audit --progress-spinner off --disable-pip --requirement "$RUNNER_TEMP/livrees.txt"
+          uv run pip-audit --progress-spinner off --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --requirement "$RUNNER_TEMP/livrees.txt"
 
       # Les mêmes comptes que sur un serveur : l'application n'a aucun privilège.
       - name: Préparer la base

@@ -41,6 +41,12 @@ journal = logging.getLogger("app")
 POLITIQUE_DE_L_API = "default-src 'none'; frame-ancestors 'none'"
 """L'API rend des données, jamais une page : rien ne doit s'y charger."""
 
+POLITIQUE_D_UN_PDF = (
+    "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+)
+"""Un PDF ouvert à son adresse ne charge rien et n'exécute rien. « sandbox », plus strict, empêche
+Chrome de le montrer."""
+
 TAILLE_MAXIMALE = 1_048_576
 """Octets acceptés dans une demande : 1 Mio, bien plus qu'un formulaire. Sans limite,
 quelques demandes énormes rempliraient la mémoire du serveur, sans même se connecter."""

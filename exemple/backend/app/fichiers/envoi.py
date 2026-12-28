@@ -59,7 +59,7 @@ from app.fichiers.rangement import (
 )
 from app.fichiers.tables import Joint
 from app.reglages import Reglages
-from app.securite import LIMITE, Limite
+from app.securite import LIMITE, POLITIQUE_D_UN_PDF, Limite
 
 journal = logging.getLogger("app")
 
@@ -79,11 +79,9 @@ MENAGE = 3
 
 _MORCEAU = 1_048_576
 
-# Une image ou un PDF ouvert à son adresse n'est pas une page de l'application : rien ne s'y charge,
-# rien ne s'y exécute. « sandbox » lui retire aussi l'adresse de l'application, mais empêche
-# Chrome de montrer un PDF.
+# Une image ouverte à son adresse n'est pas une page de l'application : rien ne s'y charge, rien ne
+# s'y exécute. « sandbox » lui retire aussi l'adresse de l'application.
 _ISOLE = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox"
-_PDF = "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'"
 
 _en_cours: Counter[UUID] = Counter()
 
@@ -445,7 +443,7 @@ class OuvertureDeFichier:
             "content-type": ligne.genre if genre else "application/octet-stream",
             "content-disposition": f"{'inline' if montrer_ici else 'attachment'}; "
             f"filename*=UTF-8''{quote(ligne.nom, safe='')}",
-            "content-security-policy": _PDF if genre is PDF else _ISOLE,
+            "content-security-policy": POLITIQUE_D_UN_PDF if genre is PDF else _ISOLE,
             # Un droit retiré agit tout de suite, et un ordinateur partagé ne garde rien.
             "cache-control": "private, no-store",
         }

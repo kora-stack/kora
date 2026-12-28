@@ -21,6 +21,11 @@ components:
       required: true
       description: Identifiant du fichier.
       schema: { type: string, format: uuid }
+    Papier:
+      name: format
+      in: query
+      description: Papier du document. Absent, c'est celui que le module a choisi.
+      schema: { $ref: "#/components/schemas/Papier" }
   requestBodies:
     Fichier:
       description: Le contenu du fichier, tel quel. Son genre est lu dedans, et non dans « content-type ».
@@ -40,12 +45,21 @@ components:
       content:
         "*/*":
           schema: { type: string, format: binary }
+    DocumentPdf:
+      description: Le document, prêt à imprimer.
+      content:
+        application/pdf:
+          schema: { type: string, format: binary }
     FichierExcel:
       description: Le fichier Excel.
       content:
         application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
           schema: { type: string, format: binary }
   schemas:
+    Papier:
+      description: "« a4 » : la feuille de bureau. « recu » : le rouleau de 80 mm d'une imprimante de caisse."
+      type: string
+      enum: [a4, recu]
     Probleme:
       description: Erreur rendue par l'API, au format RFC 9457.
       type: object

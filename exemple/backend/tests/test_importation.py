@@ -396,14 +396,11 @@ def test_un_lien_demande_le_droit_de_voir_l_autre_module() -> None:
 
 def test_un_champ_reserve_ne_s_importe_pas_sans_son_droit() -> None:
     feuilles = fichier(Séances=[[*ENTETE, "Cachet"], [*SEANCE, 90_000]])
-    ouvrir_les_champs(frozenset())
-    try:
-        ferme, _ = controler(feuilles)
-        assert "Cachet" not in relire(ecrire_le_modele(IMPORT))["Séances"][0]
-    finally:
-        ouvrir_les_champs(frozenset({"seances.cachet"}))
     with tous_les_champs():
         ouvert, saisies = controler(feuilles)
+        ouvrir_les_champs(frozenset())
+        ferme, _ = controler(feuilles)
+        assert "Cachet" not in relire(ecrire_le_modele(IMPORT))["Séances"][0]
     assert "n'est pas attendue" in ferme.refus[0].raison
     assert fautes(ouvert) == []
     assert saisies[0].cachet == Decimal(90_000)

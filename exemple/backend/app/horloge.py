@@ -52,6 +52,18 @@ def moment(jour: date, heure: int, minute: int = 0) -> datetime:
     return datetime.combine(jour, time(heure, minute), _lieu).astimezone(UTC)
 
 
+def au_lieu(instant: datetime) -> datetime:
+    """Donne un moment comme une horloge du lieu le montre.
+
+    Args:
+        instant: Le moment, avec son fuseau.
+
+    Returns:
+        Le même moment, à l'heure du réglage « application.fuseau ».
+    """
+    return instant.astimezone(_lieu)
+
+
 def regler_le_lieu(fuseau: ZoneInfo) -> None:
     """Dit où l'application sert. Appelée une fois, à sa préparation.
 

@@ -318,18 +318,21 @@ export function Liste<Element>({
             />
           </div>
         )}
-        {actions}
-        {exporter && !seul && (
-          <Button
-            variant="outline"
-            aria-disabled={sortie.occupe}
-            onClick={() => {
-              sortie.faire(prendre);
-            }}
-          >
-            Exporter
-          </Button>
-        )}
+        {/* Réunis : sans la place d'être à côté de la recherche, ils passent tous dessous. */}
+        <div className="flex flex-wrap items-center gap-3">
+          {actions}
+          {exporter && !seul && (
+            <Button
+              variant="outline"
+              aria-disabled={sortie.occupe}
+              onClick={() => {
+                sortie.faire(prendre);
+              }}
+            >
+              Exporter
+            </Button>
+          )}
+        </div>
       </div>
       {sortie.erreur && actuel && <Alerte genre="erreur">{sortie.erreur}</Alerte>}
       <p
@@ -517,7 +520,9 @@ function ChoixDeLaPage({
 
 /** Fenêtre ouverte au-dessus d'une liste. */
 export type Ouverte<Element> =
-  { genre: "saisie"; element?: Element } | { genre: "suppression"; element: Element };
+  | { genre: "saisie"; element?: Element }
+  | { genre: "suppression"; element: Element }
+  | { genre: "import" };
 
 /**
  * Retire de l'adresse une demande qui a servi : recharger la page ne la refait pas.
@@ -617,7 +622,8 @@ export function useFenetres<Element>({ ajouter = false }: { ajouter?: boolean } 
    */
   function finir(annonce?: string) {
     // Ajouté pendant qu'un autre élément est montré seul, il ne se verrait pas.
-    if (annonce && ouverte?.genre === "saisie" && !ouverte.element) oublier(VOIR);
+    const ajout = ouverte?.genre === "import" || (ouverte?.genre === "saisie" && !ouverte.element);
+    if (annonce && ajout) oublier(VOIR);
     setOuverte((actuelle) => (actuelle === ouverte ? undefined : actuelle));
     setFait(annonce);
     setLectures((nombre) => nombre + 1);

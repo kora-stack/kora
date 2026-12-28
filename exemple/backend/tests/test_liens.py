@@ -10,7 +10,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.corbeille import jeter
-from app.base.liens import ABSENT, INTERDIT, Lien, lire_les_noms, nommer, verifier
+from app.base.liens import (
+    ABSENT,
+    INTERDIT,
+    Lien,
+    designer,
+    lire_les_noms,
+    nommer,
+    verifier,
+)
 from app.base.tables import creer_table_du_client, relier
 from app.saisie import SaisieRefuseeError
 from tests.charge import compter
@@ -109,6 +117,30 @@ async def test_un_element_supprime_garde_son_nom(documents: Adresses) -> None:
             assert await trouver(session, b) is None
         async with chez(base, globex) as session:
             assert await nommer_les_documents(session, [a, b]) == {}
+
+
+@pytest.mark.anyio
+async def test_un_nom_ecrit_mene_a_l_element_qui_le_porte(documents: Adresses) -> None:
+    acme, globex = (creer_client(documents, nom) for nom in ("acme", "globex"))
+    async with ouverte(documents.application) as base:
+        async with chez(base, globex) as session:
+            await ajouter(session, "Koffi")
+        async with chez(base, acme) as session:
+            awa, awa_sans, awa_bis, kone, jete = await ajouter(
+                session, "Awa Traoré", "Awa Traore", "AWA TRAORÉ", "L'œuvre d’Koné", "Parti"
+            )
+            await jeter(session, Document, jete, 1)
+            ecrits = ["Awa Traoré", "awa traoré", "l'oeuvre d'kone", "Parti", "Koffi", "%", ""]
+            with compter() as travail:
+                trouves = await designer(session, Document, Document.nom, ecrits)
+            assert trouves == {
+                # Le nom exact, puisqu'un seul le porte.
+                "Awa Traoré": [awa],
+                "awa traoré": [awa, awa_sans, awa_bis],
+                "l'oeuvre d'kone": [kone],
+            }
+            assert travail.requetes == 1
+            assert await designer(session, Document, Document.nom, []) == {}
 
 
 @pytest.mark.anyio

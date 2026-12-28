@@ -147,6 +147,64 @@ export type DemandeDExport = {
 };
 
 /**
+ * Ce qui ne va pas dans un fichier Excel, et où.
+ */
+export type RefusDImport = {
+    /**
+     * Nom de la feuille.
+     */
+    feuille: string;
+    /**
+     * Numéro de la ligne, comme le tableur le montre. Vide si toute la feuille est en cause.
+     */
+    ligne: number | null;
+    /**
+     * Titre de la colonne, s'il y en a une en cause.
+     */
+    colonne: string | null;
+    /**
+     * Ce qui ne va pas, et quoi y écrire.
+     */
+    raison: string;
+};
+
+/**
+ * Ce que donnerait l'import d'un fichier Excel. Rien n'est encore enregistré.
+ */
+export type ControleDImport = {
+    /**
+     * Éléments qui peuvent être ajoutés.
+     */
+    prets: number;
+    /**
+     * Éléments qui ont au moins un refus.
+     */
+    a_corriger: number;
+    /**
+     * Les premiers refus, dans l'ordre du fichier. S'il y en a un seul, rien ne peut être ajouté.
+     */
+    refus: Array<RefusDImport>;
+    /**
+     * Nombre de refus, y compris ceux qui ne sont pas donnés.
+     */
+    refus_en_tout: number;
+    /**
+     * Ce qu'il vaut mieux savoir avant de dire oui, comme un nom qui existe déjà.
+     */
+    remarques: Array<string>;
+};
+
+/**
+ * Un import terminé.
+ */
+export type ImportFait = {
+    /**
+     * Nombre d'éléments ajoutés.
+     */
+    ajoutes: number;
+};
+
+/**
  * Un fichier joint à un élément, sans son contenu.
  */
 export type FichierJoint = {
@@ -186,3 +244,8 @@ export type Fichier = string;
  * Le contenu du fichier, tel quel. Son genre est lu dedans, et non dans « content-type ».
  */
 export type Fichier2 = Blob | File;
+
+/**
+ * Un fichier Excel « .xlsx », tel quel. 5 Mo au plus.
+ */
+export type ClasseurExcel = Blob | File;

@@ -181,7 +181,7 @@ def est_une_perte(erreur: BaseException) -> bool:
     )
 
 
-def _arret(erreur: SQLAlchemyError) -> TravailArreteError | None:
+def lire_l_arret(erreur: SQLAlchemyError) -> TravailArreteError | None:
     """Reconnaît un travail que PostgreSQL a arrêté pour sa durée.
 
     Args:
@@ -537,7 +537,7 @@ class Base:
                 # Seulement les erreurs de la base : un fichier absent, dans le code
                 # de la route, n'est pas une panne de PostgreSQL.
                 if not est_une_perte(erreur):
-                    if arret := _arret(erreur) or _refus_dit(erreur):
+                    if arret := lire_l_arret(erreur) or _refus_dit(erreur):
                         raise arret from erreur
                     raise
                 self._perdre(erreur)

@@ -25,16 +25,23 @@ import sqlalchemy as sa
 from fastapi import Depends, Header, Request
 from pydantic import BaseModel
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import horloge
 from app.base.client import SessionDuClient
+from app.base.connexion import lire_l_arret
 from app.comptes.acces import Moi
 from app.comptes.modeles import Envoi
 from app.erreurs import ProblemeError
 
 DEJA_FAIT = "kora:envoi-deja-fait"
 """Genre du refus d'un numéro qui a déjà servi à autre chose."""
+
+_PAS_FINI = (
+    "Votre premier envoi n'est pas encore fini. Attendez une minute, puis recommencez ici : il ne "
+    "sera pas fait deux fois."
+)
 
 GARDE = timedelta(hours=24)
 """Temps pendant lequel un envoi est reconnu. Ensuite, la personne regarde la liste."""
@@ -77,24 +84,13 @@ class EnvoiUnique:
             La réponse du travail. Sans numéro, le travail est toujours fait.
 
         Raises:
-            ProblemeError: Ce numéro a déjà servi à autre chose : réponse 409.
+            ProblemeError: Ce numéro a déjà servi à autre chose (409), ou son premier envoi n'est
+                pas fini (503).
         """
         if self._cle is None:
             return await travail()
         await self._oublier()
-        # Si un envoi du même numéro est en cours, PostgreSQL attend ici qu'il finisse.
-        reserve = await self._session.scalar(
-            insert(Envoi)
-            .values(
-                id=uuid7(),
-                compte_id=self._compte,
-                cle=self._cle,
-                demande=self._demande,
-                cree_le=horloge.maintenant(),
-            )
-            .on_conflict_do_nothing(index_elements=["tenant_id", "compte_id", "cle"])
-            .returning(Envoi.id)
-        )
+        reserve = await self._reserver(self._cle)
         if reserve is None:
             return forme.model_validate_json(await self._premiere_reponse(self._cle))
         reponse = await travail()
@@ -104,6 +100,40 @@ class EnvoiUnique:
             .values(reponse=reponse.model_dump_json(by_alias=True))
         )
         return reponse
+
+    async def _reserver(self, cle: UUID) -> UUID | None:
+        """Garde le numéro, pour qu'il ne serve qu'une fois.
+
+        Args:
+            cle: Numéro de l'envoi.
+
+        Returns:
+            L'envoi gardé, ou None si ce numéro a déjà servi.
+
+        Raises:
+            ProblemeError: Son premier envoi n'est toujours pas fini : réponse 503. Dire que rien
+                n'a été enregistré serait faux, et la personne recommencerait depuis le début.
+            DBAPIError: PostgreSQL refuse autre chose.
+        """
+        try:
+            # Si un envoi du même numéro est en cours, PostgreSQL attend ici qu'il finisse.
+            return await self._session.scalar(
+                insert(Envoi)
+                .values(
+                    id=uuid7(),
+                    compte_id=self._compte,
+                    cle=cle,
+                    demande=self._demande,
+                    cree_le=horloge.maintenant(),
+                )
+                .on_conflict_do_nothing(index_elements=["tenant_id", "compte_id", "cle"])
+                .returning(Envoi.id)
+            )
+        except DBAPIError as erreur:
+            arret = lire_l_arret(erreur)
+            if arret is None or not arret.occupe:
+                raise
+            raise ProblemeError(503, _PAS_FINI) from None
 
     async def _premiere_reponse(self, cle: UUID) -> str:
         """Retrouve la réponse du premier envoi.

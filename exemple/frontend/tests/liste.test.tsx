@@ -424,7 +424,9 @@ async function avecFenetres(reglages?: Parameters<typeof useFenetres>[0]) {
         >
           {(nom) => <li key={nom}>{nom}</li>}
         </Liste>
-        {ouverte && <p role="note">{`${ouverte.genre} ${ouverte.element ?? "nouveau"}`}</p>}
+        {ouverte && (
+          <p role="note">{`${ouverte.genre} ${("element" in ouverte && ouverte.element) || "nouveau"}`}</p>
+        )}
       </Connecte>
     );
   }

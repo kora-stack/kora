@@ -111,15 +111,15 @@ class Forme(BaseModel):
         """
         if valeur is None or champ.field_name is None:
             return valeur
-        genres = _genres(cls.model_fields[champ.field_name].annotation)
+        admis = genres(cls.model_fields[champ.field_name].annotation)
         refus = None
-        if Decimal in genres and not isinstance(valeur, Decimal):
+        if Decimal in admis and not isinstance(valeur, Decimal):
             refus = None if _suit(SOMME, valeur) else "decimal_parsing"
-        elif date in genres and not isinstance(valeur, date):
+        elif date in admis and not isinstance(valeur, date):
             refus = None if _suit(JOUR, valeur) else "date_parsing"
-        elif int in genres and isinstance(valeur, bool | str):
+        elif int in admis and isinstance(valeur, bool | str):
             refus = "int_type"
-        elif bool in genres and not isinstance(valeur, bool):
+        elif bool in admis and not isinstance(valeur, bool):
             refus = "bool_type"
         if refus:
             # Le genre choisit la phrase, dans app/erreurs.py.
@@ -195,7 +195,7 @@ def _suit(motif: re.Pattern[str], valeur: object) -> bool:
     return isinstance(valeur, str) and motif.fullmatch(valeur) is not None
 
 
-def _genres(annotation: object) -> set[object]:
+def genres(annotation: object) -> set[object]:
     """Donne les types qu'un champ admet, sans leurs limites.
 
     Args:
@@ -205,7 +205,7 @@ def _genres(annotation: object) -> set[object]:
         Les types, comme « int » et « None ».
     """
     if get_origin(annotation) is Annotated:
-        return _genres(get_args(annotation)[0])
+        return genres(get_args(annotation)[0])
     if get_origin(annotation) in (Union, UnionType):
-        return {genre for choix in get_args(annotation) for genre in _genres(choix)}
+        return {genre for choix in get_args(annotation) for genre in genres(choix)}
     return {annotation}

@@ -28,6 +28,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 
 from app.base.corbeille import ouvrir_la_corbeille
 from app.base.modeles import Jetable
+from app.base.recherche import sans_accent
 from app.base.tables import NOMMER
 from app.saisie import SaisieRefuseeError
 
@@ -36,6 +37,9 @@ type Trouver = Callable[[AsyncSession, UUID], Awaitable[object | None]]
 
 type Nommer = Callable[[AsyncSession, Collection[UUID]], Awaitable[Mapping[UUID, str]]]
 """« nommer » d'un module : les noms de ses éléments, par identifiant."""
+
+type Designer = Callable[[AsyncSession, Collection[str]], Awaitable[Mapping[str, Sequence[UUID]]]]
+"""« designer » d'un module : les éléments qui portent chaque nom. C'est l'inverse de « nommer »."""
 
 ABSENT = "Cet élément n'existe pas, ou plus. Choisissez-en un autre."
 NON_VISIBLE = "(non visible)"
@@ -54,11 +58,14 @@ class Lien:
             pas chez ce client, ou s'il est dans la corbeille.
         nommer: « nommer » du même fichier.
         droit: Droit qu'il faut avoir pour en choisir un, comme « clients.lire ».
+        designer: « designer » du même fichier, pour importer un fichier Excel qui écrit des noms.
+            None si l'autre module n'en a pas.
     """
 
     trouver: Trouver
     nommer: Nommer
     droit: str
+    designer: Designer | None = None
 
 
 async def nommer(
@@ -98,6 +105,50 @@ async def nommer(
             noms |= {ligne.id: f"{ligne.nom} ({marque})" for ligne in lus}
             await session.execute(_NOMMER, {"valeur": ""})
     return noms
+
+
+async def designer(
+    session: AsyncSession,
+    table: type[Jetable],
+    nom: InstrumentedAttribute[str],
+    noms: Collection[str],
+) -> dict[str, list[UUID]]:
+    """Trouve les éléments qui portent des noms écrits par une personne.
+
+    Accents et majuscules ne comptent pas, sauf si un seul élément porte le nom exact. Rien n'est
+    choisi à la place de la personne : deux éléments de même nom sont rendus tous les deux.
+
+    Args:
+        session: Session de la base.
+        table: Modèle de la table.
+        nom: Colonne qui nomme un élément.
+        noms: Les noms écrits.
+
+    Returns:
+        Les éléments de chaque nom. Un nom que personne ne porte, ou dont l'élément est dans la
+        corbeille ou hors de la portée de la personne, n'y est pas.
+    """
+    if not noms:
+        return {}
+    ecrits = sa.func.unnest(sa.bindparam("noms", sorted(set(noms)), sa.ARRAY(sa.Text)))
+    mots = sa.select(ecrits.column_valued("mot")).subquery()
+    cherches = sa.select(mots.c.mot, sans_accent(mots.c.mot).label("cle")).cte("cherches")
+    # Calculée une fois par ligne, et non une fois par ligne et par nom.
+    portes = sa.select(table.id, nom.label("nom"), sans_accent(nom).label("cle")).cte("portes")
+    lus = await session.execute(
+        sa.select(cherches.c.mot, portes.c.id, portes.c.nom)
+        .join(portes, portes.c.cle == cherches.c.cle)
+        .order_by(portes.c.id)
+    )
+    trouves: dict[str, list[tuple[UUID, bool]]] = {}
+    for ligne in lus:
+        trouves.setdefault(ligne.mot, []).append((ligne.id, ligne.nom == ligne.mot))
+    return {
+        mot: exacts
+        if len(exacts := [id for id, exact in portees if exact]) == 1
+        else [id for id, _ in portees]
+        for mot, portees in trouves.items()
+    }
 
 
 async def verifier(

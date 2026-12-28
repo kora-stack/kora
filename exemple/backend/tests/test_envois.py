@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
+from app.base import connexion
 from app.base.client import SessionDuClient
 from app.base.connexion import Base
 from app.comptes.acces import connecte
@@ -65,7 +66,7 @@ async def ajouter(
         ligne = Facture(numero=saisie.numero, montant=saisie.montant)
         session.add(ligne)
         await session.flush()
-        await asyncio.sleep(0.1)
+        await asyncio.sleep(2 if saisie.numero == "LENTE" else 0.1)
         if saisie.montant < 0:
             raise HTTPException(409, "Refusée après avoir été écrite.")
         return FactureRendue(id=ligne.id, numero=ligne.numero, montant=ligne.montant)
@@ -167,6 +168,24 @@ def test_deux_envois_au_meme_instant_n_en_font_qu_un(scene: Scene, awa: TestClie
     reponses = [envoi.result() for envoi in envois]
     assert [reponse.status_code for reponse in reponses] == [200] * 4
     assert len({reponse.json()["id"] for reponse in reponses}) == 1
+    assert compter(scene, Facture) == 1
+
+
+def test_un_premier_envoi_trop_long_ne_passe_pas_pour_perdu(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(connexion, "ATTENTE_ELEMENT", 0.2)
+    creer_factures(scene.adresses)
+    scene.inscrire()
+    cle = uuid4()
+    with scene.ouvrir(ajouter=brancher) as awa, ThreadPoolExecutor(2) as fils:
+        connecter(awa)
+        envois = [fils.submit(envoyer, awa, cle, "LENTE") for _ in range(2)]
+        reponses = sorted((envoi.result() for envoi in envois), key=lambda r: r.status_code)
+        assert [reponse.status_code for reponse in reponses] == [200, 503]
+        # « Rien n'a été enregistré » serait faux : la première facture l'est.
+        assert reponses[1].json()["detail"].startswith("Votre premier envoi n'est pas encore fini.")
+        assert envoyer(awa, cle, "LENTE").json() == reponses[0].json()
     assert compter(scene, Facture) == 1
 
 

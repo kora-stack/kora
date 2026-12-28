@@ -135,6 +135,7 @@ export async function envoyer<Reponse = undefined>(
  * @param suivi - Ce que la page veut savoir et faire pendant l'envoi.
  * @param suivi.avancer - Reçoit la part déjà partie, de 0 à 1.
  * @param suivi.signal - Permet d'abandonner l'envoi.
+ * @param suivi.cle - Numéro de l'envoi, comme pour {@link envoyer}.
  * @returns Le contenu de la réponse.
  * @throws {@link ErreurApi} dans les mêmes cas que {@link lire}.
  * @example
@@ -145,7 +146,7 @@ export async function envoyer<Reponse = undefined>(
 export async function envoyerFichier<Reponse>(
   chemin: string,
   fichier: File,
-  suivi: { avancer?: (part: number) => void; signal?: AbortSignal } = {},
+  suivi: { avancer?: (part: number) => void; signal?: AbortSignal; cle?: string } = {},
 ): Promise<Reponse> {
   const reponse = await new Promise<Response>((rendre, refuser) => {
     // « fetch » ne dit pas ce qui est déjà parti : sur un réseau lent, la page semblerait figée.
@@ -154,6 +155,7 @@ export async function envoyerFichier<Reponse>(
     envoi.setRequestHeader("content-type", fichier.type || "application/octet-stream");
     // Un en-tête n'admet pas les accents.
     envoi.setRequestHeader("x-nom-du-fichier", encodeURIComponent(fichier.name));
+    if (suivi.cle) envoi.setRequestHeader("idempotency-key", suivi.cle);
     envoi.upload.onprogress = ({ loaded, total }) => {
       suivi.avancer?.(total > 0 ? loaded / total : 0);
     };

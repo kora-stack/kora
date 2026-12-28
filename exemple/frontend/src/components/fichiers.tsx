@@ -439,7 +439,7 @@ export function ChampFichiers({
  * @param props.children - Le texte.
  * @returns Le texte.
  */
-function Etiquette({
+export function Etiquette({
   pour,
   active,
   children,

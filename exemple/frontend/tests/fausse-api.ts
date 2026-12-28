@@ -39,6 +39,8 @@ export const essai = {
   reponses: {} as Record<string, Reponse | Reponse[]>,
   /** Demandes reçues, avec leur corps. */
   recues: [] as [string, unknown][],
+  /** Numéros donnés aux envois de fichiers. */
+  cles: [] as string[],
   /** Pages où l'on a été mené. */
   departs: [] as string[],
 };
@@ -197,9 +199,14 @@ class FauxEnvoi {
     this.#demande = `${methode} ${chemin}`;
   }
 
-  /** Ne retient rien : aucun test n'en dépend. */
-  setRequestHeader() {
-    return;
+  /**
+   * Retient le numéro d'un envoi, et rien d'autre.
+   *
+   * @param nom - Nom de l'en-tête.
+   * @param valeur - Sa valeur.
+   */
+  setRequestHeader(nom: string, valeur: string) {
+    if (nom === "idempotency-key") essai.cles.push(valeur);
   }
 
   /**
@@ -269,6 +276,7 @@ beforeEach(() => {
   sessionStorage.clear();
   essai.recues = [];
   essai.departs = [];
+  essai.cles = [];
   essai.reponses = {
     "GET /api/session": json(CONNECTEE),
     "GET /api/compte/sessions": json([]),

@@ -142,6 +142,76 @@ class DemandeDExport(Forme):
     """
 
 
+class RefusDImport(Forme):
+    """
+    Ce qui ne va pas dans un fichier Excel, et où.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    feuille: str
+    """
+    Nom de la feuille.
+    """
+    ligne: int | None
+    """
+    Numéro de la ligne, comme le tableur le montre. Vide si toute la feuille est en cause.
+    """
+    colonne: str | None
+    """
+    Titre de la colonne, s'il y en a une en cause.
+    """
+    raison: str
+    """
+    Ce qui ne va pas, et quoi y écrire.
+    """
+
+
+class ControleDImport(Forme):
+    """
+    Ce que donnerait l'import d'un fichier Excel. Rien n'est encore enregistré.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    prets: int
+    """
+    Éléments qui peuvent être ajoutés.
+    """
+    a_corriger: int
+    """
+    Éléments qui ont au moins un refus.
+    """
+    refus: list[RefusDImport]
+    """
+    Les premiers refus, dans l'ordre du fichier. S'il y en a un seul, rien ne peut être ajouté.
+    """
+    refus_en_tout: int
+    """
+    Nombre de refus, y compris ceux qui ne sont pas donnés.
+    """
+    remarques: list[str]
+    """
+    Ce qu'il vaut mieux savoir avant de dire oui, comme un nom qui existe déjà.
+    """
+
+
+class ImportFait(Forme):
+    """
+    Un import terminé.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    ajoutes: int
+    """
+    Nombre d'éléments ajoutés.
+    """
+
+
 class FichierJoint(Forme):
     """
     Un fichier joint à un élément, sans son contenu.

@@ -28,6 +28,12 @@ components:
       content:
         "*/*":
           schema: { type: string, format: binary }
+    ClasseurExcel:
+      description: Un fichier Excel « .xlsx », tel quel. 5 Mo au plus.
+      required: true
+      content:
+        application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+          schema: { type: string, format: binary }
   responses:
     Fichier:
       description: Le contenu du fichier.
@@ -188,6 +194,56 @@ components:
           description: Les mots cherchés dans la liste. Vide, tous les éléments que la personne peut voir.
           type: string
           maxLength: 200
+    RefusDImport:
+      description: Ce qui ne va pas dans un fichier Excel, et où.
+      type: object
+      required: [feuille, ligne, colonne, raison]
+      additionalProperties: false
+      properties:
+        feuille:
+          description: Nom de la feuille.
+          type: string
+        ligne:
+          description: Numéro de la ligne, comme le tableur le montre. Vide si toute la feuille est en cause.
+          type: [integer, "null"]
+        colonne:
+          description: Titre de la colonne, s'il y en a une en cause.
+          type: [string, "null"]
+        raison:
+          description: Ce qui ne va pas, et quoi y écrire.
+          type: string
+    ControleDImport:
+      description: Ce que donnerait l'import d'un fichier Excel. Rien n'est encore enregistré.
+      type: object
+      required: [prets, a_corriger, refus, refus_en_tout, remarques]
+      additionalProperties: false
+      properties:
+        prets:
+          description: Éléments qui peuvent être ajoutés.
+          type: integer
+        a_corriger:
+          description: Éléments qui ont au moins un refus.
+          type: integer
+        refus:
+          description: Les premiers refus, dans l'ordre du fichier. S'il y en a un seul, rien ne peut être ajouté.
+          type: array
+          items: { $ref: "#/components/schemas/RefusDImport" }
+        refus_en_tout:
+          description: Nombre de refus, y compris ceux qui ne sont pas donnés.
+          type: integer
+        remarques:
+          description: Ce qu'il vaut mieux savoir avant de dire oui, comme un nom qui existe déjà.
+          type: array
+          items: { type: string }
+    ImportFait:
+      description: Un import terminé.
+      type: object
+      required: [ajoutes]
+      additionalProperties: false
+      properties:
+        ajoutes:
+          description: Nombre d'éléments ajoutés.
+          type: integer
     FichierJoint:
       description: Un fichier joint à un élément, sans son contenu.
       type: object

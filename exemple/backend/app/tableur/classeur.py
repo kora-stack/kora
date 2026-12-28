@@ -113,7 +113,7 @@ class Classeur:
         for colonne in self.colonnes:
             _controler(self.forme, colonne)
         for groupe in self.lignes:
-            forme = _forme_des_lignes(self.forme, groupe.champ)
+            forme = forme_des_lignes(self.forme, groupe.champ)
             if forme is None:
                 raise ValueError(
                     f"« {groupe.champ} » ne porte pas de lignes dans {self.forme.__name__}"
@@ -162,7 +162,7 @@ class Classeur:
                 if groupe.champ in caches:
                     # Tout le groupe est réservé à un droit que la personne n'a pas.
                     continue
-                forme = _forme_des_lignes(self.forme, groupe.champ) or self.forme
+                forme = forme_des_lignes(self.forme, groupe.champ) or self.forme
                 colonnes = _montrees(forme, groupe.colonnes)
                 titres = [NUMERO, *(colonne.titre for colonne in (*nommees, *colonnes))]
                 _Feuille(classeur, nom, titres).remplir(
@@ -360,7 +360,7 @@ def _controler(forme: type[Forme], colonne: Colonne) -> None:
     """
     if colonne.champ not in forme.model_fields:
         raise ValueError(f"« {colonne.champ} » n'est pas un champ de {forme.__name__}")
-    if _forme_des_lignes(forme, colonne.champ):
+    if forme_des_lignes(forme, colonne.champ):
         raise ValueError(
             f"« {colonne.champ} » porte des lignes : elles ont leur feuille, avec « Lignes »"
         )
@@ -376,7 +376,7 @@ def _controler(forme: type[Forme], colonne: Colonne) -> None:
                 )
 
 
-def _forme_des_lignes(forme: type[Forme], champ: str) -> type[Forme] | None:
+def forme_des_lignes(forme: type[Forme], champ: str) -> type[Forme] | None:
     """Donne la forme des lignes que porte un champ.
 
     Args:

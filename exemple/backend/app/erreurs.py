@@ -377,7 +377,7 @@ async def _travail_arrete(requete: Request, erreur: Exception) -> Response:
     )
 
 
-def _phrase(genre: str, anglais: str, precisions: Mapping[str, object]) -> str:
+def dire_le_refus(genre: str, anglais: str, precisions: Mapping[str, object]) -> str:
     """Dit à la personne ce qui ne va pas dans un champ.
 
     Args:
@@ -415,7 +415,7 @@ async def _donnee_refusee(requete: Request, erreur: Exception) -> Response:
         [
             ErreurDeChamp(
                 champ=".".join(str(partie) for partie in refus["loc"]),
-                message=_phrase(refus["type"], refus["msg"], refus.get("ctx", {})),
+                message=dire_le_refus(refus["type"], refus["msg"], refus.get("ctx", {})),
             )
             for refus in erreur.errors()
         ],
@@ -453,16 +453,7 @@ async def _suite_refusee(requete: Request, erreur: Exception) -> Response:
         Une réponse 409. Elle ne nomme aucun champ à la page : ce ne serait pas l'un des siens.
     """
     assert isinstance(erreur, SuiteRefuseeError)  # noqa: S101
-    if isinstance(erreur.refus, VerrouilleError):
-        raisons = [str(erreur.refus)]
-    elif isinstance(erreur.refus, SaisieRefuseeError):
-        raisons = [f"{champ} : {raison}" for champ, raison in erreur.refus.refus.items()]
-    else:
-        raisons = [
-            f"{'.'.join(str(partie) for partie in refus['loc'])} : "
-            + _phrase(refus["type"], refus["msg"], refus.get("ctx", {}))
-            for refus in erreur.refus.errors(include_input=False)
-        ]
+    raisons = lire_les_raisons(erreur)
     journal.warning(
         "✗ « %s » refuse la suite de %s\n  %s",
         erreur.module,
@@ -478,6 +469,26 @@ async def _suite_refusee(requete: Request, erreur: Exception) -> Response:
             f"l'accepte pas. {' '.join(raisons)}",
         )
     )
+
+
+def lire_les_raisons(erreur: SuiteRefuseeError) -> list[str]:
+    """Dit pourquoi un autre module n'accepte pas la suite d'un changement.
+
+    Args:
+        erreur: Son refus.
+
+    Returns:
+        Une phrase par raison.
+    """
+    if isinstance(erreur.refus, VerrouilleError):
+        return [str(erreur.refus)]
+    if isinstance(erreur.refus, SaisieRefuseeError):
+        return [f"{champ} : {raison}" for champ, raison in erreur.refus.refus.items()]
+    return [
+        f"{'.'.join(str(partie) for partie in refus['loc'])} : "
+        + dire_le_refus(refus["type"], refus["msg"], refus.get("ctx", {}))
+        for refus in erreur.refus.errors(include_input=False)
+    ]
 
 
 def _refuser_les_champs(requete: Request, champs: list[ErreurDeChamp]) -> Response:

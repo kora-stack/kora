@@ -1,0 +1,328 @@
+"""Ce qu'une personne a écrit dans une case, changé en la valeur que le contrat attend.
+
+Rien n'est deviné : ce qui se lit de deux façons est refusé, et la raison dit quoi écrire.
+"""
+
+import math
+import re
+import unicodedata
+from collections.abc import Callable, Mapping, Sequence
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from enum import Enum
+
+from app.saisie import normaliser
+
+OBLIGATOIRE = "Cette case est obligatoire."
+_ENTIER = "Un nombre entier est attendu, comme 12."
+_NOMBRE = "Un nombre est attendu, sans unité, comme 1250,50."
+_DATE = "Une date est attendue, comme 31/12/2026."
+_OUI_NON = "Écrivez Oui ou Non."
+_CHOIX_MONTRES = 10
+
+# Le point ou la virgule des milliers, ou celui des décimales : « 1.250 » se lit des deux façons.
+# « 0,125 » ne se lit que d'une : personne n'écrit zéro millier.
+_AMBIGU = re.compile(r"-?(?!0[.,])[0-9]{1,3}([.,][0-9]{3})+")
+_SOMME = re.compile(r"-?[0-9]+([.,][0-9]+)?")
+_ENTIER_ECRIT = re.compile(r"-?[0-9]{1,30}")
+_JOUR_FRANCAIS = re.compile(r"([0-9]{1,2})[/.-]([0-9]{1,2})[/.-]([0-9]{4})")
+_JOUR_DU_CONTRAT = re.compile(r"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})")
+
+
+class CaseRefuseeError(Exception):
+    """Ce que porte une case ne convient pas. Le message dit quoi y écrire."""
+
+
+def simplifier(texte: str) -> str:
+    """Donne la même écriture à deux titres, ou deux choix, qui se lisent pareil.
+
+    Args:
+        texte: Ce qui est écrit.
+
+    Returns:
+        Le texte sans accents, majuscules, espaces en trop, ni l'étoile d'une colonne obligatoire.
+    """
+    lettres = unicodedata.normalize("NFKD", texte)
+    sans = "".join(lettre for lettre in lettres if not unicodedata.combining(lettre))
+    return " ".join(sans.replace("’", "'").casefold().split()).rstrip(" *:")
+
+
+def est_vide(case: object) -> bool:
+    """Dit si une case n'a rien, ou seulement des espaces.
+
+    Args:
+        case: La case.
+
+    Returns:
+        Vrai si rien n'y est écrit.
+    """
+    return case is None or (isinstance(case, str) and not case.strip())
+
+
+def ecrire_la_case(case: object) -> str:
+    """Écrit ce que porte une case, quelle qu'elle soit.
+
+    Pour une valeur que la base garde, prenez « lire_un_texte ».
+
+    Args:
+        case: La case.
+
+    Returns:
+        Le texte. Un nombre y est tel quel : ni les zéros que sa mise en forme ajoute devant, ni son
+        signe « % » n'y sont, car le fichier ne les donne pas.
+    """
+    match case:
+        case bool():
+            return "Oui" if case else "Non"
+        case int() | float():
+            return _ecrire(_nombre(case))
+        case datetime():
+            return case.strftime(f"%d/%m/%Y {_heure(case)}")
+        case date():
+            return case.strftime("%d/%m/%Y")
+        case time():
+            return case.strftime(_heure(case))
+        case timedelta():
+            minutes, secondes = divmod(round(case.total_seconds()), 60)
+            suite = f":{secondes:02}" if secondes else ""
+            return f"{minutes // 60}:{minutes % 60:02}{suite}"
+        case _:
+            return normaliser(str(case))
+
+
+def lire_un_texte(case: object) -> str:
+    """Lit un texte à garder.
+
+    Args:
+        case: La case.
+
+    Returns:
+        Le texte, écrit comme par « ecrire_la_case ».
+
+    Raises:
+        CaseRefuseeError: Il porte un signe que rien ne montre, et que la base refuserait.
+    """
+    if isinstance(case, float) and not math.isfinite(case):
+        raise CaseRefuseeError("Ce nombre est trop grand.")
+    texte = ecrire_la_case(case)
+    if any(unicodedata.category(signe) == "Cc" and signe not in "\n\r\t" for signe in texte):
+        raise CaseRefuseeError("Cette case contient un caractère invisible. Écrivez-la à nouveau.")
+    return texte
+
+
+def _heure(case: datetime | time) -> str:
+    """Choisit comment écrire une heure, sans perdre ses secondes.
+
+    Args:
+        case: L'heure.
+
+    Returns:
+        Le format, avec les secondes s'il y en a.
+    """
+    return "%H:%M:%S" if case.second else "%H:%M"
+
+
+def lire_un_entier(case: object) -> int:
+    """Lit un nombre entier.
+
+    Args:
+        case: La case.
+
+    Returns:
+        Le nombre.
+
+    Raises:
+        CaseRefuseeError: Ce n'en est pas un.
+    """
+    if isinstance(case, int | float) and not isinstance(case, bool):
+        nombre = _nombre(case)
+        if nombre.is_finite() and nombre == nombre.to_integral_value():
+            return int(nombre)
+    elif isinstance(case, str) and _ENTIER_ECRIT.fullmatch(ecrit := _serrer(case)):
+        return int(ecrit)
+    raise CaseRefuseeError(_ENTIER)
+
+
+def lire_une_somme(case: object) -> Decimal:
+    """Lit un nombre à virgule, comme un prix.
+
+    Args:
+        case: La case.
+
+    Returns:
+        Le nombre.
+
+    Raises:
+        CaseRefuseeError: Ce n'en est pas un, ou il se lit de deux façons.
+    """
+    if isinstance(case, int | float) and not isinstance(case, bool):
+        if (nombre := _nombre(case)).is_finite():
+            return nombre
+    elif isinstance(case, str):
+        ecrit = _serrer(case)
+        if _AMBIGU.fullmatch(ecrit):
+            raise CaseRefuseeError(
+                f"« {ecrit} » se lit de deux façons. Écrivez les milliers sans point ni virgule, "
+                "comme 1250 ou 1250,50."
+            )
+        if _SOMME.fullmatch(ecrit):
+            return Decimal(ecrit.replace(",", "."))
+    raise CaseRefuseeError(_NOMBRE)
+
+
+def lire_un_jour(case: object) -> date:
+    """Lit une date. Le jour vient avant le mois.
+
+    Args:
+        case: La case.
+
+    Returns:
+        La date.
+
+    Raises:
+        CaseRefuseeError: Ce n'en est pas une, ou elle porte une heure.
+    """
+    match case:
+        case datetime():
+            if case.time() == time():
+                return case.date()
+            raise CaseRefuseeError("Une date sans heure est attendue, comme 31/12/2026.")
+        case date():
+            return case
+        case str():
+            ecrit = case.strip()
+            if trouve := _JOUR_FRANCAIS.fullmatch(ecrit):
+                jour, mois, annee = trouve.groups()
+            elif trouve := _JOUR_DU_CONTRAT.fullmatch(ecrit):
+                annee, mois, jour = trouve.groups()
+            else:
+                raise CaseRefuseeError(_DATE)
+            try:
+                return date(int(annee), int(mois), int(jour))
+            except ValueError:
+                raise CaseRefuseeError(f"« {ecrit} » n'existe pas au calendrier.") from None
+        case _:
+            raise CaseRefuseeError(_DATE)
+
+
+def lire_un_oui_ou_non(case: object) -> bool:
+    """Lit un oui ou un non. Une case vide n'est ni l'un ni l'autre.
+
+    Args:
+        case: La case.
+
+    Returns:
+        Vrai pour un oui.
+
+    Raises:
+        CaseRefuseeError: Autre chose y est écrit.
+    """
+    if isinstance(case, bool):
+        return case
+    mots = {"oui": True, "vrai": True, "non": False, "faux": False}
+    if isinstance(case, str) and (lu := mots.get(simplifier(case))) is not None:
+        return lu
+    raise CaseRefuseeError(_OUI_NON)
+
+
+def lire_un_choix(case: object, choix: Mapping[str, str]) -> str:
+    """Lit un choix d'une liste.
+
+    Args:
+        case: La case.
+        choix: Nom à l'écran de chaque valeur.
+
+    Returns:
+        La valeur du contrat.
+
+    Raises:
+        CaseRefuseeError: Ce choix n'est pas dans la liste.
+    """
+    ecrit = lire_un_texte(case)
+    # Le nom exact d'abord : deux choix peuvent ne différer que par un accent.
+    for lire in (str, simplifier):
+        for valeurs in ({nom: valeur for valeur, nom in choix.items()}, {v: v for v in choix}):
+            trouves = {valeur for nom, valeur in valeurs.items() if lire(nom) == lire(ecrit)}
+            if len(trouves) == 1:
+                return trouves.pop()
+    raise CaseRefuseeError(f"Ce choix n'existe pas. {dire_les_choix(list(choix.values()))}")
+
+
+def dire_les_choix(noms: Sequence[str]) -> str:
+    """Donne les premiers choix d'une liste, dans une phrase.
+
+    Args:
+        noms: Tous les choix.
+
+    Returns:
+        La phrase.
+    """
+    suite = ", ou un autre de la liste" if len(noms) > _CHOIX_MONTRES else ""
+    return f"Écrivez l'un de ceux-ci : {', '.join(noms[:_CHOIX_MONTRES])}{suite}."
+
+
+LECTURES: Mapping[object, Callable[[object], object]] = {
+    bool: lire_un_oui_ou_non,
+    int: lire_un_entier,
+    Decimal: lire_une_somme,
+    date: lire_un_jour,
+    str: lire_un_texte,
+}
+"""Comment lire une case, d'après le type du champ dans le contrat. L'ordre compte : le premier que
+le champ admet est pris."""
+
+
+def choisir_la_lecture(
+    admis: set[object], choix: Mapping[str, str]
+) -> Callable[[object], object] | None:
+    """Choisit comment lire les cases d'une colonne.
+
+    Args:
+        admis: Types que le champ admet.
+        choix: Nom à l'écran de chaque valeur, pour une liste de choix.
+
+    Returns:
+        La fonction, qui lève CaseRefuseeError. None si aucune case ne peut remplir ce champ.
+    """
+    for genre in admis:
+        if isinstance(genre, type) and issubclass(genre, Enum):
+            return lambda case: genre(lire_un_choix(case, choix))
+    return next((lire for genre, lire in LECTURES.items() if genre in admis), None)
+
+
+def _nombre(valeur: float) -> Decimal:
+    """Lit un nombre tel que le tableur le montre.
+
+    Args:
+        valeur: Le nombre, dans l'écriture de la machine.
+
+    Returns:
+        Le même, sur quinze chiffres comme Excel : 0,1 + 0,2 y vaut 0,3, et non
+        0,30000000000000004.
+    """
+    return Decimal(valeur) if isinstance(valeur, int) else Decimal(format(valeur, ".15g"))
+
+
+def _ecrire(nombre: Decimal) -> str:
+    """Écrit un nombre comme un texte.
+
+    Args:
+        nombre: Le nombre.
+
+    Returns:
+        « 12 » pour 12,0, et « 12,5 » pour 12,5.
+    """
+    entier = nombre == nombre.to_integral_value()
+    return format(nombre.to_integral_value() if entier else nombre, "f").replace(".", ",")
+
+
+def _serrer(texte: str) -> str:
+    """Retire les espaces d'un nombre écrit comme un texte.
+
+    Args:
+        texte: Ce qui est écrit, comme « 1 250 ».
+
+    Returns:
+        Le nombre sans ses espaces, même insécables.
+    """
+    return "".join(texte.split())

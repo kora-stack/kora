@@ -6,6 +6,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -13,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Retrouve, useGarde, useOubli, useRefus } from "@/components/ui/formulaire";
 import { ecrireLignes, lireLignes } from "@/lib/lignes";
+import { cn } from "@/lib/utils";
 
 /** Lignes qu'un élément peut avoir, comme dans le contrat des modules. */
 const MAXIMUM = 100;
@@ -63,6 +65,8 @@ function afficher<Ligne extends { id: string }>(
  * @param props.valeur - Les lignes déjà enregistrées.
  * @param props.children - Rend les champs d'une ligne. Reçoit le début de leur nom, à finir par
  * « .place », et la ligne enregistrée, ou `undefined` si elle est neuve.
+ * @param props.compact - Montre les lignes l'une sous l'autre, sans cadre ni libellé : pour des
+ * lignes d'un seul champ, comme les acteurs d'un film. Un lecteur d'écran lit toujours le libellé.
  * @returns Le champ.
  * @example
  * ```tsx
@@ -79,10 +83,12 @@ export function ChampLignes<Ligne extends { id: string }>({
   une,
   valeur = [],
   children,
+  compact = false,
 }: {
   nom: string;
   libelle: string;
   une: string;
+  compact?: boolean;
   valeur?: readonly Ligne[] | undefined;
   children: (place: string, ligne: Ligne | undefined) => ReactNode;
 }) {
@@ -122,7 +128,8 @@ export function ChampLignes<Ligne extends { id: string }>({
     if (garde.current) garde.current.value = ecrireLignes(affichees.map((ligne) => ligne.id));
     garder();
   });
-  useEffect(() => {
+  // Avant l'affichage : un envoi juste après le clic partirait sinon avec les lignes d'avant.
+  useLayoutEffect(() => {
     suivre();
   }, [affichees]);
 
@@ -174,16 +181,23 @@ export function ChampLignes<Ligne extends { id: string }>({
       <input ref={garde} name={nom} type="text" hidden defaultValue={depart} />
       <div ref={liste} className="flex flex-col gap-2 empty:hidden">
         {affichees.map(({ cle, depart: ligne }, rang) => (
-          <fieldset key={cle} className="flex min-w-0 flex-col gap-3 rounded-md border p-3">
-            <legend className="px-1 text-sm text-muted-foreground">
+          <fieldset
+            key={cle}
+            className={cn(
+              "flex min-w-0 gap-3",
+              // Côte à côte, le bouton reste en haut : un refus s'écrit sous le champ.
+              compact ? "items-start [&_label]:sr-only" : "flex-col rounded-md border p-3",
+            )}
+          >
+            <legend className={compact ? "sr-only" : "px-1 text-sm text-muted-foreground"}>
               {titre} {rang + 1}
             </legend>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className={compact ? "min-w-0 flex-1" : "grid gap-3 sm:grid-cols-2"}>
               {children(`${nom}.${String(rang)}`, ligne)}
             </div>
             <Button
               variant="outline"
-              size="sm"
+              size={compact ? "default" : "sm"}
               className="self-start"
               aria-label={`Retirer ${nomSeul} ${String(rang + 1)}`}
               onClick={() => {

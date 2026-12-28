@@ -96,6 +96,7 @@ class Champ:
         cible: Pour un lien, l'identifiant du module désigné.
         element: Pour des lignes, le nom d'une seule, comme « un billet ». Leur type est « lignes ».
         champs: Pour des lignes, les champs de chacune.
+        une_fois: Pour des lignes, le lien qui ne se choisit pas deux fois dans un élément.
     """
 
     nom: str
@@ -106,6 +107,7 @@ class Champ:
     cible: str = ""
     element: str = ""
     champs: Sequence[Champ] = ()
+    une_fois: str = ""
 
 
 @dataclass
@@ -258,11 +260,15 @@ class Tirage:
         suite = f"{self.module}.{champ.nom}"
         nombre = random.Random(f"{suite}.{rang}").randint(1, LIGNES_AU_PLUS)  # noqa: S311
         premier = (rang - 1) * LIGNES_AU_PLUS + 1
-        return [
+        lignes = [
             {"id": None}
             | Tirage(f"{suite}.{n}", champ.element, debut, n).element_numero(n, champ.champs, liens)
             for n in range(premier, premier + nombre)
         ]
+        if not champ.une_fois:
+            return lignes
+        # L'application refuserait un doublon : la première ligne de chacun suffit.
+        return list({ligne[champ.une_fois]: ligne for ligne in reversed(lignes)}.values())[::-1]
 
     def _argent(self, dit: str) -> int:
         """Choisit une somme ronde.

@@ -35,6 +35,9 @@ from app.base.modeles import DuClient
 from app.base.tables import citer, creer_table_du_client
 from app.saisie import SaisieRefuseeError
 
+#: Ce que lit la personne qui choisit deux fois la même chose.
+DEJA_CHOISI = "Déjà choisi plus haut."
+
 
 class DeLElement(DuClient):
     """Colonnes communes à toutes les tables de lignes.
@@ -48,7 +51,9 @@ class DeLElement(DuClient):
     rang: Mapped[int]
 
 
-def creer_les_lignes(table: str, *colonnes: sa.schema.SchemaItem, de: str) -> None:
+def creer_les_lignes(
+    table: str, *colonnes: sa.schema.SchemaItem, de: str, une_fois: str | None = None
+) -> None:
     """Crée la table des lignes d'un module. À appeler dans une migration.
 
     PostgreSQL refuse alors une ligne sans élément, ou qui désigne celui d'un autre client. Les
@@ -66,7 +71,20 @@ def creer_les_lignes(table: str, *colonnes: sa.schema.SchemaItem, de: str) -> No
         table: Nom de la table à créer, comme « billets ».
         *colonnes: Ses colonnes et contraintes, comme pour « op.create_table ».
         de: Nom de la table du module, créée par « creer_table_du_client ».
+        une_fois: Colonne dont la valeur ne peut pas être deux fois dans le même élément, comme
+            « acteur » : un film ne nomme pas deux fois la même personne. Donnez-la aussi à
+            « enregistrer_les_lignes », qui le dit à la personne. PostgreSQL le contrôle à la fin
+            de la transaction : un script qui importe des lignes écarte donc lui-même les doublons,
+            avec « where not exists ». « on conflict » n'est pas permis sur cette table.
     """
+    if une_fois is not None:
+        # Contrôlé à la fin de la transaction : deux acteurs peuvent échanger leur place.
+        colonnes = (
+            *colonnes,
+            sa.UniqueConstraint(
+                "tenant_id", "element_id", une_fois, deferrable=True, initially="DEFERRED"
+            ),
+        )
     creer_table_du_client(
         table,
         sa.Column("element_id", sa.Uuid, nullable=False),
@@ -96,6 +114,8 @@ async def enregistrer_les_lignes[Ligne: DeLElement](
     saisies: Sequence[BaseModel],
     liens: Mapping[str, Lien] | None = None,
     peut: Callable[[str], bool] | None = None,
+    *,
+    une_fois: str | None = None,
 ) -> None:
     """Donne à un élément les lignes saisies, dans leur ordre.
 
@@ -116,12 +136,16 @@ async def enregistrer_les_lignes[Ligne: DeLElement](
             collègue vient de la retirer, et la personne veut la garder.
         liens: Les champs d'une ligne qui désignent un élément d'un autre module, par nom.
         peut: Dit si la personne a un droit. Obligatoire avec « liens ».
+        une_fois: Champ dont la valeur ne se choisit qu'une fois, le même que pour
+            « creer_les_lignes ».
 
     Raises:
         TypeError: « liens » est donné sans « peut » : rien ne serait contrôlé.
-        SaisieRefuseeError: Une ligne désigne un élément que la personne ne peut pas choisir. Elle
-            nomme chaque champ par sa place, comme « billets.0.film ».
+        SaisieRefuseeError: Une ligne désigne un élément que la personne ne peut pas choisir, ou
+            déjà choisi. Elle nomme chaque champ par sa place, comme « billets.0.film ».
     """
+    if une_fois is not None:
+        _refuser_les_doublons(champ, saisies, une_fois)
     lues = await session.scalars(
         sa.select(table)
         .where(table.element_id == element)
@@ -153,6 +177,29 @@ async def enregistrer_les_lignes[Ligne: DeLElement](
         # D'un seul envoi : « session.add » en ferait un par ligne, pour relire son client.
         # Les champs vides s'écrivent aussi : sinon, il y aurait un envoi par façon de remplir.
         await session.execute(sa.insert(table), neuves, execution_options={"render_nulls": True})
+
+
+def _refuser_les_doublons(champ: str, saisies: Sequence[BaseModel], une_fois: str) -> None:
+    """Refuse une valeur déjà donnée par une ligne plus haut.
+
+    Args:
+        champ: Nom du champ dans le contrat.
+        saisies: Les lignes.
+        une_fois: Champ d'une ligne dont la valeur doit rester seule. Vide, il ne compte pas.
+
+    Raises:
+        SaisieRefuseeError: Une valeur y est deux fois.
+    """
+    vues: set[object] = set()
+    refus: dict[str, str] = {}
+    for rang, saisie in enumerate(saisies):
+        valeur: object = getattr(saisie, une_fois)
+        if valeur in vues:
+            refus[f"{champ}.{rang}.{une_fois}"] = DEJA_CHOISI
+        elif valeur is not None:
+            vues.add(valeur)
+    if refus:
+        raise SaisieRefuseeError(refus)
 
 
 def _identifiant(saisie: BaseModel) -> UUID | None:

@@ -144,6 +144,7 @@ FICHES: dict[str, Any] = {
                 "titre": "Articles",
                 "identifiant": "articles",
                 "element": "un article",
+                "une_fois": "payeur",
                 "champs": [
                     {"libelle": "Produit", "nom": "produit", "type": "texte"},
                     {"libelle": "Genre", "nom": "genre", "type": "choix", "precision": "A,B"},
@@ -206,11 +207,16 @@ def module(titre: str, table: type[ClientDEssai | FactureDEssai], saisie: type[F
             Son identifiant.
 
         Raises:
-            SaisieRefuseeError: Son numéro est dans REFUSES.
+            SaisieRefuseeError: Son numéro est dans REFUSES, ou deux articles ont le même payeur.
             RuntimeError: REFUSES contient « faute ».
         """
         champs = recue.model_dump()
-        ARTICLES.extend(champs.pop("articles", ()))
+        articles = champs.pop("articles", ())
+        # Comme la vraie API, pour un lien que « une_fois » nomme.
+        payeurs = [article["payeur"] for article in articles]
+        if len(set(payeurs)) < len(payeurs):
+            raise SaisieRefuseeError({"articles": "Déjà choisi plus haut."})
+        ARTICLES.extend(articles)
         if "numero" in champs and REFUSES & {"tous", champs["numero"][-3:]}:
             raise SaisieRefuseeError({"montant": "Le montant dépasse le plafond."})
         if "numero" in champs and "faute" in REFUSES:

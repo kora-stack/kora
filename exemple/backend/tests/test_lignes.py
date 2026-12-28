@@ -6,7 +6,7 @@ from uuid import UUID, uuid7
 import pytest
 import sqlalchemy as sa
 from pydantic import BaseModel
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -14,6 +14,7 @@ from app.base.audit import tenir_le_journal
 from app.base.corbeille import jeter, ouvrir_la_corbeille
 from app.base.liens import ABSENT, INTERDIT
 from app.base.lignes import (
+    DEJA_CHOISI,
     DeLElement,
     creer_les_lignes,
     enregistrer_les_lignes,
@@ -244,6 +245,103 @@ async def test_un_lien_repete_ne_se_cherche_qu_une_fois(billets: Adresses) -> No
             travaux.append(travail.requetes)
         # La seconde fois retire aussi le billet de la première.
         assert travaux == [3, 4]
+
+
+class Role(DeLElement, Modele):
+    """Table d'exemple : les documents qu'un document réunit, chacun une seule fois.
+
+    Attributes:
+        source: Le document réuni.
+    """
+
+    __tablename__ = "roles_de_test"
+
+    source: Mapped[UUID]
+
+
+class Choisi(BaseModel):
+    """Un document choisi, tel que la page l'envoie.
+
+    Attributes:
+        id: Celui d'une ligne à garder.
+        source: Le document.
+    """
+
+    id: UUID | None = None
+    source: UUID
+
+
+@pytest.fixture
+def roles(documents: Adresses) -> Adresses:
+    """Crée la table des documents réunis.
+
+    Args:
+        documents: La base, avec la table des documents.
+
+    Returns:
+        La même base.
+    """
+
+    def creer() -> None:
+        """Crée la table et son lien."""
+        creer_les_lignes(
+            "roles_de_test",
+            sa.Column("source", sa.Uuid, nullable=False),
+            de="documents_de_test",
+            une_fois="source",
+        )
+        relier("roles_de_test", "source", "documents_de_test")
+
+    jouer(documents, creer)
+    return documents
+
+
+@pytest.mark.anyio
+async def test_un_element_ne_se_choisit_qu_une_fois(roles: Adresses) -> None:
+    acme = creer_client(roles, "acme")
+    async with ouverte(roles.application) as base:
+        async with chez(base, acme) as session:
+            film, autre, awa, koffi = await ajouter(session, "film", "autre", "awa", "koffi")
+            for element in (film, autre):
+                await enregistrer_les_lignes(
+                    session,
+                    Role,
+                    element,
+                    "roles",
+                    [Choisi(source=awa), Choisi(source=koffi)],
+                    une_fois="source",
+                )
+            [(premier, second)] = await lire_les_lignes(session, Role, [film])
+            ids = (premier.id, second.id)
+        async with chez(base, acme) as session:
+            # Chacun prend la place de l'autre, sans changer de ligne.
+            saisies = [Choisi(id=ids[0], source=koffi), Choisi(id=ids[1], source=awa)]
+            await enregistrer_les_lignes(session, Role, film, "roles", saisies, une_fois="source")
+        async with chez(base, acme) as session:
+            [lignes] = await lire_les_lignes(session, Role, [film])
+            assert [ligne.source for ligne in lignes] == [koffi, awa]
+            saisies = [Choisi(source=awa), Choisi(source=koffi), Choisi(source=awa)]
+            with pytest.raises(SaisieRefuseeError) as refusee:
+                await enregistrer_les_lignes(
+                    session, Role, film, "roles", saisies, une_fois="source"
+                )
+            assert refusee.value.refus == {"roles.2.source": DEJA_CHOISI}
+
+
+@pytest.mark.anyio
+async def test_la_base_refuse_un_doublon_ecrit_a_la_main(roles: Adresses) -> None:
+    acme = creer_client(roles, "acme")
+    async with ouverte(roles.application) as base:
+
+        async def doubler() -> None:
+            """Enregistre deux fois le même, sans le dire à « enregistrer_les_lignes »."""
+            async with chez(base, acme) as session:
+                film, awa = await ajouter(session, "film", "awa")
+                saisies = [Choisi(source=awa), Choisi(source=awa)]
+                await enregistrer_les_lignes(session, Role, film, "roles", saisies)
+
+        with pytest.raises(IntegrityError):
+            await doubler()
 
 
 @pytest.mark.anyio

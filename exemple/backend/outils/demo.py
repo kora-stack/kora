@@ -414,6 +414,7 @@ def _lire_la_fiche(dit: dict[str, Any]) -> ModuleAExemples:
                     "lignes",
                     element=lignes["element"],
                     champs=_lire_les_champs(lignes["champs"]),
+                    une_fois=lignes.get("une_fois", ""),
                 )
                 for lignes in dit.get("lignes", ())
             ),

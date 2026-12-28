@@ -120,6 +120,16 @@ def test_les_lignes_ont_leurs_propres_valeurs() -> None:
     assert seul == suivi
 
 
+def test_un_lien_qui_ne_se_repete_pas_ne_s_invente_qu_une_fois() -> None:
+    acteur = Champ("acteur", "Acteur", "lien", cible="clients")
+    lignes = Champ("x", "Rôles", "lignes", element="un rôle", champs=(acteur,), une_fois="acteur")
+    par_element = cast("list[list[dict[str, object]]]", valeurs(lignes))
+    choisis = [[role["acteur"] for role in roles] for roles in par_element]
+    assert all(len(ids) == len(set(ids)) for ids in choisis)
+    # « a » et « b » : deux au plus, au lieu de trois.
+    assert {len(ids) for ids in choisis} == {1, 2}
+
+
 def test_une_ligne_sans_rien_a_designer_ne_s_invente_pas() -> None:
     film = Champ("film", "Film", "lien", cible="films")
     lignes = Champ("x", "Billets", "lignes", element="un billet", champs=(film,))

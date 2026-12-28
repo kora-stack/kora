@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { useBrouillon } from "@/components/brouillon";
@@ -175,6 +175,26 @@ describe("Les lignes d'un élément", () => {
 
   it("ne se lisent pas sans leur champ : une liste vide les effacerait", () => {
     expect(() => lireSaisie({}, { billets: lignes({ place: "texte" }) })).toThrow("ChampLignes");
+  });
+
+  it("se montrent sans cadre quand elles n'ont qu'un champ, et se nomment toujours", async () => {
+    essai.reponses["GET /api/session"] = json({ manque: "rien", compte: COMPTE, secours: false });
+    render(
+      <Connecte>
+        <Formulaire bouton="Enregistrer" envoyer={() => Promise.resolve()}>
+          <ChampLignes<Billet> compact nom="billets" libelle="Billets" une="un billet">
+            {(place) => <Champ nom={`${place}.place`} libelle="Place" />}
+          </ChampLignes>
+        </Formulaire>
+      </Connecte>,
+    );
+    await cliquer("Ajouter un billet");
+    await cliquer("Ajouter un billet");
+    const second = screen.getByRole("group", { name: "Billet 2" });
+    expect(second.className).not.toContain("border");
+    expect(within(second).getByLabelText("Place")).toBe(document.activeElement);
+    await cliquer("Retirer billet 1");
+    expect(screen.queryByRole("group", { name: "Billet 2" })).toBeNull();
   });
 
   it("se résument dans une liste", () => {

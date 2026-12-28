@@ -218,7 +218,7 @@ async def _verifier(
         Le résultat, avec l'identifiant du client.
     """
     async with AsyncSession(moteur) as session:
-        attacher(session, client)
+        attacher(session, client, meme_ferme=True)
         vu = asdict(await controler(session, repere))
     if (premier := vu["premier"]) and premier["le"]:
         premier["le"] = premier["le"].isoformat()
@@ -242,7 +242,7 @@ async def _lire(moteur: AsyncEngine, demande: argparse.Namespace) -> str:
     api = creer_api(Reglages(hote="127.0.0.1", port=1, secret=""))
     phrases = {declare.nom: declare.phrase for declare in catalogue_de(api).values()}
     async with AsyncSession(moteur) as session:
-        attacher(session, demande.client[0])
+        attacher(session, demande.client[0], meme_ferme=True)
         personne = None
         if demande.personne is not None:
             personne = await _chercher_la_personne(session, demande.personne)

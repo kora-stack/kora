@@ -56,6 +56,14 @@ changer."""
 # d'autre sans rien en garder.
 _REGLER = sa.text("select set_config(:reglage, :valeur, true)")
 
+# Le verrou est partagé : deux sessions ne s'attendent pas. « try » : une session n'attend pas non
+# plus la fin d'une remise. Elle le garde jusqu'à la fin de sa transaction, et la remise l'attend :
+# ce qu'elle enregistre est ainsi dans la sauvegarde qui précède, ou refusé.
+_COMMENCER = sa.text("""
+    select set_config(:reglage, :valeur, true),
+        pg_try_advisory_xact_lock_shared(:fermeture, :cle)
+""")
+
 
 type OuvrirSession = Callable[[UUID], AbstractAsyncContextManager[AsyncSession]]
 """Ouvre une session chez un client, comme « Base.session »."""
@@ -66,6 +74,39 @@ class BaseIndisponibleError(Exception):
 
     L'API répond alors 503. La raison est dans le journal, pas dans la réponse.
     """
+
+
+class ClientFermeError(BaseIndisponibleError):
+    """Les données de ce client sont en train d'être remises (app/base/remise.py).
+
+    L'API répond aussi 503. Les autres clients, eux, sont servis.
+    """
+
+    def __init__(self) -> None:
+        """Dit quoi faire, pour une commande."""
+        super().__init__("les données de ce client sont en train d'être remises ; réessayez après")
+
+
+FERMETURE = 7_305_813
+"""Premier nombre du verrou qui ferme un client. Il est quelconque, mais aucun autre verrou de Kora
+ne s'en sert. « cle_de_fermeture » donne le second."""
+
+
+def cle_de_fermeture(client: UUID) -> int:
+    """Donne le nombre qui désigne un client dans le verrou qui le ferme.
+
+    PostgreSQL le rend seul si la remise s'arrête, même par une coupure de courant : un client ne
+    peut pas rester fermé.
+
+    Args:
+        client: Identifiant du client.
+
+    Returns:
+        Un entier, dans ce que PostgreSQL accepte. Deux clients peuvent avoir le même, une fois sur
+        quatre milliards : l'autre serait fermé en même temps, et rien de plus.
+    """
+    # Le début dit surtout l'heure de sa création.
+    return int.from_bytes(client.bytes[-4:], signed=True)
 
 
 class TravailArreteError(Exception):
@@ -185,7 +226,9 @@ class Base:
         prete: Vrai si la base répond, est à jour et sépare bien les clients.
         raison: Pourquoi elle ne l'est pas, pour l'administrateur. Vide si elle l'est.
         au_retour: Travail à faire à chaque retour de la base, avant toute demande, et au
-            démarrage. Il reçoit de quoi ouvrir une session.
+            démarrage. Il reçoit de quoi ouvrir une session, et rend les clients chez qui il reste à
+            faire, car leurs données sont en train d'être remises. Ils restent fermés jusque-là, et
+            le travail est refait un peu plus tard, pendant que les autres sont servis.
         portees: Droits qu'un rôle peut limiter à certains éléments, donnés par « creer_api ».
         reserves: Droit de chaque champ réservé, avec ce champ, donnés de même.
             La base doit savoir appliquer chacun.
@@ -207,11 +250,12 @@ class Base:
         self.portees: Collection[str] = ()
         self.reserves: Mapping[str, str] = {}
         self.verrous: Mapping[str, tuple[str, str]] = {}
-        self.au_retour: Callable[[OuvrirSession], Awaitable[None]] | None = None
+        self.au_retour: Callable[[OuvrirSession], Awaitable[Collection[UUID]]] | None = None
         self.abonnements: Sequence[Abonnement] | None = None
         self._adresse = adresse
         self.raison = ""
         self._reprise: asyncio.Task[None] | None = None
+        self._en_retard: Collection[UUID] = ()
         self._moteur = create_async_engine(
             "postgresql+asyncpg://",
             async_creator=self._connecter,
@@ -239,7 +283,7 @@ class Base:
             self._signaler("aucune base n'est réglée ; les données sont indisponibles")
             return
         await self._controler()
-        if not self.prete and self._reprise is None:
+        if (not self.prete or self._en_retard) and self._reprise is None:
             self._reprise = asyncio.create_task(self._reprendre())
 
     async def fermer(self) -> None:
@@ -335,7 +379,7 @@ class Base:
             return
         if self.au_retour is not None:
             try:
-                await self.au_retour(self._ouvrir)
+                self._en_retard = await self.au_retour(self._ouvrir)
             except BaseIndisponibleError:
                 # Perdue de nouveau, ce que le journal sait déjà.
                 return
@@ -344,13 +388,16 @@ class Base:
                 # les sessions fermées pendant la panne : mieux vaut y rester.
                 self._signaler(f"reprise après la panne impossible : {erreur!r}")
                 return
+        if self.prete:
+            # Il ne restait qu'un client à reprendre.
+            return
         # Rien n'attend entre les deux : aucune demande ne se glisse après « au_retour ».
         self.prete, self.raison = True, ""
         journal.info("✓ Base de données prête")
 
     async def _reprendre(self) -> None:
-        """Réessaie jusqu'à ce que la base soit prête."""
-        while not self.prete:
+        """Réessaie jusqu'à ce que la base soit prête, pour tous ses clients."""
+        while not self.prete or self._en_retard:
             await asyncio.sleep(ATTENTE)
             try:
                 await self._controler()
@@ -420,6 +467,7 @@ class Base:
 
         Raises:
             BaseIndisponibleError: La base manque, ou a été perdue en route.
+            ClientFermeError: Les données de ce client sont en train d'être remises.
             TravailArreteError: Une requête a duré plus de DUREE, ou attendu plus
                 d'ATTENTE_ELEMENT.
             HorsDePorteeError: La personne change un élément que ses droits ne lui laissent pas.
@@ -440,6 +488,8 @@ class Base:
         """
         if not self.prete:
             raise BaseIndisponibleError
+        if client in self._en_retard:
+            raise ClientFermeError
         async with self._ouvrir(client) as session:
             yield session
 
@@ -527,7 +577,7 @@ async def agir_pour(session: AsyncSession, compte: UUID) -> None:
     await session.execute(_REGLER, {"reglage": COMPTE, "valeur": str(compte)})
 
 
-def attacher(session: AsyncSession, client: UUID) -> None:
+def attacher(session: AsyncSession, client: UUID, *, meme_ferme: bool = False) -> None:
     """Choisit le client au début de chaque transaction d'une session.
 
     Le choix ne vaut que pour la transaction : la connexion sert ensuite un autre
@@ -535,10 +585,20 @@ def attacher(session: AsyncSession, client: UUID) -> None:
     milieu d'un travail laisserait la suite sans client. La personne donnée à
     « agir_pour » est redite avec lui, et ses limites aussi.
 
+    Une transaction ne commence pas chez un client dont les données sont en train d'être remises :
+    « ClientFermeError » sort alors de la première requête.
+
     Args:
         session: Session neuve.
         client: Client à servir.
+        meme_ferme: Vrai pour ne lire que son journal d'audit, qu'une remise ne change pas.
     """
+    debut = {
+        "reglage": REGLAGE,
+        "valeur": str(client),
+        "fermeture": FERMETURE,
+        "cle": cle_de_fermeture(client),
+    }
 
     def choisir(_: Session, __: SessionTransaction, connexion: Connection) -> None:
         """Donne le client à PostgreSQL, et la personne si elle est connue.
@@ -547,8 +607,14 @@ def attacher(session: AsyncSession, client: UUID) -> None:
             _: La session, inutile ici.
             __: La transaction, inutile ici.
             connexion: Connexion où la transaction vient de commencer.
+
+        Raises:
+            ClientFermeError: Les données du client sont en train d'être remises.
         """
-        connexion.execute(_REGLER, {"reglage": REGLAGE, "valeur": str(client)})
+        if meme_ferme:
+            connexion.execute(_REGLER, {"reglage": REGLAGE, "valeur": str(client)})
+        elif not connexion.execute(_COMMENCER, debut).one()[1]:
+            raise ClientFermeError
         if compte := session.info.get(COMPTE):
             connexion.execute(_REGLER, {"reglage": COMPTE, "valeur": compte})
         if limites := session.info.get(LIMITES):

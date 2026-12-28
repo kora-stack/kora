@@ -7,6 +7,7 @@ route à l'API avant l'assemblage.
 import asyncio
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
+from uuid import UUID
 
 from fastapi import FastAPI
 from starlette.types import ASGIApp
@@ -66,19 +67,24 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
 
     effaces = Registre(reglages.donnees / FICHIER) if reglages.donnees else None
 
-    async def reprendre(ouvrir: OuvrirSession) -> None:
+    async def reprendre(ouvrir: OuvrirSession) -> set[UUID]:
         """Reporte dans la base ce qui s'est passé sans elle, puis refait les copies.
 
         Une base restaurée a aussi oublié les derniers effacements : ils sont refaits d'abord.
 
         Args:
             ouvrir: Ouvre une session de la base chez un client.
+
+        Returns:
+            Les clients chez qui il reste à faire, car ils sont fermés.
         """
+        fermes: set[UUID] = set()
         if effaces is not None:
-            await effacement.reprendre(ouvrir, effaces)
+            fermes |= await effacement.reprendre(ouvrir, effaces)
             restes.reveil.set()
-        await secours.finir(ouvrir)
+        fermes |= await secours.finir(ouvrir)
         tenue.tout_reprendre()
+        return fermes
 
     base.au_retour = reprendre
     # Côte à côte : un fichier reçu se déplace alors sans être recopié.

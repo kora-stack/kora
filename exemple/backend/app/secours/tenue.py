@@ -13,7 +13,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from app import horloge
-from app.base.connexion import Base, BaseIndisponibleError
+from app.base.connexion import Base, BaseIndisponibleError, ClientFermeError
 from app.comptes import sessions
 from app.droits.politique import Politiques
 from app.secours.copie import Copie, CopieRefuseeError
@@ -160,6 +160,9 @@ class Tenue:
             self._a_relire.discard(client)
             try:
                 await self._recopier(self._fichiers, client)
+            except ClientFermeError:
+                # Ses données sont en train d'être remises. Les autres clients n'attendent pas.
+                self._a_relire.add(client)
             except BaseIndisponibleError:
                 self._a_relire.add(client)
                 return

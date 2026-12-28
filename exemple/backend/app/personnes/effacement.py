@@ -8,7 +8,7 @@ import asyncio
 import logging
 import time
 from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID, uuid7
 
@@ -17,7 +17,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import horloge
-from app.base.connexion import OuvrirSession, est_une_perte
+from app.base.connexion import ClientFermeError, OuvrirSession, est_une_perte
 from app.base.corbeille import ouvrir_la_corbeille
 from app.base.portees import sans_limite
 from app.base.tables import EFFACE, EFFACEMENT, citer
@@ -347,14 +347,20 @@ async def supprimer_les_fichiers(
         fichiers: Les fichiers.
 
     Returns:
-        Combien restent, si le stockage ne répond pas. « Restes » les prendra.
+        Combien restent, si le stockage ne répond pas ou si une remise vient de fermer ce client.
+        « Restes » les prendra.
     """
     if rangement is None or not fichiers:
         return 0
-    async with sans_limite(session), ouvrir_la_corbeille(session):
-        return len(fichiers) - await menage.effacer(
-            session, rangement, client, fichiers, fin=time.monotonic() + DUREE
-        )
+    try:
+        async with sans_limite(session), ouvrir_la_corbeille(session):
+            return len(fichiers) - await menage.effacer(
+                session, rangement, client, fichiers, fin=time.monotonic() + DUREE
+            )
+    except ClientFermeError:
+        # La personne est effacée : la réponse ne doit pas dire le contraire.
+        await session.rollback()
+        return len(fichiers)
 
 
 def inscrire(registre: Registre | None, effacements: Sequence[Effacement]) -> None:
@@ -379,7 +385,7 @@ def inscrire(registre: Registre | None, effacements: Sequence[Effacement]) -> No
         )
 
 
-async def reprendre(ouvrir: OuvrirSession, registre: Registre) -> None:
+async def reprendre(ouvrir: OuvrirSession, registre: Registre) -> set[UUID]:
     """Refait les effacements qu'une restauration a défaits, avant que quiconque ne lise la base.
 
     À appeler chaque fois que la base devient prête. Sans restauration, il n'y a rien à refaire.
@@ -389,6 +395,9 @@ async def reprendre(ouvrir: OuvrirSession, registre: Registre) -> None:
     Args:
         ouvrir: Ouvre une session de la base chez un client.
         registre: Le registre.
+
+    Returns:
+        Les clients chez qui il reste à faire, car leurs données sont en train d'être remises.
 
     Raises:
         RepriseError: Un effacement ne se refait pas. La base ne doit pas s'ouvrir.
@@ -405,9 +414,12 @@ async def reprendre(ouvrir: OuvrirSession, registre: Registre) -> None:
         if id not in connus:
             a_refaire[garde.client].append(garde)
     refaits = 0
+    fermes: set[UUID] = set()
     for client, manquants in a_refaire.items():
         try:
-            refaits += await _refaire(ouvrir, registre, client, manquants)
+            refaits += await refaire(ouvrir, registre.prevenir, client, manquants)
+        except ClientFermeError:
+            fermes.add(client)
         except RefuseError as refus:
             raise RepriseError(
                 f"une fiche effacée est revenue avec la base restaurée, et {refus}. Corrigez cette "
@@ -419,28 +431,35 @@ async def reprendre(ouvrir: OuvrirSession, registre: Registre) -> None:
             "nouveau",
             refaits,
         )
+    return fermes
 
 
-async def _refaire(
-    ouvrir: OuvrirSession, registre: Registre, client: UUID, manquants: Sequence[Effacement]
+async def refaire(
+    ouvrir: OuvrirSession,
+    prevenir: Callable[..., None],
+    client: UUID,
+    manquants: Sequence[Effacement],
 ) -> int:
     """Refait les effacements d'un client que la base ne connaît plus.
 
     Args:
         ouvrir: Ouvre une session de la base.
-        registre: Le registre.
+        prevenir: Écrit un avertissement, comme « Registre.prevenir ».
         client: Le client.
         manquants: Ses effacements.
 
     Returns:
         Combien de fiches ont été effacées de nouveau.
+
+    Raises:
+        RefuseError: Un module n'accepte plus qu'une fiche soit effacée.
     """
     async with ouvrir(client) as session:
         fouilles = {fouille.table: fouille for fouille in await ou_chercher(session, ())}
         # Une table que la base n'a pas, ou plus : elle reviendra peut-être avec son module.
         prets = [manquant for manquant in manquants if manquant.table in fouilles]
         if absentes := {manquant.table for manquant in manquants} - fouilles.keys():
-            registre.prevenir(
+            prevenir(
                 "✗ Données personnelles : rien à effacer de nouveau dans %s, qui n'a pas de champ "
                 "personnel dans cette base",
                 ", ".join(sorted(absentes)),
@@ -450,7 +469,7 @@ async def _refaire(
                 await _noter(session, prets)
         except IntegrityError:
             # Le fichier vient d'une autre base, comme celle d'un essai.
-            registre.prevenir(
+            prevenir(
                 "✗ Données personnelles : le client %s, dans la liste des effacements, n'existe "
                 "pas dans cette base",
                 client,

@@ -13,7 +13,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 
-from app.base.connexion import Base, BaseIndisponibleError
+from app.base.connexion import Base, BaseIndisponibleError, ClientFermeError
 from app.fichiers import menage
 from app.fichiers.rangement import Rangement
 
@@ -21,7 +21,7 @@ RYTHME = 3600
 """Secondes entre deux passages."""
 
 RELANCE = 60
-"""La même chose quand la base n'a pas répondu."""
+"""La même chose quand la base n'a pas répondu, ou qu'un client était fermé."""
 
 DUREE = 20
 """Secondes données à un passage chez un client, après un fichier au moins."""
@@ -50,6 +50,7 @@ class Restes:
         self._base = base
         self._rangement = rangement
         self._tache: asyncio.Task[None] | None = None
+        self._delai = RYTHME
 
     def demarrer(self) -> None:
         """Lance le travail à côté des demandes. Sans effet si l'application ne garde rien."""
@@ -77,29 +78,33 @@ class Restes:
         total = 0
         for client in clients:
             fin = time.monotonic() + DUREE
-            while faits := await menage.nettoyer(
-                self._base, self._rangement, client, fin=fin, avant=menage.SANS_DELAI
-            ):
-                total += faits
-                if time.monotonic() >= fin:
-                    # Un client qui en a beaucoup ne fait pas attendre les autres.
-                    self.reveil.set()
-                    break
+            try:
+                while faits := await menage.nettoyer(
+                    self._base, self._rangement, client, fin=fin, avant=menage.SANS_DELAI
+                ):
+                    total += faits
+                    if time.monotonic() >= fin:
+                        # Un client qui en a beaucoup ne fait pas attendre les autres.
+                        self.reveil.set()
+                        break
+            except ClientFermeError:
+                # Ses données sont en train d'être remises. Les autres n'attendent pas.
+                self._delai = RELANCE
         return total
 
     async def _tourner(self) -> None:
         """Passe, attend, et recommence."""
         while True:
             self.reveil.clear()
-            delai = RYTHME
+            self._delai = RYTHME
             try:
                 await self.passer()
             except BaseIndisponibleError:
                 # La base le dit déjà elle-même au journal.
-                delai = RELANCE
+                self._delai = RELANCE
             except Exception as erreur:
                 # Rien ne doit l'arrêter : les fichiers resteraient, sans que personne ne le sache.
                 journal.warning("✗ Fichiers de personnes effacées non supprimés : %r", erreur)
             with contextlib.suppress(TimeoutError):
-                async with asyncio.timeout(delai):
+                async with asyncio.timeout(self._delai):
                     await self.reveil.wait()

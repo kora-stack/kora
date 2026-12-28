@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import horloge
-from app.base.connexion import OuvrirSession
+from app.base.connexion import ClientFermeError, OuvrirSession
 from app.comptes import jetons
 from app.comptes.modeles import SessionOuverte
 from app.comptes.sessions import DUREE_MAXIMALE, INACTIVITE
@@ -195,7 +195,7 @@ class Secours:
             # retour de la base la rouvrirait.
             journal.error("✗ Copie de secours : déconnexion non écrite (%s)", erreur.strerror)
 
-    async def finir(self, ouvrir: OuvrirSession) -> None:
+    async def finir(self, ouvrir: OuvrirSession) -> set[UUID]:
         """Reporte dans la base ce qui s'est passé sans elle, puis quitte le secours.
 
         La base l'appelle à chaque retour, avant de servir la première demande, et au
@@ -206,7 +206,12 @@ class Secours:
 
         Args:
             ouvrir: Ouvre une session de la base chez un client.
+
+        Returns:
+            Les clients chez qui rien n'a pu être reporté, car ils sont fermés : rappelez cette
+            fonction plus tard. Leur copie garde les déconnexions jusque-là.
         """
+        fermes: set[UUID] = set()
         du_disque, inutiles = self._relire_tout()
         reportees: dict[UUID, Copie] = {}
         # Une déconnexion peut arriver pendant le report, et même une nouvelle panne
@@ -219,8 +224,11 @@ class Secours:
         ]:
             for client in a_reporter:
                 copie = client.copie
-                async with ouvrir(copie.client) as session:
-                    await _reporter(session, client)
+                try:
+                    async with ouvrir(copie.client) as session:
+                        await _reporter(session, client)
+                except ClientFermeError:
+                    fermes.add(copie.client)
                 reportees[copie.client] = copie
         for inutile, raison in inutiles.items():
             # Son client ne reviendra peut-être pas : ses noms ne restent pas pour autant.
@@ -235,6 +243,7 @@ class Secours:
                 "✓ Copie de secours : fin de la panne, après %d min",
                 max(1, round(duree.total_seconds() / 60)),
             )
+        return fermes
 
     def _entrer(self) -> dict[UUID, ClientEnSecours]:
         """Lit les copies au début de la panne.

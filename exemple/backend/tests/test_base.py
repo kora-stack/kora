@@ -565,11 +565,14 @@ async def test_un_report_impossible_n_empeche_pas_de_demarrer(
     monkeypatch.setattr(connexion, "ATTENTE", 1)
     essais: list[None] = []
 
-    async def reporter(_: OuvrirSession) -> None:
+    async def reporter(_: OuvrirSession) -> list[UUID]:
         """Échoue deux fois, comme sur une base en lecture seule, puis réussit.
 
         Args:
             _: De quoi ouvrir une session, inutile ici.
+
+        Returns:
+            Aucun client fermé.
 
         Raises:
             RuntimeError: Aux deux premiers essais.
@@ -577,6 +580,7 @@ async def test_un_report_impossible_n_empeche_pas_de_demarrer(
         essais.append(None)
         if len(essais) < 3:
             raise RuntimeError("lecture seule")
+        return []
 
     base = Base(base_a_jour.application)
     base.au_retour = reporter

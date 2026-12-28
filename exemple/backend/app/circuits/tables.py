@@ -55,7 +55,8 @@ _LIRE_L_ETAT = f"""
             and d.element_id = old.id and d.etat in ({ETATS_EN_PLACE});
 """  # noqa: S608
 
-# Une migration corrige des données sans être le geste d'une personne : elle passe.
+# Une migration corrige des données sans être le geste d'une personne : elle passe. Une remise aussi
+# (app/base/remise.py) : une demande et ses décisions reviennent avec leurs dates et leurs auteurs.
 _EN_MIGRATION = f"""
     if current_setting('{MIGRATION}', true) = 'oui' then
         if {EN_MIGRATION} then
@@ -233,6 +234,7 @@ declare
     trouve boolean;
     modifie_par uuid;
 begin
+{_EN_MIGRATION}
     if tg_op <> 'INSERT' then
         -- Une décision fait avancer la demande depuis son propre déclencheur.
         if tg_op = 'UPDATE' and pg_trigger_depth() > 1 or {_PROPRIETAIRE} then
@@ -305,6 +307,7 @@ declare
     demande public.demandes_de_validation;
     suite text;
 begin
+{_EN_MIGRATION}
     select * into demande from public.demandes_de_validation d
     where d.tenant_id = new.tenant_id and d.id = new.demande_id for update;
     if not found then

@@ -24,6 +24,10 @@ import asyncpg  # pyright: ignore[reportMissingTypeStubs]
 BASE = "kora_essai"
 """Nom de la base, et du compte de l'application. Le rang d'un ouvrier s'y ajoute."""
 
+SECONDE = "__essai"
+"""Fin du nom de la seconde base de chaque ouvrier. Les tests qui remettent une sauvegarde y rangent
+la sauvegarde ouverte, comme « kora-wrapper » sur un serveur. « kora test » crée la même."""
+
 OUVRIERS_AU_PLUS = 32
 """Nombre de bases à ne pas dépasser : PostgreSQL n'admet que 100 connexions au départ."""
 
@@ -102,6 +106,8 @@ async def joindre(administration: str) -> Connexion:
 async def preparer(administration: str, base: str = BASE) -> tuple[str, str]:
     """Crée une base et ses deux comptes, comme « kora-wrapper base preparer » sur un serveur.
 
+    Une seconde base, avec les mêmes comptes, suit la première : voir SECONDE.
+
     Args:
         administration: Adresse d'un compte qui peut créer des bases et des comptes.
         base: Nom de la base, et du compte de l'application.
@@ -117,6 +123,7 @@ async def preparer(administration: str, base: str = BASE) -> tuple[str, str]:
     proprietaire = f"{base}_p"
     pour_application = adresse(administration, base, base, secret_application)
     pour_proprietaire = adresse(administration, base, proprietaire, secret_proprietaire)
+    bases = (base, f"{base}{SECONDE}")
     connexion = await joindre(administration)
     try:
         # Ni l'un ni l'autre n'est administrateur : la séparation des clients ne
@@ -125,12 +132,16 @@ async def preparer(administration: str, base: str = BASE) -> tuple[str, str]:
             f"create role {base} login password '{secret_application}'",
             f"create role {proprietaire} login password '{secret_proprietaire}'",
             f"grant {proprietaire} to current_user with set true",
-            f"create database {base} owner {proprietaire} template template0 encoding 'UTF8' "
-            "locale 'C' locale_provider icu icu_locale 'fr'",
-            f"revoke all on database {base} from public",
-            f"grant connect on database {base} to {base}",
         ):
             await connexion.execute(ordre)
+        for nom in bases:
+            for ordre in (
+                f"create database {nom} owner {proprietaire} template template0 encoding 'UTF8' "
+                "locale 'C' locale_provider icu icu_locale 'fr'",
+                f"revoke all on database {nom} from public",
+                f"grant connect on database {nom} to {base}",
+            ):
+                await connexion.execute(ordre)
     except (asyncpg.DuplicateObjectError, asyncpg.DuplicateDatabaseError) as refus:
         raise PreparationError(
             f"« {base} » existe déjà sur ce PostgreSQL. Rien n'y a été changé."
@@ -139,15 +150,18 @@ async def preparer(administration: str, base: str = BASE) -> tuple[str, str]:
         await connexion.close()
 
     # Les tables à venir seront ouvertes au compte de l'application.
-    connexion = await joindre(pour_proprietaire)
-    try:
-        for ordre in (
-            "grant select, insert, update, delete on tables",
-            "grant usage on sequences",
-        ):
-            await connexion.execute(f"alter default privileges in schema public {ordre} to {base}")
-    finally:
-        await connexion.close()
+    for nom in bases:
+        connexion = await joindre(adresse(administration, nom, proprietaire, secret_proprietaire))
+        try:
+            for ordre in (
+                "grant select, insert, update, delete on tables",
+                "grant usage on sequences",
+            ):
+                await connexion.execute(
+                    f"alter default privileges in schema public {ordre} to {base}"
+                )
+        finally:
+            await connexion.close()
     return pour_application, pour_proprietaire
 
 

@@ -46,6 +46,11 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - À l'arrêt de l'application, le travail de fond en cours a cinq secondes pour finir : un e-mail déjà parti ne repart pas au démarrage.
 - Une application envoie des e-mails par la boîte de votre équipe : `await poste.envoyer(session, a=…, sujet=…, texte=…, bouton=…)`, de `app.courriel`. Un message part avec l'enregistrement, attend chiffré dans la file des travaux de fond (migration `0019`), et se retrouve dans la page « Travaux », avec la raison, s'il est refusé. Sous `kora dev`, rien ne part : « Lire le message » le montre, et Mailpit aussi s'il tourne sur le poste, au port 1025.
 - `kora-wrapper courriel regler` donne à une application installée une boîte Google, Microsoft 365 ou d'un autre serveur. Un vrai message d'essai part d'abord, et rien n'est enregistré s'il est refusé. `courriel` la montre sans son mot de passe, `courriel essayer` envoie un message, `courriel retirer` l'efface, et `doctor` contrôle que le serveur répond. Une application faite sans Kora peut donner la commande `courriel` dans `kora.yaml`.
+- L'invitation d'une personne et son nouveau lien partent aussi par e-mail, si l'application a une boîte d'envoi et un domaine. Celui de « Téléphone perdu » ne part pas : la double authentification vient d'être retirée, et la messagerie suffirait pour entrer. La page montre toujours le lien, dit s'il est parti, et propose « Envoyer par WhatsApp ». Dans l'API, `LienAEnvoyer` porte `envoye`.
+- « Mot de passe oublié ? », sur la page de connexion, envoie un lien par e-mail (`/api/liens/oubli`). La réponse est la même pour une adresse sans compte, trois liens par heure et dix par jour partent au plus pour une adresse, et la double authentification reste demandée. Sans boîte d'envoi ou sans domaine, la page dit à qui demander.
+- Un e-mail prévient ceux qui doivent valider un élément, ou la personne qui les remplace. Les arrivées de dix minutes partent ensemble, et un nom coché personnel n'y est pas écrit.
+- `await TRAVAIL.prendre_les_suivants(session)` fait en une fois les travaux de fond du même nom déjà à faire, et `poste.est_ouvert(session, bouton=True)` dit si un message avec un bouton partirait.
+- Choisir ou changer son mot de passe éteint les autres liens du compte.
 - `TravailRefuseError(…, definitif=True)` arrête un travail de fond sans autre essai, et les données d'un travail fini ou abandonné sont effacées de la file.
 - `application.fuseau` règle l'heure du lieu, `Africa/Abidjan` au départ, dans `kora-wrapper config set` et la page d'administration. Les travaux à heure fixe la suivent, et `horloge.aujourd_hui()` donne le jour de ce lieu.
 - Le socle des pages a `telecharger`, de `@/lib/api`, pour enregistrer un fichier que l'API prépare.
@@ -71,6 +76,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- `kora upgrade` remet un fichier de Kora que vous avez effacé pour reprendre le sien, comme elle le conseille quand elle n'en trouve pas l'original. Il restait effacé, et l'application ne démarrait plus. Un fichier que vous avez effacé pour de bon reste effacé ; s'il l'était déjà avant une mise à jour précédente, il peut revenir une fois : effacez-le de nouveau.
 - `kora test` ne dit plus une liste lente parce que le poste était occupé un instant : elle est mesurée une seconde fois avant d'être nommée.
 - Un module nommé « Membres », « Circuits » ou « Versions » passe les contrôles du projet : ses opérations portaient le même nom que celles du socle.
 - Une somme démesurée, comme `1e1000000`, reçoit « Ce nombre est trop grand » au lieu d'une erreur 500, dans tous les modules.

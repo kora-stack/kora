@@ -4,6 +4,7 @@
 n'en a pas toujours : le nom de la colonne sert alors de libellé.
 """
 
+import contextlib
 import json
 import re
 import unicodedata
@@ -80,13 +81,16 @@ def mots_de(table: str) -> Mots:
     """Trouve les mots d'un module.
 
     Args:
-        table: Sa table, qui porte le nom de son dossier.
+        table: Sa table, qui porte le nom de son dossier, ou celle de ses lignes.
 
     Returns:
         Ses mots. Sans « module.json » qui se lise, son titre vient du nom de la table.
     """
     try:
-        lu: Any = json.loads((_MODULES / table / "module.json").read_text(encoding="utf-8"))
+        fiche = _MODULES / table / "module.json"
+        lu: Any = (
+            json.loads(fiche.read_text(encoding="utf-8")) if fiche.exists() else _lignes(table)
+        )
         champs = cast("list[dict[str, Any]]", lu["champs"])
         return Mots(
             titre=str(lu["titre"]),
@@ -101,6 +105,28 @@ def mots_de(table: str) -> Mots:
         )
     except OSError, ValueError, KeyError, TypeError:
         return Mots(_en_clair(table))
+
+
+def _lignes(table: str) -> dict[str, Any]:
+    """Trouve la description des lignes d'un module, dans le « module.json » de celui-ci.
+
+    Args:
+        table: Leur table, comme « billets ».
+
+    Returns:
+        La description. Son titre nomme aussi le module : « Réservations, billets ».
+
+    Raises:
+        KeyError: Aucun module n'a ces lignes.
+    """
+    for fiche in sorted(_MODULES.glob("*/module.json")):
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            lu: Any = json.loads(fiche.read_text(encoding="utf-8"))
+            for lignes in cast("list[dict[str, Any]]", lu.get("lignes", [])):
+                if lignes["identifiant"].replace("-", "_") == table:
+                    titre = str(lignes["titre"])
+                    return lignes | {"titre": f"{lu['titre']}, {titre[:1].lower()}{titre[1:]}"}
+    raise KeyError(table)
 
 
 def _codes(valeur: str) -> tuple[str, str]:

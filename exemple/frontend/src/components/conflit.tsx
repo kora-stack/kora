@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Alerte } from "@/components/ui/alerte";
-import { Formulaire, useRefus } from "@/components/ui/formulaire";
+import { Formulaire, useRefus, useRefusDesLignes } from "@/components/ui/formulaire";
 import type { Suivi } from "@/contrats/commun";
 import { envoyer, ErreurApi, lire, MODIFIE } from "@/lib/api";
 import { montrerMoment } from "@/lib/champs";
@@ -44,6 +44,9 @@ interface Conflit<Saisie> {
  * @param props.element - L'élément à modifier, tel qu'il a été lu. Absent pour un ajout.
  * @param props.montrer - Donne les champs d'une saisie, prêts à lire.
  * @param props.fini - Appelée quand tout est enregistré.
+ * @param props.reprendre - Change une valeur enregistrée en valeur à envoyer, si leur forme n'est
+ * pas la même : les lignes d'un élément portent le nom de ce qu'elles désignent, et l'API n'en veut
+ * pas. Absent : elle s'envoie telle quelle.
  * @returns `modifier`, à appeler avec la saisie ; `conflit`, à montrer à la place du
  * formulaire, ou `undefined` s'il n'y en a pas.
  * @example
@@ -62,11 +65,13 @@ export function useModification<Saisie extends object>({
   element,
   montrer,
   fini,
+  reprendre = (enregistre) => enregistre,
 }: {
   adresse: string;
   element: Enregistre<Saisie> | undefined;
   montrer: (valeurs: Saisie) => ChampMontre<Saisie>[];
   fini: () => void;
+  reprendre?: (enregistre: Enregistre<Saisie>) => Saisie;
 }): { modifier: (saisie: Saisie) => Promise<void>; conflit: ReactNode } {
   const [conflit, setConflit] = useState<Conflit<Saisie>>();
 
@@ -102,6 +107,7 @@ export function useModification<Saisie extends object>({
         key={conflit.actuelle.version}
         {...conflit}
         montrer={montrer}
+        reprendre={reprendre}
         enregistrer={(choisie) => enregistrer(conflit.actuelle, choisie)}
       />
     ),
@@ -152,6 +158,7 @@ function dire(suivi: Suivi | undefined, avant: Suivi | undefined): string {
  *
  * @param props - Les trois versions, et :
  * @param props.montrer - Donne les champs, prêts à lire.
+ * @param props.reprendre - Change l'élément enregistré en saisie à envoyer.
  * @param props.enregistrer - Enregistre la saisie choisie.
  * @returns Les choix, dans un formulaire.
  */
@@ -160,12 +167,14 @@ function ChoixDuConflit<Saisie extends object>({
   mienne,
   actuelle,
   montrer,
+  reprendre,
   enregistrer,
 }: {
   depart: Enregistre<Saisie>;
   mienne: Saisie;
   actuelle: Enregistre<Saisie>;
   montrer: (valeurs: Saisie) => ChampMontre<Saisie>[];
+  reprendre: (enregistre: Enregistre<Saisie>) => Saisie;
   enregistrer: (choisie: Saisie) => Promise<void>;
 }) {
   const choix = useRef<HTMLDivElement>(null);
@@ -188,8 +197,9 @@ function ChoixDuConflit<Saisie extends object>({
         bouton="Enregistrer ces choix"
         envoyer={(valeurs) => {
           const choisie = { ...mienne };
+          const reprise = reprendre(actuelle);
           for (const nom of aChoisir) {
-            if (valeurs[nom] === "actuelle") choisie[nom] = actuelle[nom];
+            if (valeurs[nom] === "actuelle") choisie[nom] = reprise[nom];
           }
           return enregistrer(choisie);
         }}
@@ -237,6 +247,7 @@ function Choix({
 }) {
   // Deux valeurs acceptées chacune de son côté peuvent être refusées ensemble.
   const refus = useRefus(nom);
+  const lignes = useRefusDesLignes(nom);
   const options = [
     ["mienne", "Votre valeur", mienne, garderMienne],
     ["actuelle", "Enregistré entre-temps", actuelle, !garderMienne],
@@ -261,6 +272,11 @@ function Choix({
         </label>
       ))}
       {refus && <p className="text-sm text-destructive">{refus.message}</p>}
+      {lignes.map(({ rang, message }) => (
+        <p key={`${String(rang)} ${message}`} className="text-sm text-destructive">
+          Ligne {rang} : {message}
+        </p>
+      ))}
     </fieldset>
   );
 }

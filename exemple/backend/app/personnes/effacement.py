@@ -156,10 +156,15 @@ async def _tout_vider(
     if not par_table.keys() <= connues.keys():
         return None
     fichiers: list[UUID] = []
-    # Ce que la page a reçu en ajoutant la fiche, gardé pour un envoi répété, a encore le nom.
-    await session.execute(_ENVOIS, {"ids": [id for _, id in voulues]})
     async with ouvrir_la_corbeille(session):
         await _dire(session, "oui")
+        elements = [
+            id
+            for table, ids in sorted(par_table.items())
+            for id in await _avancer_les_elements(session, connues[table], ids)
+        ]
+        # Ce que la page a reçu en ajoutant la fiche, gardé pour un envoi répété, a encore le nom.
+        await session.execute(_ENVOIS, {"ids": [*(id for _, id in voulues), *elements]})
         # Toujours dans le même ordre : deux personnes qui effacent les mêmes fiches s'attendraient.
         for table, ids in sorted(par_table.items()):
             fouille = connues[table]
@@ -170,6 +175,54 @@ async def _tout_vider(
                 await _oublier_les_noms(session, table, ids)
         await _dire(session, "")
     return fichiers
+
+
+async def _avancer_les_elements(
+    session: AsyncSession, fouille: Fouille, ids: Sequence[UUID]
+) -> list[UUID]:
+    """Fait avancer la version des éléments dont des lignes vont être vidées.
+
+    Une réservation ouverte ailleurs remettrait sinon le nom d'un passager : une ligne n'a pas de
+    version à elle. L'élément est pris avant ses lignes, dans l'ordre de « enregistrer »
+    (app/base/lignes.py) : l'un des deux gestes attendrait l'autre pour toujours.
+
+    Args:
+        session: Session de la base.
+        fouille: La table des fiches.
+        ids: Les fiches.
+
+    Returns:
+        Les éléments. Aucun si la table n'est pas une table de lignes.
+
+    Raises:
+        RefuseError: Une règle de leur table l'interdit.
+        DBAPIError: PostgreSQL n'a pas pu travailler.
+    """
+    if fouille.element is None:
+        return []
+    colonne, table = fouille.element
+    try:
+        async with sans_limite(session):
+            colonnes = await session.execute(_COLONNES, {"table": citer(table)})
+            versionnee = "version" in {c for c, *_ in colonnes}
+            change = "version = version + 1" if versionnee else "id = id"
+            # « order by … for update » : deux effacements qui ont des éléments en commun les
+            # prennent dans le même ordre. Un « update » seul n'en promet aucun.
+            avances = await session.scalars(
+                sa.text(
+                    f"with pris as materialized (select id from {citer(table)} where id in"  # noqa: S608
+                    f" (select {citer(colonne)} from {citer(fouille.table)}"
+                    " where id = any(cast(:ids as uuid[]))) order by id for update)"
+                    f" update {citer(table)} set {change} where id in (select id from pris)"
+                    " returning id"
+                ),
+                {"ids": [*ids]},
+            )
+            return [*avances]
+    except DBAPIError as erreur:
+        if _est_un_arret(erreur):
+            raise
+        raise RefuseError(fouille) from erreur
 
 
 async def _dire(session: AsyncSession, valeur: str) -> None:
@@ -183,6 +236,30 @@ async def _dire(session: AsyncSession, valeur: str) -> None:
         sa.text("select set_config(:reglage, :valeur, true)"),
         {"reglage": EFFACEMENT, "valeur": valeur},
     )
+
+
+def _code(erreur: DBAPIError) -> str:
+    """Lit le code que PostgreSQL donne à son erreur.
+
+    Args:
+        erreur: L'erreur.
+
+    Returns:
+        Le code, comme « 23505 ». « XX », celui d'une panne interne, s'il n'y en a pas.
+    """
+    return str(getattr(erreur.orig, "sqlstate", None) or "XX")
+
+
+def _est_un_arret(erreur: DBAPIError) -> bool:
+    """Distingue une panne de PostgreSQL du refus d'un module.
+
+    Args:
+        erreur: L'erreur reçue en changeant une fiche.
+
+    Returns:
+        Vrai si PostgreSQL n'a pas pu travailler : recommencer plus tard peut réussir.
+    """
+    return est_une_perte(erreur) or _code(erreur).startswith(_ARRETS)
 
 
 async def _essayer(session: AsyncSession, fouille: Fouille, ids: Sequence[UUID]) -> bool:
@@ -207,11 +284,10 @@ async def _essayer(session: AsyncSession, fouille: Fouille, ids: Sequence[UUID])
             async with sans_limite(session):
                 return await _vider(session, fouille, ids, distinguer=distinguer)
         except DBAPIError as erreur:
-            code = str(getattr(erreur.orig, "sqlstate", None) or "XX")
             # « _COLONNES » ne voit pas un index unique sur un calcul, comme lower(nom).
-            if code == _DOUBLON and not distinguer:
+            if _code(erreur) == _DOUBLON and not distinguer:
                 continue
-            if est_une_perte(erreur) or code.startswith(_ARRETS):
+            if _est_un_arret(erreur):
                 raise
             raise RefuseError(fouille) from erreur
     return False

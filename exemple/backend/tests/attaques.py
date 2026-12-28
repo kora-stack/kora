@@ -75,6 +75,9 @@ s'envoient, comme « x-fichiers: /api/factures/fichiers/scan »."""
 GENRE = "genre de"
 """Devant l'adresse d'un envoi, le genre de fichier que son champ accepte."""
 
+type Chemin = tuple[str, ...]
+"""Où est un champ dans une saisie : « ("client",) », ou « ("billets", "film") » pour une ligne."""
+
 NOM_DU_FICHIER = "X-Nom-Du-Fichier"
 """En-tête où la page écrit le nom du fichier qu'elle envoie."""
 
@@ -366,6 +369,11 @@ def _changer(corps: Any) -> Iterator[tuple[str, str, Any]]:  # noqa: ANN401
         for nom in [*champs, "champ_de_trop"]:
             for piege, valeur in VALEURS.items():
                 yield nom, piege, {**champs, nom: valeur}
+        for nom, lignes in champs.items():
+            # Chaque champ d'une ligne aussi, comme la place d'un billet.
+            if isinstance(lignes, list) and lignes and isinstance(lignes[0], dict):
+                for dedans, piege, change in _changer(cast("list[Any]", lignes)):
+                    yield f"{nom}.0.{dedans}", piege, {**champs, nom: change}
     else:
         for piege, valeur in VALEURS.items():
             yield "corps", piege, valeur
@@ -469,14 +477,36 @@ def _corps(operation: Operation, connues: Mapping[str, str] | None = None) -> An
         return RIEN
     montre = _montre(contrat, contenu)
     if isinstance(montre, dict):
+        montre = cast("dict[str, Any]", montre)
         for champ, liste in _designes(operation, LIEN).items():
-            if champ in montre and (element := (connues or {}).get(f"{LIEN} {liste}")):
-                montre[champ] = element
+            if element := (connues or {}).get(f"{LIEN} {liste}"):
+                _remplacer(montre, champ, element)
         for champ, adresse in _designes(operation, FICHIERS).items():
             # Un fichier inventé serait refusé, et la demande avec lui.
             envoye = (connues or {}).get(f"{FICHIERS} {adresse}")
-            montre[champ] = [envoye] if envoye else []
+            _remplacer(montre, champ, [envoye] if envoye else [])
     return cast("Any", montre)
+
+
+def _remplacer(corps: object, chemin: Chemin, valeur: object) -> None:
+    """Donne une valeur à un champ, dans chaque ligne s'il est dans une liste.
+
+    Args:
+        corps: L'exemple, changé sur place.
+        chemin: Où est le champ. Rien ne se passe s'il n'y est pas.
+        valeur: Sa valeur.
+    """
+    for ligne in cast("list[object]", corps) if isinstance(corps, list) else ():
+        _remplacer(ligne, chemin, valeur)
+    if not isinstance(corps, dict):
+        return
+    champs, (nom, *suite) = cast("dict[str, Any]", corps), chemin
+    if nom not in champs:
+        return
+    if suite:
+        _remplacer(champs[nom], (*suite,), valeur)
+    else:
+        champs[nom] = valeur
 
 
 def _recoit_un_fichier(operation: Operation) -> bool:
@@ -495,7 +525,7 @@ def _recoit_un_fichier(operation: Operation) -> bool:
     return any(forme.get("format") == "binary" for forme in formes)
 
 
-def _designes(operation: Operation, mot: str) -> dict[str, str]:
+def _designes(operation: Operation, mot: str) -> dict[Chemin, str]:
     """Cherche les champs qui désignent autre chose : un élément d'un autre module, des fichiers.
 
     Args:
@@ -503,15 +533,43 @@ def _designes(operation: Operation, mot: str) -> dict[str, str]:
         mot: LIEN ou FICHIERS.
 
     Returns:
-        L'adresse où se trouve ce qui est désigné, par nom de champ.
+        L'adresse où se trouve ce qui est désigné, pour chaque champ, ceux des lignes compris.
     """
     if "requestBody" not in operation.description:
         return {}
     contrat, corps = suivre(operation.contrat, operation.description["requestBody"])
     forme = corps.get("content", {}).get("application/json", {}).get("schema")
-    champs: Mapping[str, Any] = suivre(contrat, forme)[1].get("properties", {}) if forme else {}
-    # Une forme peut être « true », qui accepte tout.
-    return {nom: c[mot] for nom, c in champs.items() if c is not True and mot in c}
+    return dict(_chercher_le_mot(contrat, forme, mot)) if forme else {}
+
+
+def _chercher_le_mot(
+    contrat: str,
+    forme: Any,  # noqa: ANN401
+    mot: str,
+    debut: Chemin = (),
+) -> Iterator[tuple[Chemin, str]]:
+    """Cherche un mot dans les champs d'une forme, et dans ceux des lignes de ses listes.
+
+    Args:
+        contrat: Nom du contrat où est la forme.
+        forme: La forme. Elle peut être « true », qui accepte tout.
+        mot: LIEN ou FICHIERS.
+        debut: Où elle est dans la saisie. Une liste dans une liste n'est pas lue : aucune saisie
+            n'en a, et une forme peut se contenir elle-même.
+
+    Yields:
+        Chaque champ qui porte le mot, et ce que le mot dit.
+    """
+    if not isinstance(forme, Mapping):
+        return
+    contrat, forme = suivre(contrat, cast("Mapping[str, Any]", forme))
+    for nom, champ in forme.get("properties", {}).items():
+        if not isinstance(champ, Mapping):
+            continue
+        if mot in champ:
+            yield (*debut, nom), champ[mot]
+        elif not debut and "items" in champ:
+            yield from _chercher_le_mot(contrat, champ["items"], mot, (nom,))
 
 
 def _relier(

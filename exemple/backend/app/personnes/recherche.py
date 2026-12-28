@@ -61,19 +61,27 @@ class Fouille:
         table: Son nom.
         mots: Les mots de son module.
         nom: Colonne qui nomme une fiche, ou None si la personne ne peut pas la voir.
+        nommee_par_l_element: Vrai si « nom » est une colonne de l'élément. La première colonne de
+            la distribution d'un film est un acteur, donc un identifiant : le titre du film dit
+            mieux de quelle ligne il s'agit.
         colonnes: Colonnes personnelles qu'elle peut voir, avec leur type.
         fichiers: Champs de fichiers personnels qu'elle peut voir.
         reserves: Libellés de ceux qu'elle ne peut pas voir.
-        corbeille: Vrai si la table a une corbeille.
+        corbeille: Table qui dit si la fiche est supprimée : la sienne ou, pour une ligne, celle de
+            son élément. None s'il n'y a pas de corbeille.
+        element: Pour une table de lignes, comme les billets d'une réservation, la colonne qui
+            désigne l'élément et la table de celui-ci. None pour les autres.
     """
 
     table: str
     mots: Mots
     nom: str | None
+    nommee_par_l_element: bool
     colonnes: Mapping[str, str]
     fichiers: Sequence[str]
     reserves: Sequence[str]
-    corbeille: bool
+    corbeille: str | None
+    element: tuple[str, str] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,17 +147,27 @@ async def ou_chercher(session: AsyncSession, reserves: Collection[str]) -> list[
     Returns:
         Les tables, dans l'ordre des titres de leurs modules.
     """
+    toutes = await tables_suivies(session)
     suivies = {
-        table: suivie
-        for table, suivie in (await tables_suivies(session)).items()
-        if suivie.personnels or suivie.fichiers
+        table: suivie for table, suivie in toutes.items() if suivie.personnels or suivie.fichiers
     }
-    types: dict[str, dict[str, str]] = {table: {} for table in suivies}
-    for table, colonne, genre in await session.execute(_COLONNES, {"tables": [*suivies]}):
+    elements = {
+        table: (suivie.element, suivie.liens[suivie.element])
+        for table, suivie in suivies.items()
+        if suivie.element in suivie.liens
+    }
+    voisines = {de for _, de in elements.values()}
+    types: dict[str, dict[str, str]] = {table: {} for table in suivies.keys() | voisines}
+    for table, colonne, genre in await session.execute(_COLONNES, {"tables": [*types]}):
         types[table][colonne] = genre
     fouilles: list[Fouille] = []
     for table, suivie in suivies.items():
         mots = mots_de(table)
+        element = elements.get(table)
+        tenue = element[1] if element else table
+        un_lien = types[table].get(suivie.nom) == "uuid"
+        par_l_element = un_lien and tenue != table and tenue in toutes
+        source, nom = (tenue, toutes[tenue].nom) if par_l_element else (table, suivie.nom)
         caches = [
             champ
             for champ in (*suivie.personnels, *suivie.fichiers)
@@ -159,7 +177,8 @@ async def ou_chercher(session: AsyncSession, reserves: Collection[str]) -> list[
             Fouille(
                 table=table,
                 mots=mots,
-                nom=None if f"{table}.{suivie.nom}" in reserves else suivie.nom,
+                nom=None if f"{source}.{nom}" in reserves else nom,
+                nommee_par_l_element=par_l_element,
                 # Une colonne renommée depuis n'est plus dans la table : le test du projet le dit.
                 colonnes={
                     c: types[table][c]
@@ -168,7 +187,8 @@ async def ou_chercher(session: AsyncSession, reserves: Collection[str]) -> list[
                 },
                 fichiers=[c for c in suivie.fichiers if c not in caches],
                 reserves=[f"{mots.titre} : {mots.libelle(c)}" for c in caches],
-                corbeille="supprime_le" in types[table],
+                corbeille=tenue if "supprime_le" in types[tenue] else None,
+                element=element,
             )
         )
     return sorted(fouilles, key=lambda fouille: (fouille.mots.titre.casefold(), fouille.table))
@@ -371,7 +391,18 @@ async def _lire(
             " where f.element_id = e.id and f.champ = any(cast(:champs as text[])))"
         )
     nom = "null" if fouille.nom is None else f"e.{citer(fouille.nom)}::text"
+    if fouille.nom and fouille.element and fouille.nommee_par_l_element:
+        colonne, table = fouille.element
+        nom = (
+            f"(select p.{citer(fouille.nom)}::text from {citer(table)} p"  # noqa: S608
+            f" where p.id = e.{citer(colonne)})"
+        )
     supprimee = "e.supprime_le is not null" if fouille.corbeille else "false"
+    if fouille.corbeille and fouille.element:
+        supprimee = (
+            f"exists (select from {citer(fouille.corbeille)} p"
+            f" where p.id = e.{citer(fouille.element[0])} and p.supprime_le is not null)"
+        )
     requete = sa.text(
         f"select e.id, {nom}, {supprimee}{''.join(f', e.{n}' for n in noms)}"  # noqa: S608
         f" from {citer(fouille.table)} e cross join lateral (select public.kora_sans_accent("

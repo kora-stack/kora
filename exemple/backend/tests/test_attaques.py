@@ -24,6 +24,7 @@ from tests.attaques import (
     FICHIERS,
     LIEN,
     PEU_PROFONDE,
+    VALEURS,
     envoyer,
     exemple,
     existants,
@@ -175,6 +176,36 @@ def test_les_pieges_suivent_la_forme_du_corps(contenu: dict[str, Any], attendu: 
     recus = [json.loads(d.corps or b"") for d in pieges(operation) if "« " in d.piege]
     # L'exemple du contrat passe avant celui que la forme donnerait.
     assert (attendu or {"nom": "a\0b", "date": "2030-01-01"}) in recus
+
+
+def test_chaque_champ_d_une_ligne_est_attaque() -> None:
+    # Les billets d'une réservation. Sans lien vers un vrai film, tout serait refusé pour lui, et le
+    # code qui lit la place ne verrait aucun piège.
+    billet = {
+        "properties": {
+            "place": {"type": "string"},
+            "film": {"type": "string", "format": "uuid", LIEN: "/api/films"},
+        }
+    }
+    forme = {
+        "properties": {"numero": {"type": "string"}, "billets": {"type": "array", "items": billet}}
+    }
+    description = {"requestBody": {"content": {"application/json": {"schema": forme}}}}
+    operation = Operation("commun.yaml", "POST", "/api/reservations", description)
+    film = "0192f0c1-0000-7000-8000-000000000001"
+    demandes = {
+        demande.piege: json.loads(demande.corps or b"")
+        for demande in pieges(operation, {f"{LIEN} /api/films": film})
+        if "« " in demande.piege
+    }
+    recu = demandes["SQL qui efface, dans « billets.0.place »"]
+    assert recu["billets"][0]["place"] == VALEURS["SQL qui efface"]
+    assert recu["billets"][0]["film"] == film
+    assert "SQL qui efface, dans « billets.0.film »" in demandes
+    assert "SQL qui efface, dans « billets.0.champ_de_trop »" in demandes
+    # La liste entière reste piégée elle aussi, et les autres champs avec de vrais billets.
+    assert demandes["SQL qui efface, dans « billets »"]["billets"] == VALEURS["SQL qui efface"]
+    assert demandes["SQL qui efface, dans « numero »"]["billets"][0]["film"] == film
 
 
 def test_chaque_demande_est_un_nouvel_envoi() -> None:

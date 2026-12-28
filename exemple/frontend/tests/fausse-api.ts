@@ -1,5 +1,5 @@
 /** Fausse API et fausse adresse, communes aux tests des pages. */
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import type { Suivi } from "@/contrats/commun";
@@ -115,13 +115,33 @@ export function visiter(adresse: string) {
 }
 
 /**
+ * Donne l'endroit où chercher un champ.
+ *
+ * @param dans - Titre de la ligne qui le contient, comme « Billet 1 ». Absent : toute la page.
+ * @returns De quoi y chercher.
+ */
+const cadre = (dans?: string) =>
+  dans === undefined ? screen : within(screen.getByRole("group", { name: dans }));
+
+/**
  * Remplit un champ.
  *
  * @param libelle - Texte de son libellé.
  * @param valeur - Ce qu'on y tape.
+ * @param dans - Titre de la ligne qui le contient, comme « Billet 1 » : chaque ligne a les mêmes champs.
  */
-export function remplir(libelle: string, valeur: string) {
-  fireEvent.change(screen.getByLabelText(libelle), { target: { value: valeur } });
+export function remplir(libelle: string, valeur: string, dans?: string) {
+  fireEvent.change(cadre(dans).getByLabelText(libelle), { target: { value: valeur } });
+}
+
+/**
+ * Coche ou décoche une case.
+ *
+ * @param libelle - Texte de son libellé.
+ * @param dans - Comme pour {@link remplir}.
+ */
+export function cocher(libelle: string, dans?: string) {
+  fireEvent.click(cadre(dans).getByLabelText(libelle));
 }
 
 /**
@@ -145,9 +165,10 @@ export function proposer(adresse: string, recherche: string, elements: object[])
  *
  * @param libelle - Texte de son libellé.
  * @param nom - Nom de l'élément, ou son début. {@link proposer} l'a préparé, sans recherche.
+ * @param dans - Comme pour {@link remplir}.
  */
-export async function choisirLien(libelle: string, nom: string | RegExp) {
-  fireEvent.click(screen.getByLabelText(libelle));
+export async function choisirLien(libelle: string, nom: string | RegExp, dans?: string) {
+  fireEvent.click(cadre(dans).getByLabelText(libelle));
   fireEvent.click(await screen.findByRole("option", { name: nom }));
 }
 

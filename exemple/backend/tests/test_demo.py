@@ -45,6 +45,9 @@ REFUSES: set[str] = set()
 """Fins de numéro que le module des factures refuse. « tous » les refuse tous, « faute » s'arrête
 sur une faute du code."""
 
+ARTICLES: list[dict[str, Any]] = []
+"""Lignes reçues par le module des factures, qui ne les enregistre pas."""
+
 
 class ClientDEssai(Jetable, Modele):
     """Un client.
@@ -89,6 +92,15 @@ class ClientSaisi(Forme):
     nom: str
 
 
+class ArticleSaisi(Forme):
+    """Une ligne d'une facture, à remplir."""
+
+    id: UUID | None
+    produit: str
+    genre: Statut
+    payeur: UUID
+
+
 class FactureSaisie(Forme):
     """Une facture, à remplir."""
 
@@ -96,6 +108,7 @@ class FactureSaisie(Forme):
     client: UUID
     statut: Statut
     montant: Decimal
+    articles: list[ArticleSaisi]
 
 
 class Ajoute(Forme):
@@ -125,6 +138,23 @@ FICHES: dict[str, Any] = {
                 "precision": "Brouillon,Réglée",
             },
             {"libelle": "Montant", "nom": "montant", "type": "argent"},
+        ],
+        "lignes": [
+            {
+                "titre": "Articles",
+                "identifiant": "articles",
+                "element": "un article",
+                "champs": [
+                    {"libelle": "Produit", "nom": "produit", "type": "texte"},
+                    {"libelle": "Genre", "nom": "genre", "type": "choix", "precision": "A,B"},
+                    {
+                        "libelle": "Payeur",
+                        "nom": "payeur",
+                        "type": "lien",
+                        "precision": "essai-clients",
+                    },
+                ],
+            }
         ],
     },
     "essai_clients": {
@@ -180,6 +210,7 @@ def module(titre: str, table: type[ClientDEssai | FactureDEssai], saisie: type[F
             RuntimeError: REFUSES contient « faute ».
         """
         champs = recue.model_dump()
+        ARTICLES.extend(champs.pop("articles", ()))
         if "numero" in champs and REFUSES & {"tous", champs["numero"][-3:]}:
             raise SaisieRefuseeError({"montant": "Le montant dépasse le plafond."})
         if "numero" in champs and "faute" in REFUSES:
@@ -383,6 +414,7 @@ def test_les_modules_viennent_apres_ceux_qu_ils_designent(projet: Path) -> None:
 
 
 def test_remplir_puis_effacer(projet: Path, base_a_jour: Adresses) -> None:
+    ARTICLES.clear()
     client = dans_la_base(base_a_jour, inscrire)
     a_moi = dans_la_base(base_a_jour, lambda b: ajouter(b, client, ClientDEssai(nom="À moi")))
 
@@ -395,6 +427,10 @@ def test_remplir_puis_effacer(projet: Path, base_a_jour: Adresses) -> None:
     assert {f.statut for f in factures} <= set(Statut)
     # Aucune ne s'accroche à un vrai client, et chacune a un auteur.
     assert a_moi not in {f.client for f in factures}
+    assert len(ARTICLES) >= 5
+    assert {article["payeur"] for article in ARTICLES} <= {
+        c.id for c in dans_la_base(base_a_jour, lambda b: lire(b, client, ClientDEssai))
+    } - {a_moi}
     assert None not in {f.ajoute_par for f in factures}
     # La session de la commande ne reste pas dans « Mon compte ».
     assert dans_la_base(base_a_jour, lambda b: lire(b, client, SessionOuverte)) == []

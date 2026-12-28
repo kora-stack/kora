@@ -3,6 +3,7 @@
 import datetime
 import re
 from decimal import Decimal
+from typing import cast
 
 import pytest
 
@@ -97,6 +98,32 @@ def test_un_lien_designe_ce_qui_existe() -> None:
     assert set(valeurs(Champ("x", "Client", "lien", cible="clients"))) == {"a", "b"}
     vide = valeurs(Champ("x", "Médecin", "lien", facultatif=True, cible="medecins"))
     assert set(vide) == {None}
+
+
+def test_les_lignes_ont_leurs_propres_valeurs() -> None:
+    place = Champ("place", "Place", "texte")
+    film = Champ("film", "Film", "lien", cible="clients")
+    lignes = Champ("x", "Billets", "lignes", element="un billet", champs=(place, film))
+    par_element = cast("list[list[dict[str, object]]]", valeurs(lignes))
+    # Une à trois par élément, toutes neuves et toutes différentes.
+    assert {len(billets) for billets in par_element} == {1, 2, 3}
+    billets = [billet for billets in par_element for billet in billets]
+    assert {billet["id"] for billet in billets} == {None}
+    assert {billet["film"] for billet in billets} == {"a", "b"}
+    assert len({billet["place"] for billet in billets}) == len(billets)
+    # Les autres champs reçoivent ce qu'ils auraient eu sans elles.
+    tirages = [Tirage("a", "une vente", JOUR) for _ in range(2)]
+    seul, suivi = (
+        [t.element_numero(n, champs, {"clients": ["a"]})["place"] for n in range(1, 9)]
+        for t, champs in zip(tirages, ([place], [lignes, place]), strict=True)
+    )
+    assert seul == suivi
+
+
+def test_une_ligne_sans_rien_a_designer_ne_s_invente_pas() -> None:
+    film = Champ("film", "Film", "lien", cible="films")
+    lignes = Champ("x", "Billets", "lignes", element="un billet", champs=(film,))
+    assert valeurs(lignes) == [[]] * 40
 
 
 def test_les_memes_valeurs_reviennent_et_un_module_ne_change_pas_les_autres() -> None:

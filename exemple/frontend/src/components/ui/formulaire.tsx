@@ -25,6 +25,17 @@ const Refus = createContext<ErreurApi | undefined>(undefined);
 /** De quoi garder la saisie, pour un champ que le formulaire ne voit pas changer. */
 const Garde = createContext<() => void>(() => undefined);
 
+/** De quoi oublier l'erreur du dernier envoi, quand un champ refusé change de place. */
+const Oubli = createContext<() => void>(() => undefined);
+
+/**
+ * Valeurs qu'un brouillon vient de rendre au formulaire. Un champ qui en contient d'autres, comme
+ * `ChampLignes`, y lit combien en afficher.
+ */
+export const Retrouve = createContext<readonly [nom: string, valeur: string][] | undefined>(
+  undefined,
+);
+
 /** Saisie gardée tant qu'elle n'est pas enregistrée. `useBrouillon` la prépare. */
 export interface Brouillon {
   /** Ce qui avait été tapé, avec le numéro de l'envoi s'il était déjà parti. */
@@ -159,6 +170,11 @@ export function Formulaire({
     );
   }
 
+  /** Oublie l'erreur du dernier envoi. */
+  function oublier() {
+    setErreur(undefined);
+  }
+
   /** Remet le formulaire comme au départ. */
   function repartir() {
     if (enCours.current) return;
@@ -220,7 +236,11 @@ export function Formulaire({
     >
       {retrouve && <Alerte>Votre saisie a été retrouvée.</Alerte>}
       <Garde value={garder}>
-        <Refus value={erreur}>{children}</Refus>
+        <Oubli value={oublier}>
+          <Retrouve value={retrouve?.valeurs}>
+            <Refus value={erreur}>{children}</Refus>
+          </Retrouve>
+        </Oubli>
       </Garde>
       {erreur && <Alerte genre="erreur">{erreur.message}</Alerte>}
       {/* Pendant l'envoi, « disabled » ferait perdre sa place à qui navigue au clavier. */}
@@ -242,14 +262,31 @@ export function Formulaire({
  *
  * Pour un champ que {@link Champ} ne sait pas faire. À appeler sous `Formulaire`.
  *
- * @param nom - Nom du champ. Pour celui d'une liste, sa place : « etapes.1.nom ».
+ * @param nom - Nom du champ. Pour celui d'une liste, toute sa place : « billets.1.prix ».
  * @returns L'erreur, ou `undefined` s'il convient.
  */
 export function useRefus(nom: string) {
-  // L'API nomme un champ par sa place : « body.mot_de_passe ».
+  // L'API dit aussi où était le champ : « body.mot_de_passe ». La fin seule ne suffit pas :
+  // « body.billets.0.prix » n'est pas le prix de la réservation.
   return useContext(Refus)?.probleme?.erreurs?.find(
-    ({ champ }) => champ === nom || champ.endsWith(`.${nom}`),
+    ({ champ }) => champ.replace(/^(?:body|query|path)\./, "") === nom,
   );
+}
+
+/**
+ * Trouve ce que le dernier envoi reproche aux lignes d'une liste.
+ *
+ * Pour un écran qui montre la liste d'un bloc, sans un champ par valeur. À appeler sous
+ * `Formulaire`.
+ *
+ * @param nom - Nom de la liste, comme « billets ».
+ * @returns Chaque reproche, avec le rang de sa ligne à partir de 1. « billets.0.prix » : la ligne 1.
+ */
+export function useRefusDesLignes(nom: string) {
+  return (useContext(Refus)?.probleme?.erreurs ?? []).flatMap(({ champ, message }) => {
+    const [liste, rang] = champ.replace(/^body\./, "").split(".");
+    return liste === nom && /^\d+$/.test(rang ?? "") ? [{ rang: Number(rang) + 1, message }] : [];
+  });
 }
 
 /**
@@ -260,6 +297,16 @@ export function useRefus(nom: string) {
  */
 export function useGarde() {
   return useContext(Garde);
+}
+
+/**
+ * Donne de quoi oublier l'erreur du dernier envoi. À appeler sous `Formulaire`, par un champ qui
+ * retire une ligne : l'erreur porte son numéro, et se montrerait sous la suivante.
+ *
+ * @returns La fonction à appeler avant de retirer la ligne.
+ */
+export function useOubli() {
+  return useContext(Oubli);
 }
 
 /** Ce qui relie un champ à son libellé, à son erreur et à son aide. */

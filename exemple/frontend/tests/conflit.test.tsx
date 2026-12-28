@@ -219,4 +219,19 @@ describe("useModification", () => {
     expect(await screen.findByText("Déjà prise.")).toBeDefined();
     expect(screen.getByRole("group", { name: "Salle" }).textContent).toContain("Déjà prise.");
   });
+
+  it("dit quelle ligne d'une liste est refusée", async () => {
+    // Les billets d'une réservation se choisissent d'un bloc : aucun champ ne porte « salle.1.film ».
+    essai.reponses[`GET ${ADRESSE}`] = json({ ...LU, version: 2, salle: "C" });
+    essai.reponses[`PUT ${ADRESSE}?version=2`] = refus(422, "Un champ ne convient pas.", {
+      erreurs: [
+        { champ: "body.salle.1.film", message: "Ce film n'existe plus." },
+        { champ: "body.salles.0.film", message: "Rien à voir." },
+      ],
+    });
+    await cliquer("Enregistrer");
+    await cliquer("Enregistrer ces choix");
+    expect(await screen.findByText("Ligne 2 : Ce film n'existe plus.")).toBeDefined();
+    expect(screen.queryByText(/Rien à voir/)).toBeNull();
+  });
 });

@@ -691,3 +691,24 @@ def test_les_mots_d_un_module_viennent_de_sa_fiche(
     assert (lus.ecrire("x", True), lus.ecrire("x", 12500)) == ("oui", "12\u00a0500")
     assert mots.mots_de("fait_a_la_main").titre == "Fait a la main"
     mots.mots_de.cache_clear()
+
+
+def test_les_lignes_d_un_module_ont_ses_mots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mots, "_MODULES", tmp_path)
+    passagers = {
+        "titre": "Passagers",
+        "identifiant": "passagers-du-car",
+        "champs": [{"libelle": "Téléphone", "nom": "telephone", "type": "texte"}],
+    }
+    for nom, contenu in (
+        ("abime", "{"),
+        ("voyages", json.dumps({"titre": "Voyages", "champs": [], "lignes": [passagers]})),
+    ):
+        (tmp_path / nom).mkdir()
+        (tmp_path / nom / "module.json").write_text(contenu, encoding="utf-8")
+    mots.mots_de.cache_clear()
+    lus = mots.mots_de("passagers_du_car")
+    assert (lus.titre, lus.libelle("telephone")) == ("Voyages, passagers", "Téléphone")
+    mots.mots_de.cache_clear()

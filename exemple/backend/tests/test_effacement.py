@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.base.audit import cacher_au_journal, tenir_le_journal
 from app.base.connexion import Base
 from app.base.corbeille import jeter, ouvrir_la_corbeille
+from app.base.lignes import creer_les_lignes
 from app.base.portees import sans_limite
 from app.base.tables import creer_table_du_client
 from app.base.verrous import VerrouilleError
@@ -699,6 +700,119 @@ def test_l_application_ne_defait_pas_la_liste(scene: Scene, chef: TestClient) ->
     for ordre in ("delete from kora.effacements", "select * from kora.effacements"):
         with pytest.raises(DBAPIError, match="permission denied"):
             lire(scene, ordre)
+
+
+def test_les_lignes_d_un_element_s_effacent_aussi(scene: Scene, chef: TestClient) -> None:
+    fatou, visite = inscrire(scene, "Fatou Diop"), uuid7()
+
+    def creer() -> None:
+        """Crée les visites d'un patient, dont une nomme son accompagnant."""
+        creer_les_lignes(
+            "essai_visites",
+            sa.Column("motif", sa.Text, nullable=False),
+            sa.Column("accompagnant", sa.Text),
+            de=PATIENTS,
+        )
+        tenir_le_journal(
+            "essai_visites",
+            nom="motif",
+            element="element_id",
+            ignores=("rang",),
+            personnels=("accompagnant",),
+        )
+        op.execute(f"select set_config('kora.tenant', '{scene.acme}', true)")
+        op.execute(
+            "insert into essai_visites (id, element_id, rang, motif, accompagnant)"  # noqa: S608
+            f" values ('{visite}', '{fatou}', 0, 'Contrôle', 'Issa Koné')"
+        )
+
+    async def supprimer(base: Base) -> None:
+        """Met la fiche du patient à la corbeille.
+
+        Args:
+            base: La base ouverte.
+        """
+        async with base.session(scene.acme) as session:
+            await jeter(session, Patient, fatou, 1)
+
+    jouer(scene.adresses, creer)
+    [fiche] = chercher(chef, "issa")["fiches"]
+    assert (fiche["source"], fiche["id"], fiche["supprimee"]) == (
+        "essai_visites",
+        str(visite),
+        False,
+    )
+    # Une ligne est dans la corbeille avec son élément.
+    scene.faire(supprimer)
+    assert [f["supprimee"] for f in chercher(chef, "issa")["fiches"]] == [True]
+    assert effacer(chef, ("essai_visites", visite)).status_code == 200
+    assert lire(scene, "select motif, accompagnant from essai_visites") == [("Contrôle", None)]
+    # La fiche du patient, ouverte ailleurs, ne remettra pas ce nom : sa version a changé.
+    assert lire(scene, f"select nom, version from {PATIENTS}") == [("Fatou Diop", 3)]  # noqa: S608
+
+
+def test_une_ligne_nommee_par_un_lien_porte_le_nom_de_son_element(
+    scene: Scene, chef: TestClient
+) -> None:
+    fatou, suivi = inscrire(scene, "Fatou Diop"), uuid7()
+
+    def creer() -> None:
+        """Crée les suivis d'un patient : le médecin d'abord, donc un identifiant."""
+        creer_les_lignes(
+            "essai_suivis",
+            sa.Column("medecin", sa.Uuid, nullable=False),
+            sa.Column("contact", sa.Text),
+            de=PATIENTS,
+        )
+        tenir_le_journal(
+            "essai_suivis",
+            nom="medecin",
+            element="element_id",
+            ignores=("rang",),
+            personnels=("contact",),
+        )
+        op.execute(f"select set_config('kora.tenant', '{scene.acme}', true)")
+        op.execute(
+            "insert into essai_suivis (id, element_id, rang, medecin, contact)"  # noqa: S608
+            f" values ('{suivi}', '{fatou}', 0, '{uuid7()}', 'Issa Koné')"
+        )
+
+    jouer(scene.adresses, creer)
+    assert [(f["id"], f["nom"]) for f in chercher(chef, "issa")["fiches"]] == [
+        (str(suivi), "Fatou Diop")
+    ]
+
+
+def test_le_refus_de_l_element_d_une_ligne_se_dit(scene: Scene, chef: TestClient) -> None:
+    fatou, visite = inscrire(scene, "Fatou Diop"), uuid7()
+
+    def creer() -> None:
+        """Crée une visite, puis ferme les patients à tout changement."""
+        creer_les_lignes("essai_visites", sa.Column("accompagnant", sa.Text), de=PATIENTS)
+        tenir_le_journal(
+            "essai_visites",
+            nom="accompagnant",
+            element="element_id",
+            ignores=("rang",),
+            personnels=("accompagnant",),
+        )
+        op.execute(f"select set_config('kora.tenant', '{scene.acme}', true)")
+        op.execute(
+            "insert into essai_visites (id, element_id, rang, accompagnant)"  # noqa: S608
+            f" values ('{visite}', '{fatou}', 0, 'Issa Koné')"
+        )
+        op.execute(
+            "create function essai_ferme() returns trigger language plpgsql as"
+            " $$ begin raise exception 'dossier clos'; end $$"
+        )
+        op.execute(
+            f"create trigger essai_ferme before update on {PATIENTS}"
+            " for each row execute function essai_ferme()"
+        )
+
+    jouer(scene.adresses, creer)
+    assert effacer(chef, ("essai_visites", visite)).status_code == 409
+    assert lire(scene, "select accompagnant from essai_visites") == [("Issa Koné",)]
 
 
 def test_une_table_sans_version_ni_corbeille(scene: Scene, chef: TestClient) -> None:

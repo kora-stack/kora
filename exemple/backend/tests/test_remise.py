@@ -7,7 +7,7 @@ import time
 from collections.abc import Awaitable, Callable, Generator, Iterator
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid7
 
 import pytest
 import sqlalchemy as sa
@@ -26,6 +26,7 @@ from app.base.connexion import (
     ClientFermeError,
     cle_de_fermeture,
 )
+from app.base.lignes import creer_les_lignes
 from app.base.tables import creer_table_du_client
 from app.droits.modeles import ADMINISTRATEUR
 from app.fichiers.rangement import RangementIndisponibleError
@@ -339,6 +340,34 @@ def test_des_tables_qui_se_citent_l_une_l_autre(scene: Scene, essai: Adresses) -
     )
     remettre(scene, essai)
     assert lire(scene, salles) == avant
+    assert len(avant) == 2
+
+
+def test_les_lignes_d_un_element_reviennent_meme_de_la_corbeille(
+    scene: Scene, essai: Adresses
+) -> None:
+    def creer() -> None:
+        """Crée les visites d'un patient, une table de lignes."""
+        creer_les_lignes("essai_visites", sa.Column("motif", sa.Text), de=PATIENTS)
+
+    for adresses in (scene.adresses, essai):
+        jouer(adresses, creer)
+    for rang, nom in enumerate(("Fatou Diop", "Issa Koné")):
+        chez(
+            scene,
+            scene.acme,
+            "insert into essai_visites (id, element_id, rang, motif)"  # noqa: S608
+            f" values ('{uuid7()}', '{inscrire(scene, nom)}', {rang}, 'Contrôle de {nom}')",
+        )
+    lignes = "select id, element_id, rang, motif from essai_visites order by id"
+    avant = lire(scene, lignes)
+    # Les visites d'un patient supprimé se cachent avec lui : la remise doit pourtant les prendre.
+    jete = f"update {PATIENTS} set supprime_le = now() where nom = 'Issa Koné'"  # noqa: S608
+    chez(scene, scene.acme, jete)
+    sauvegarder(scene, essai)
+    chez(scene, scene.acme, "update essai_visites set motif = 'Perdu'")
+    remettre(scene, essai)
+    assert lire(scene, lignes) == avant
     assert len(avant) == 2
 
 

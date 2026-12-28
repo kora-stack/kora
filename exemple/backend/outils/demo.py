@@ -76,13 +76,18 @@ class ModuleAExemples:
         identifiant: Son nom dans l'adresse de l'API, comme « bons-de-commande ».
         titre: Son nom à l'écran.
         element: Nom d'un élément, comme « un bon de commande ».
-        champs: Ses champs.
+        champs: Ses champs. Ses lignes, comme les billets d'une réservation, en sont un aussi.
     """
 
     identifiant: str
     titre: str
     element: str
     champs: tuple[Champ, ...]
+
+    @property
+    def cibles(self) -> set[str]:
+        """Identifiants des modules que désignent ses champs, et ceux de ses lignes."""
+        return {c.cible for champ in self.champs for c in (champ, *champ.champs) if c.cible}
 
     @property
     def table(self) -> str:
@@ -375,7 +380,7 @@ def lire_les_modules(racine: Path) -> tuple[list[ModuleAExemples], list[str]]:
             ) from erreur
         lus[module.identifiant] = module
     ordre = TopologicalSorter(
-        {nom: [c.cible for c in module.champs if c.cible in lus] for nom, module in lus.items()}
+        {nom: sorted(module.cibles & lus.keys()) for nom, module in lus.items()}
     )
     try:
         return [lus[nom] for nom in ordre.static_order()], sans_description
@@ -400,16 +405,40 @@ def _lire_la_fiche(dit: dict[str, Any]) -> ModuleAExemples:
         dit["identifiant"],
         dit["titre"],
         dit["element"],
-        tuple(
-            Champ(
-                champ["nom"],
-                champ["libelle"],
-                champ["type"],
-                facultatif=champ.get("facultatif", False),
-                cible=champ.get("precision", "") if champ["type"] == "lien" else "",
-            )
-            for champ in dit["champs"]
+        (
+            *_lire_les_champs(dit["champs"]),
+            *(
+                Champ(
+                    lignes["identifiant"].replace("-", "_"),
+                    lignes["titre"],
+                    "lignes",
+                    element=lignes["element"],
+                    champs=_lire_les_champs(lignes["champs"]),
+                )
+                for lignes in dit.get("lignes", ())
+            ),
         ),
+    )
+
+
+def _lire_les_champs(dits: Sequence[dict[str, Any]]) -> tuple[Champ, ...]:
+    """Lit les champs d'un module, ou ceux de ses lignes.
+
+    Args:
+        dits: Ce que module.json dit de chacun.
+
+    Returns:
+        Les champs, sans les codes des choix.
+    """
+    return tuple(
+        Champ(
+            champ["nom"],
+            champ["libelle"],
+            champ["type"],
+            facultatif=champ.get("facultatif", False),
+            cible=champ.get("precision", "") if champ["type"] == "lien" else "",
+        )
+        for champ in dits
     )
 
 
@@ -468,8 +497,8 @@ def _remplir_un_module(visite: Visite, module: ModuleAExemples, nombre: int, fai
     fait.presents = len(elements)
     if len(elements) >= nombre:
         return
-    champs = [replace(c, codes=_codes(visite.api, module, c)) for c in module.champs]
-    liens = {c.cible: _a_designer(visite, c.cible) for c in champs if c.cible}
+    champs = _avec_leurs_codes(visite.api, module)
+    liens = {cible: _a_designer(visite, cible) for cible in module.cibles}
     for champ in champs:
         if champ.cible and not champ.facultatif and not liens[champ.cible]:
             fait.raison = (
@@ -499,19 +528,16 @@ def _remplir_un_module(visite: Visite, module: ModuleAExemples, nombre: int, fai
         fait.raison = ""
 
 
-def _codes(api: FastAPI, module: ModuleAExemples, champ: Champ) -> tuple[str, ...]:
-    """Lit dans l'API les valeurs qu'un choix admet.
+def _avec_leurs_codes(api: FastAPI, module: ModuleAExemples) -> list[Champ]:
+    """Lit dans l'API les valeurs que chaque choix admet.
 
     Args:
         api: L'API.
         module: Le module.
-        champ: Un de ses champs.
 
     Returns:
-        Les codes, ou rien si le champ n'est pas un choix.
+        Les champs du module. Ses choix, et ceux de ses lignes, ont leurs codes.
     """
-    if champ.type != "choix":
-        return ()
     decrite = api.openapi()
 
     def deplier(schema: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -531,8 +557,28 @@ def _codes(api: FastAPI, module: ModuleAExemples, champ: Champ) -> tuple[str, ..
         return schema
 
     corps = decrite["paths"][f"/api/{module.identifiant}"]["post"]["requestBody"]["content"]
-    saisie = deplier(corps["application/json"]["schema"])
-    return tuple(deplier(saisie["properties"][champ.nom]).get("enum", ()))
+
+    def completer(champs: Sequence[Champ], schema: Mapping[str, Any]) -> list[Champ]:
+        """Donne leurs codes à des champs.
+
+        Args:
+            champs: Les champs.
+            schema: Description de la saisie qui les contient.
+
+        Returns:
+            Les champs, dans le même ordre.
+        """
+        proprietes = deplier(schema).get("properties", {})
+        return [
+            replace(champ, codes=tuple(deplier(proprietes[champ.nom]).get("enum", ())))
+            if champ.type == "choix"
+            else replace(champ, champs=completer(champ.champs, proprietes[champ.nom]["items"]))
+            if champ.type == "lignes"
+            else champ
+            for champ in champs
+        ]
+
+    return completer(module.champs, corps["application/json"]["schema"])
 
 
 def _a_designer(visite: Visite, cible: str) -> list[str]:
@@ -570,7 +616,8 @@ def _dire_le_refus(reponse: Response, champs: Sequence[Champ]) -> str:
             "Son code s'arrête sur une erreur : ajoutez un élément dans la page, et « kora dev » "
             "dira laquelle."
         )
-    libelles = {champ.nom: champ.libelle for champ in champs}
+    # Un champ d'une ligne, « billets.0.place », se dit par son propre nom.
+    libelles = {c.nom: c.libelle for champ in champs for c in (*champ.champs, champ)}
     try:
         probleme = reponse.json()
         erreurs = [

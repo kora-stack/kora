@@ -214,7 +214,7 @@ class Ecran:
             return dedans
         return cibles
 
-    def remplir(self, saisie: Mapping[str, str]) -> None:
+    def remplir(self, saisie: Mapping[str, str], dans: str = "") -> None:
         """Remplit des champs.
 
         Args:
@@ -223,14 +223,17 @@ class Ecran:
                 Une liste vaut le texte du choix. Un lien vaut le nom de l'élément, qui
                 existe déjà. Des fichiers valent leurs noms, « page 1.pdf, page 2.pdf » : leur
                 contenu est inventé.
+            dans: Titre de la ligne qui les contient, comme « Billet 1 » : chaque ligne d'un
+                élément a les mêmes champs. Sans rien, toute la page.
 
         Raises:
             AssertionError: Aucun champ ne porte ce nom, ou plusieurs.
         """
         __tracebackhide__ = True
+        cadre = self.page.get_by_role("group", name=dans, exact=True) if dans else self.page
         for nom, valeur in saisie.items():
             # Une liste ou une fenêtre peut porter le même nom qu'un champ.
-            champ = self.page.locator("input, select, textarea").and_(
+            champ = cadre.locator("input, select, textarea").and_(
                 self.page.get_by_label(nom, exact=True).or_(
                     self.page.get_by_label(f"{nom} (facultatif)", exact=True)
                 )

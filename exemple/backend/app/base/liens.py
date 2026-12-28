@@ -31,6 +31,9 @@ from app.base.modeles import Jetable
 from app.base.tables import NOMMER
 from app.saisie import SaisieRefuseeError
 
+type Trouver = Callable[[AsyncSession, UUID], Awaitable[object | None]]
+"""« trouver » d'un module : un de ses éléments, ou None."""
+
 type Nommer = Callable[[AsyncSession, Collection[UUID]], Awaitable[Mapping[UUID, str]]]
 """« nommer » d'un module : les noms de ses éléments, par identifiant."""
 
@@ -53,7 +56,7 @@ class Lien:
         droit: Droit qu'il faut avoir pour en choisir un, comme « clients.lire ».
     """
 
-    trouver: Callable[[AsyncSession, UUID], Awaitable[object | None]]
+    trouver: Trouver
     nommer: Nommer
     droit: str
 

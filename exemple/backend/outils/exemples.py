@@ -13,6 +13,9 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
+LIGNES_AU_PLUS = 3
+"""Lignes qu'un élément inventé reçoit, au plus : comme les billets d'une réservation."""
+
 PRENOMS = (
     "Awa", "Koffi", "Aminata", "Yao", "Mariam", "Issa", "Adjoua", "Moussa", "Fatou", "Kouassi",
     "Thérèse", "Ibrahim", "Akissi", "Seydou", "Rokia", "Jean-Marc", "Nafissatou", "Didier",
@@ -91,6 +94,8 @@ class Champ:
         facultatif: Vrai s'il peut rester vide.
         codes: Pour un choix, les valeurs que le contrat admet.
         cible: Pour un lien, l'identifiant du module désigné.
+        element: Pour des lignes, le nom d'une seule, comme « un billet ». Leur type est « lignes ».
+        champs: Pour des lignes, les champs de chacune.
     """
 
     nom: str
@@ -99,6 +104,8 @@ class Champ:
     facultatif: bool = False
     codes: Sequence[str] = ()
     cible: str = ""
+    element: str = ""
+    champs: Sequence[Champ] = ()
 
 
 @dataclass
@@ -200,6 +207,8 @@ class Tirage:
             La valeur, en JSON. « null » pour un champ facultatif laissé vide, une liste vide pour
             un champ de fichiers.
         """
+        if champ.type == "lignes":
+            return self._lignes(champ, rang, debut, liens)
         if champ.type == "fichier":
             # Un exemple n'en joint aucun : inventé, un scan ne ressemblerait à rien.
             return list[str]()
@@ -226,6 +235,34 @@ class Tirage:
                 return "\n".join(hasard.sample(PHRASES, 2))
             case _:
                 return self._texte(champ, dit, rang, personne, debut.year)
+
+    def _lignes(
+        self, champ: Champ, rang: int, debut: datetime.date, liens: Mapping[str, Sequence[str]]
+    ) -> list[dict[str, object]]:
+        """Remplit les lignes d'un élément, comme les billets d'une réservation.
+
+        Args:
+            champ: Ce qui les décrit.
+            rang: Numéro de l'élément.
+            debut: Date de l'élément, et de ses lignes.
+            liens: Identifiants que leurs liens peuvent désigner.
+
+        Returns:
+            Les lignes, neuves. Aucune si un lien obligatoire n'a rien à désigner.
+        """
+        if any(
+            c.type == "lien" and not c.facultatif and not liens.get(c.cible) for c in champ.champs
+        ):
+            return []
+        # Une suite à part : ajouter des lignes à un module ne change pas le reste de ses exemples.
+        suite = f"{self.module}.{champ.nom}"
+        nombre = random.Random(f"{suite}.{rang}").randint(1, LIGNES_AU_PLUS)  # noqa: S311
+        premier = (rang - 1) * LIGNES_AU_PLUS + 1
+        return [
+            {"id": None}
+            | Tirage(f"{suite}.{n}", champ.element, debut, n).element_numero(n, champ.champs, liens)
+            for n in range(premier, premier + nombre)
+        ]
 
     def _argent(self, dit: str) -> int:
         """Choisit une somme ronde.

@@ -8,6 +8,7 @@ import type { ErreurDeChamp, Suivi } from "@/contrats/commun";
 import { ErreurApi } from "@/lib/api";
 import { lireFichiers, nomDeLEnvoi, PAS_PARTI } from "@/lib/fichiers";
 import { nomDuLien, retenirNom } from "@/lib/liens";
+import { lireLignes } from "@/lib/lignes";
 
 /** Ce que devient chaque genre de champ. Avec « ? », il peut rester vide. */
 interface Genres {
@@ -28,18 +29,53 @@ interface Genres {
 /** Valeurs d'un choix, et leur nom à l'écran : `choix.ts` d'un module en contient. */
 type Noms = Readonly<Record<string, string>>;
 
-/** Ce que l'on attend d'un champ : son genre, ou la liste où il se choisit. */
-type Attendu = keyof Genres | Noms | readonly [Noms, "?"];
+/** Ce que l'on attend d'un champ simple : son genre, ou la liste où il se choisit. */
+type Simple = keyof Genres | Noms | readonly [Noms, "?"];
+
+/** Les champs de chaque ligne d'un `ChampLignes`. {@link lignes} en fait. */
+class Lignes<Forme extends Record<string, Simple>> {
+  readonly forme: Forme;
+
+  /**
+   * Garde ce que l'on attend de chaque ligne.
+   *
+   * @param forme - Le genre de chaque champ.
+   */
+  constructor(forme: Forme) {
+    this.forme = forme;
+  }
+}
+
+/** Ce que l'on attend d'un champ, simple ou fait de lignes. */
+type Attendu = Simple | Lignes<Record<string, Simple>>;
 
 /** Ce que rend la lecture d'un champ. */
-type Lu<Champ extends Attendu> = Champ extends keyof Genres
-  ? Genres[Champ]
-  : Champ extends readonly [infer Liste, "?"]
-    ? keyof Liste | null
-    : keyof Champ;
+type Lu<Champ extends Attendu> =
+  Champ extends Lignes<infer Forme>
+    ? ({ id: string | null } & { -readonly [Nom in keyof Forme]: Lu<Forme[Nom]> })[]
+    : Champ extends keyof Genres
+      ? Genres[Champ]
+      : Champ extends readonly [infer Liste, "?"]
+        ? keyof Liste | null
+        : keyof Champ;
 
 /** Une valeur lue, ou la raison de la refuser. */
 type Lecture = { valeur: string | number | boolean | string[] | null } | { raison: string };
+
+/**
+ * Dit à {@link lireSaisie} qu'un champ est fait de lignes. `ChampLignes` le montre.
+ *
+ * @typeParam Forme - Les champs de chaque ligne.
+ * @param forme - Le genre de chaque champ, comme pour {@link lireSaisie}.
+ * @returns Le genre du champ. Chaque ligne lue a en plus son `id`, `null` si elle est neuve.
+ * @example
+ * ```ts
+ * lireSaisie(valeurs, { client: "texte", billets: lignes({ place: "texte", prix: "argent" }) });
+ * ```
+ */
+export function lignes<const Forme extends Record<string, Simple>>(forme: Forme): Lignes<Forme> {
+  return new Lignes(forme);
+}
 
 /**
  * Lit les champs d'un formulaire, dans la forme que le contrat leur donne.
@@ -54,8 +90,8 @@ type Lecture = { valeur: string | number | boolean | string[] | null } | { raiso
  * @returns Les valeurs, prêtes à être envoyées à l'API.
  * @throws {@link ErreurApi} si des champs ne conviennent pas. Elle les nomme tous, comme
  * l'API le ferait.
- * @throws `Error` si le formulaire n'a pas de `ChampFichiers` pour un champ « fichiers » : une liste
- * vide effacerait les fichiers de l'élément.
+ * @throws `Error` si le formulaire n'a pas de `ChampFichiers` pour un champ « fichiers », ou de
+ * `ChampLignes` pour des lignes : une liste vide effacerait ceux de l'élément.
  * @example
  * ```ts
  * const saisie: FactureSaisie = lireSaisie(valeurs, { numero: "texte", montant: "argent" });
@@ -66,8 +102,44 @@ export function lireSaisie<const Forme extends Record<string, Attendu>>(
   forme: Forme,
 ): { -readonly [Champ in keyof Forme]: Lu<Forme[Champ]> } {
   const erreurs: ErreurDeChamp[] = [];
+  const lues = lireLaForme(valeurs, forme, "", erreurs);
+  if (erreurs.length > 0) {
+    const detail = "Un ou plusieurs champs ne conviennent pas.";
+    throw new ErreurApi(detail, { type: "about:blank", title: "", status: 422, detail, erreurs });
+  }
+  return lues as { -readonly [Champ in keyof Forme]: Lu<Forme[Champ]> };
+}
+
+/**
+ * Lit des champs, ceux du formulaire ou ceux d'une de ses lignes.
+ *
+ * @param valeurs - Ce que contient tout le formulaire.
+ * @param forme - Le genre de chaque champ.
+ * @param debut - Ce qui précède leur nom, comme « billets.0. ».
+ * @param erreurs - Reçoit ce qui ne convient pas.
+ * @returns Les valeurs, par nom.
+ * @throws `Error` si le formulaire n'a pas l'un de ces champs, et que l'ignorer effacerait tout.
+ */
+function lireLaForme(
+  valeurs: Record<string, string>,
+  forme: Record<string, Attendu>,
+  debut: string,
+  erreurs: ErreurDeChamp[],
+): Record<string, unknown> {
   const lues: Record<string, unknown> = {};
-  for (const [champ, attendu] of Object.entries<Attendu>(forme)) {
+  for (const [nom, attendu] of Object.entries(forme)) {
+    const champ = debut + nom;
+    if (attendu instanceof Lignes) {
+      const ids = valeurs[champ];
+      if (ids === undefined) {
+        throw new Error(`Ce formulaire n'a pas de <ChampLignes nom="${champ}">.`);
+      }
+      lues[nom] = lireLignes(ids).map((id, rang) => ({
+        id: id || null,
+        ...lireLaForme(valeurs, attendu.forme, `${champ}.${String(rang)}.`, erreurs),
+      }));
+      continue;
+    }
     const texte = valeurs[champ] ?? "";
     const lecture =
       typeof attendu !== "string"
@@ -78,13 +150,9 @@ export function lireSaisie<const Forme extends Record<string, Attendu>>(
             ? lireLesFichiers(champ, valeurs)
             : lireChamp(texte, attendu);
     if ("raison" in lecture) erreurs.push({ champ: `body.${champ}`, message: lecture.raison });
-    else lues[champ] = lecture.valeur;
+    else lues[nom] = lecture.valeur;
   }
-  if (erreurs.length > 0) {
-    const detail = "Un ou plusieurs champs ne conviennent pas.";
-    throw new ErreurApi(detail, { type: "about:blank", title: "", status: 422, detail, erreurs });
-  }
-  return lues as { -readonly [Champ in keyof Forme]: Lu<Forme[Champ]> };
+  return lues;
 }
 
 /**

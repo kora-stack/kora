@@ -4,7 +4,7 @@ Tout le code la demande ici, jamais à « datetime.now » : un test peut ainsi
 avancer le temps sans attendre.
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from zoneinfo import ZoneInfo
 
 _lieu = ZoneInfo("Africa/Abidjan")
@@ -31,6 +31,25 @@ def aujourd_hui() -> date:
         Le jour, selon le réglage « application.fuseau ».
     """
     return maintenant().astimezone(_lieu).date()
+
+
+def moment(jour: date, heure: int, minute: int = 0) -> datetime:
+    """Donne le moment où une horloge du lieu montre cette heure, ce jour-là.
+
+    Pour lancer un travail « trois jours avant, à 8 h », d'après une date.
+
+    Args:
+        jour: Le jour.
+        heure: L'heure, de 0 à 23.
+        minute: La minute.
+
+    Returns:
+        Le moment, en UTC, selon le réglage « application.fuseau ».
+
+    Example:
+        horloge.moment(rendez_vous.jour - timedelta(days=3), 8)
+    """
+    return datetime.combine(jour, time(heure, minute), _lieu).astimezone(UTC)
 
 
 def regler_le_lieu(fuseau: ZoneInfo) -> None:

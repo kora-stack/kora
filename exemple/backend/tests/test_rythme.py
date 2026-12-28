@@ -89,3 +89,10 @@ def test_aujourd_hui_est_le_jour_du_lieu(horloge: Horloge, monkeypatch: pytest.M
     # 23 h 15 à Abidjan : déjà demain à Paris.
     heure.regler_le_lieu(PARIS)
     assert heure.aujourd_hui() == date(2026, 1, 6)
+
+
+def test_un_moment_est_a_l_heure_du_lieu(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(heure, "_lieu", PARIS)
+    assert heure.moment(date(2026, 1, 5), 8) == le("2026-01-05 07:00")
+    assert heure.moment(date(2026, 7, 6), 8, 30) == le("2026-07-06 06:30")
+    assert heure.moment(date(2026, 1, 5), 8).utcoffset() == timedelta(0)

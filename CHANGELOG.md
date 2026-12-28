@@ -78,14 +78,20 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Le journal d'audit nomme « L'administrateur du serveur » pour ce qui est réglé depuis le serveur.
 - Les tests de l'application (attaques, contrats, charge) savent envoyer un vrai fichier. Un champ le demande avec `x-fichiers` dans son contrat.
 - Manuel : la page « Se servir des outils de Kora dans son code » donne chaque outil à employer dans ses propres pages et routes, et trois exemples à copier.
+- `kora-wrapper direct` montre dans le terminal les demandes à l'application, à mesure qu'elles arrivent : l'heure, la durée, le code, le nom de la page et la route, sans dire qui, ni ce qui a été saisi. `--json` donne la dernière minute et les 500 dernières demandes. Le serveur garde aussi les chiffres de chaque minute 7 jours, et les cinq pages les plus lourdes de chaque heure 90 jours.
+- Dans la page d'administration, « En direct » montre les demandes sur un schéma animé, la part du temps passée à attendre la base de données, ce que prend le serveur, et chaque heure des 90 derniers jours avec les pages qui l'ont le plus occupé. Regarder ne garde pas la page ouverte : elle prévient deux minutes avant de se fermer.
+- Le serveur prévient par e-mail quand quelque chose ne va pas : application ou base muette, redémarrages répétés, erreurs, disque presque plein, sauvegarde ratée, certificat bientôt fini ou absent, antivirus muet, accès refusés, et, si vous les allumez, lenteur et place d'un client. Un message au début, un à la fin. `alertes.adresses` dit qui prévenir, et une clé par alerte règle son seuil ou l'éteint, sans redémarrer.
+- `kora-wrapper alertes` montre les problèmes en cours et les derniers finis, et `alertes essayer` envoie un message d'essai. La page d'administration a une partie « Alertes » qui fait de même.
 
 ### Changé
 
+- `kora test` est un tiers plus rapide : chaque test de l'API recopie une base déjà prête, au lieu de rejouer toutes les migrations. Mesuré avec 2 600 tests et quatre ouvriers : 10 minutes 24 au lieu de 15 minutes 26. Il faut `kora` et le projet à jour ; avec un seul des deux, les tests passent comme avant, sans aller plus vite.
 - `kora new` propose toujours FastAPI + Next.js, la stack qu'il sait générer, y compris pour un projet de gestion. Il ne s'arrête plus sur une stack à venir, et `--non-interactif` n'exige plus `--stack`. Ce que Go + Svelte aurait apporté de plus est dit, et gardé dans `docs/adr/0001-choix-de-la-stack.md`. Laravel + Next.js, qui n'a jamais pu être généré, n'est plus dans la liste.
 - L'autorité de la source `interne` ne vaut plus que pour le nom de l'application, et sa clé principale n'est jamais écrite : un serveur volé ne peut pas se faire passer pour un autre site. Une installation qui se sert déjà de celle de Caddy la garde, jusqu'à `kora-wrapper https --refaire`.
 
 ### Corrigé
 
+- Une restauration ou une désinstallation avec `--purger-base` ne s'arrête plus sur « permission denied to terminate process » quand PostgreSQL faisait son nettoyage automatique au même moment. Cela arrivait avec un compte d'administration qui n'est pas superutilisateur.
 - `kora upgrade` remet un fichier de Kora que vous avez effacé pour reprendre le sien, comme elle le conseille quand elle n'en trouve pas l'original. Il restait effacé, et l'application ne démarrait plus. Un fichier que vous avez effacé pour de bon reste effacé ; s'il l'était déjà avant une mise à jour précédente, il peut revenir une fois : effacez-le de nouveau.
 - `kora test` ne dit plus une liste lente parce que le poste était occupé un instant : elle est mesurée une seconde fois avant d'être nommée.
 - Un module nommé « Membres », « Circuits » ou « Versions » passe les contrôles du projet : ses opérations portaient le même nom que celles du socle.

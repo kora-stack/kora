@@ -130,7 +130,8 @@ async def preparer(administration: str, base: str = BASE) -> tuple[str, str]:
         # tiendrait pas, et l'application refuserait de démarrer.
         for ordre in (
             f"create role {base} login password '{secret_application}'",
-            f"create role {proprietaire} login password '{secret_proprietaire}'",
+            # Les tests recopient une base prête : voir « ouvrir_a_jour », dans tests/donnees.py.
+            f"create role {proprietaire} login createdb password '{secret_proprietaire}'",
             f"grant {proprietaire} to current_user with set true",
         ):
             await connexion.execute(ordre)

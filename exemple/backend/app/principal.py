@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from starlette.types import ASGIApp
 
 from app import erreurs, horloge, recherche_rapide, systeme
+from app.activite import Activite, titres_de_l_api, titres_des_pages
 from app.audit import droits as droits_du_journal
 from app.audit import routes as routes_du_journal
 from app.base.connexion import Base, OuvrirSession
@@ -191,6 +192,8 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     ouvriers = Ouvriers(base, travaux, reglages.fuseau, garder=reglages.developpement)
     # Un test y appelle « tout_faire », et la page y lit le titre de chaque travail.
     api.state.ouvriers = ouvriers
+    # Le nom de chaque partie de l'API, pour la surveillance en direct.
+    api.state.titres = titres_de_l_api(branches)
     base.verrous = {table: (c.nom, c.champ) for table, c in circuits.items()}
     base.portees = [droit.nom for droit in catalogue.values() if droit.portee]
     base.reserves = {droit.nom: droit.champ for droit in catalogue.values() if droit.champ}
@@ -223,7 +226,12 @@ def assembler(api: FastAPI, reglages: Reglages) -> ASGIApp:
     pages = creer_front(reglages.front)
     erreurs.installer(pages, reglages)
     aiguillage = Aiguillage(api, PagesCompressees(pages, reglages.front))
-    return Protection(aiguillage, reglages, politiques_des_pages(reglages.front))
+    entiere = Protection(aiguillage, reglages, politiques_des_pages(reglages.front))
+    if not reglages.activite:
+        return entiere
+    base: Base = api.state.base
+    base.chronometrer()
+    return Activite(entiere, api.state.titres, titres_des_pages(reglages.front))
 
 
 def creer(reglages: Reglages) -> ASGIApp:

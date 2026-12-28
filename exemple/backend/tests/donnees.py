@@ -24,7 +24,8 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy import Connection
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -296,6 +297,108 @@ def mettre_a_jour(adresses: Adresses) -> None:
         adresses: Adresses de la base de test.
     """
     en_proprietaire(adresses, migrer.monter)
+
+
+_COPIEES: set[str] = set()
+"""Bases dont le modèle est prêt, dans ce processus."""
+
+
+def ouvrir_a_jour(adresses: Adresses) -> None:
+    """Rend la base telle que les migrations la laissent, sans rien d'un test d'avant.
+
+    La première fois, les migrations sont jouées, puis la base est recopiée à côté, dans
+    « <base>__modele ». Ensuite, chaque test repart de cette copie : un vingtième de seconde, au
+    lieu d'une seconde ou deux. Un test qui contrôle les migrations elles-mêmes prend « base_vide ».
+
+    Sans le droit de créer une base, les migrations sont jouées à chaque test. C'est le cas sur un
+    PostgreSQL préparé par un « kora » plus ancien que le projet.
+
+    Args:
+        adresses: Adresses de la base de test.
+    """
+    if adresses.proprietaire in _COPIEES:
+        _copier(adresses, "__modele", "")
+        return
+    vider(adresses)
+    mettre_a_jour(adresses)
+    if _peut_copier(adresses):
+        _copier(adresses, "", "__modele")
+        _COPIEES.add(adresses.proprietaire)
+
+
+def _peut_copier(adresses: Adresses) -> bool:
+    """Dit si le compte propriétaire peut recopier la base.
+
+    Args:
+        adresses: Adresses de la base de test.
+
+    Returns:
+        Vrai s'il peut créer une base, et si la seconde base est là : une base ne s'efface pas
+        depuis elle-même.
+    """
+    question = sa.text("""
+        select rolcreatedb and exists (
+            select from pg_database where datname = current_database() || '__essai'
+        ) from pg_roles where rolname = current_user
+    """)
+    return bool(en_transaction(adresses, lambda connexion: connexion.scalar(question)))
+
+
+def _copier(adresses: Adresses, depuis: str, vers: str) -> None:
+    """Remplace une base par la copie d'une autre.
+
+    Args:
+        adresses: Adresses de la base de test.
+        depuis: Fin du nom de la base à recopier. Vide : la base de test.
+        vers: Fin du nom de la base à remplacer. Vide : la base de test.
+    """
+    base = make_url(adresses.application)
+    proprietaire = make_url(adresses.proprietaire)
+    seconde = f"{base.database}__essai"
+
+    async def ordonner(compte: URL, *ordres: str) -> None:
+        """Exécute des ordres depuis la seconde base, hors de toute transaction.
+
+        Args:
+            compte: Adresse du compte qui les donne.
+            *ordres: Les ordres.
+        """
+        adresse = compte.set(database=seconde).render_as_string(hide_password=False)
+        moteur = migrer.ouvrir(adresse).execution_options(isolation_level="AUTOCOMMIT")
+        try:
+            async with moteur.connect() as connexion:
+                for ordre in ordres:
+                    await connexion.execute(sa.text(ordre))
+        finally:
+            await moteur.dispose()
+
+    async def faire() -> None:
+        """Efface la base à remplacer, puis la recopie."""
+        nom = f"{base.database}{vers}"
+        effacer = f'drop database if exists "{nom}"'
+        try:
+            await ordonner(proprietaire, f"{effacer} with (force)")
+        except DBAPIError:
+            # Une connexion que le propriétaire ne peut pas couper. Celle de l'application, oubliée
+            # par un test : elle seule le peut. Ou le nettoyage automatique de PostgreSQL : sans
+            # « force », il s'arrête de lui-même.
+            couper = f"""
+                select pg_terminate_backend(pid, 10000) from pg_stat_activity
+                where datname = '{nom}' and usename = current_user
+            """  # noqa: S608
+            await ordonner(base, couper)
+            await ordonner(proprietaire, couper, effacer)
+        await ordonner(
+            proprietaire,
+            f'create database "{nom}" template "{base.database}{depuis}"',
+            # PostgreSQL recopie tout, sauf qui peut entrer.
+            f'revoke all on database "{nom}" from public',
+            f'grant connect on database "{nom}" to "{base.username}"',
+        )
+
+    # Dans un fil à part : un test asynchrone a déjà une boucle en marche.
+    with ThreadPoolExecutor(1) as fil:
+        fil.submit(asyncio.run, faire()).result()
 
 
 def creer_factures(adresses: Adresses) -> None:

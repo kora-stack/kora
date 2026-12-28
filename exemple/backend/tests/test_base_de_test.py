@@ -5,10 +5,12 @@ import os
 import pytest
 import sqlalchemy as sa
 from sqlalchemy import Connection
+from sqlalchemy.exc import ProgrammingError
 
 from outils import base_de_test
+from tests import donnees
 from tests.conftest import choisir_la_base
-from tests.donnees import Adresses, en_transaction, vider
+from tests.donnees import Adresses, creer_client, en_transaction, executer, ouverte, vider
 
 
 def test_l_adresse_garde_le_serveur_et_ses_reglages() -> None:
@@ -153,3 +155,58 @@ def test_une_base_remise_a_neuf_ne_garde_aucune_fonction(base_vide: Adresses) ->
     assert en_transaction(base_vide, compter) == 1
     vider(base_vide)
     assert en_transaction(base_vide, compter) == 0
+
+
+def test_chaque_test_repart_d_une_base_neuve(
+    base_a_jour: Adresses, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def lire(connexion: Connection) -> tuple[int, str, str]:
+        """Lit ce qui dit si la base est neuve, et qui peut y entrer.
+
+        Args:
+            connexion: Connexion du compte propriétaire.
+
+        Returns:
+            Le nombre de clients, la version du schéma, et les droits sur la base.
+        """
+        return (
+            connexion.scalar(sa.text("select count(*) from kora.tenants")) or 0,
+            str(connexion.scalar(sa.text("select version_num from kora.alembic_version"))),
+            str(
+                connexion.scalar(
+                    sa.text("select datacl from pg_database where datname = current_database()")
+                )
+            ),
+        )
+
+    def ne_peut_pas(adresses: Adresses) -> bool:
+        """Répond comme pour un propriétaire qui ne crée pas de base.
+
+        Args:
+            adresses: Adresses de la base de test.
+
+        Returns:
+            Faux.
+        """
+        return not adresses
+
+    neuve = en_transaction(base_a_jour, lire)
+    # Une fois par copie, puis comme sur un PostgreSQL où le propriétaire ne crée pas de base.
+    for copier in (True, False):
+        if not copier:
+            monkeypatch.setattr(donnees, "_COPIEES", set[str]())
+            monkeypatch.setattr(donnees, "_peut_copier", ne_peut_pas)
+        creer_client(base_a_jour, "acme")
+        executer(base_a_jour, "create table restee (numero int)", "drop table roles cascade")
+        assert en_transaction(base_a_jour, lire)[0] == neuve[0] + 1
+        donnees.ouvrir_a_jour(base_a_jour)
+        assert en_transaction(base_a_jour, lire) == neuve
+        with pytest.raises(ProgrammingError):
+            executer(base_a_jour, "select * from restee")
+
+
+@pytest.mark.anyio
+async def test_une_connexion_oubliee_n_empeche_pas_le_test_suivant(base_a_jour: Adresses) -> None:
+    async with ouverte(base_a_jour.application) as base:
+        await base.trouver_client("defaut")
+        donnees.ouvrir_a_jour(base_a_jour)

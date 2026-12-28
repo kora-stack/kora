@@ -29,7 +29,7 @@ from sqlalchemy.exc import TimeoutError as AttenteError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session, SessionTransaction
 
-from app.base import isolation, migrer
+from app.base import duree, isolation, migrer
 from app.base.evenements import ABONNEMENTS, Abonnement
 from app.base.isolation import IsolationIncompleteError
 from app.base.portees import HorsDePorteeError, refus_du_champ
@@ -279,6 +279,10 @@ class Base:
         )
         self._sessions = async_sessionmaker(self._moteur, expire_on_commit=False)
 
+    def chronometrer(self) -> None:
+        """Mesure le temps que chaque demande passe à l'attendre (app/base/duree.py)."""
+        duree.chronometrer(self._moteur.sync_engine)
+
     async def ouvrir(self) -> None:
         """Contrôle la base une première fois. À appeler au démarrage.
 
@@ -527,12 +531,13 @@ class Base:
             session.info[REVEIL] = self.reveil
             session.info.update(self.apports)
             session.info[RESERVES] = {champ: droit for droit, champ in self.reserves.items()}
-            with self._surveiller():
+            with self._surveiller(), duree.attendre():
                 # Ouvre la connexion tout de suite : la suite n'échoue plus pour cela.
                 await session.connection()
             try:
                 yield session
-                await session.commit()
+                with duree.attendre():
+                    await session.commit()
             except SQLAlchemyError as erreur:
                 # Seulement les erreurs de la base : un fichier absent, dans le code
                 # de la route, n'est pas une panne de PostgreSQL.
@@ -558,7 +563,7 @@ class Base:
         """
         if not self.prete:
             raise BaseIndisponibleError
-        with self._surveiller():
+        with self._surveiller(), duree.attendre():
             async with self._moteur.connect() as connexion:
                 return await connexion.scalar(
                     sa.text("select public.kora_tenant(:nom)"), {"nom": nom}

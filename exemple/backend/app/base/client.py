@@ -148,6 +148,9 @@ async def client_courant(requete: Request) -> UUID:
         client = secours.copie.client
     if client is None:
         raise HTTPException(404, "Aucun client ne correspond à cette adresse.")
+    if reglages.resolution != "aucune":
+        # Pour la surveillance en direct : voir « app/activite.py ».
+        requete.state.client_servi = nom
     return client
 
 

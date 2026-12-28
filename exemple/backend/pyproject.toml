@@ -96,6 +96,7 @@ type = "forbidden"
 # Tout le socle : un test signale un fichier de app/ absent de cette liste.
 source_modules = [
     "app.__main__",
+    "app.activite",
     "app.audit",
     "app.base",
     "app.circuits",

@@ -63,6 +63,11 @@ def test_lit_la_place_d_un_client() -> None:
         lire(KORA_FICHIERS_PAR_CLIENT="10 Go")
 
 
+def test_lit_si_le_wrapper_suit_les_demandes() -> None:
+    assert not lire().activite
+    assert lire(KORA_ACTIVITE="1").activite
+
+
 def test_lit_le_fuseau() -> None:
     assert lire().fuseau == ZoneInfo("Africa/Abidjan")
     assert lire(KORA_FUSEAU="").fuseau == ZoneInfo("Africa/Abidjan")

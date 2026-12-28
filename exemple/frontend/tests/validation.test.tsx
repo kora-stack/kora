@@ -326,7 +326,9 @@ describe("AValider", () => {
     await cliquer("Valider");
     const annonce = await screen.findByText(/Demande validée/);
     // Le bouton est parti avec sa ligne : le curseur ne se perd pas.
-    expect(document.activeElement).toBe(annonce);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(annonce);
+    });
     expect(await screen.findByText(/Rien n'attend votre décision/)).toBeDefined();
     expect(envoyes(DECISION)).toEqual([{ geste: "valide", etape: 2, motif: null }]);
     expect(annonces).toHaveBeenCalledOnce();
@@ -364,13 +366,18 @@ describe("AValider", () => {
     // Le nombre du menu a changé, même si ce n'est pas elle qui a décidé.
     expect(annonces).toHaveBeenCalledOnce();
     // Le bouton cliqué est parti : le curseur reste dans la fenêtre.
+    // Il y revient juste après l'affichage, parfois une fois la phrase déjà lue ci-dessus.
     const fenetre = screen.getByRole("dialog");
-    expect(fenetre.contains(document.activeElement)).toBe(true);
+    await waitFor(() => {
+      expect(fenetre.contains(document.activeElement)).toBe(true);
+    });
     await cliquer("Fermer");
     expect(screen.queryByRole("dialog")).toBeNull();
     // La ligne part aussi, avec le bouton qui a ouvert la fenêtre.
     const annonce = await screen.findByText(/Cette demande n'attend plus votre décision/);
-    expect(document.activeElement).toBe(annonce);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(annonce);
+    });
   });
 
   it("n'envoie qu'une réponse, même si l'on clique deux fois", async () => {

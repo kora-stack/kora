@@ -17,6 +17,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.forme import tous_les_champs
 from app.principal import assembler
 from app.reglages import Reglages
 from tests.attaques import PEU_PROFONDE
@@ -27,8 +28,8 @@ from tests.donnees import (
     SECRET,
     Adresses,
     Horloge,
-    mettre_a_jour,
     navigateur,
+    ouvrir_a_jour,
     socle,
     vider,
 )
@@ -112,6 +113,20 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
                 terminalreporter.line(str(dit)[:300])
 
 
+@pytest.fixture(autouse=True)
+def hors_d_une_demande() -> Iterator[None]:
+    """Commence chaque test comme l'application hors d'une demande : aucun champ n'est caché.
+
+    Un test qui appelle « ouvrir_les_champs » dans son propre fil laisserait sinon ses droits au
+    suivant, qui échouerait ou non selon l'ordre.
+
+    Yields:
+        Rien.
+    """
+    with tous_les_champs():
+        yield
+
+
 @pytest.fixture
 def front(tmp_path: Path) -> Path:
     """Écrit un front compilé réduit à quelques fichiers.
@@ -193,6 +208,18 @@ def base_vide() -> Iterator[Adresses]:
     Yields:
         Les adresses de la base. Elle est vidée de nouveau à la fin du test.
     """
+    adresses = lire_les_adresses()
+    vider(adresses)
+    yield adresses
+    vider(adresses)
+
+
+def lire_les_adresses() -> Adresses:
+    """Lit où est la base de test.
+
+    Returns:
+        Ses adresses. Le test échoue si elle manque.
+    """
     application = os.environ.get("KORA_BASE")
     proprietaire = os.environ.get("KORA_BASE_PROPRIETAIRE")
     if not application or not proprietaire:
@@ -202,24 +229,19 @@ def base_vide() -> Iterator[Adresses]:
                 pytrace=False,
             )
         pytest.fail("Ce test demande PostgreSQL : lancez « kora test ».", pytrace=False)
-    adresses = Adresses(application, proprietaire)
-    vider(adresses)
-    yield adresses
-    vider(adresses)
+    return Adresses(application, proprietaire)
 
 
 @pytest.fixture
-def base_a_jour(base_vide: Adresses) -> Adresses:
-    """Donne une vraie base PostgreSQL, avec toutes les migrations.
-
-    Args:
-        base_vide: La base vide.
+def base_a_jour() -> Adresses:
+    """Donne une vraie base PostgreSQL, avec toutes les migrations et aucune donnée d'un autre test.
 
     Returns:
         Les adresses de la base.
     """
-    mettre_a_jour(base_vide)
-    return base_vide
+    adresses = lire_les_adresses()
+    ouvrir_a_jour(adresses)
+    return adresses
 
 
 @pytest.fixture

@@ -82,6 +82,8 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Dans la page d'administration, « En direct » montre les demandes sur un schéma animé, la part du temps passée à attendre la base de données, ce que prend le serveur, et chaque heure des 90 derniers jours avec les pages qui l'ont le plus occupé. Regarder ne garde pas la page ouverte : elle prévient deux minutes avant de se fermer.
 - Le serveur prévient par e-mail quand quelque chose ne va pas : application ou base muette, redémarrages répétés, erreurs, disque presque plein, sauvegarde ratée, certificat bientôt fini ou absent, antivirus muet, accès refusés, et, si vous les allumez, lenteur et place d'un client. Un message au début, un à la fin. `alertes.adresses` dit qui prévenir, et une clé par alerte règle son seuil ou l'éteint, sans redémarrer.
 - `kora-wrapper alertes` montre les problèmes en cours et les derniers finis, et `alertes essayer` envoie un message d'essai. La page d'administration a une partie « Alertes » qui fait de même.
+- Un bandeau, en haut de l'application, montre les alertes en cours dès qu'elles commencent, sans recharger la page, et disparaît quand elles finissent. Il va à ceux qui ont le nouveau droit `alertes.voir`, donné au départ au seul rôle Administrateur. Sur une application à plusieurs clients, il ne se montre que chez celui que nomme `alertes.client`. L'onglet « Alertes » de la page d'administration donne leur nombre.
+- Le wrapper sert un canal en direct à l'adresse `/_kora/direct`, avec le moteur de Centrifugo : aucun service à installer. Il n'envoie pour l'instant que les alertes.
 
 ### Changé
 

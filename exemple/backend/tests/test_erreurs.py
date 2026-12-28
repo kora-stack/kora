@@ -154,6 +154,9 @@ class Facture(BaseModel):
         montant: Montant, en décimal comme toute somme d'argent.
     """
 
+    # Comme les contrats : un champ inconnu est refusé, et nommé dans le journal.
+    model_config = ConfigDict(extra="forbid")
+
     montant: Decimal
 
 
@@ -229,6 +232,20 @@ def test_une_donnee_refusee_nomme_le_champ(
     assert "douze" not in reponse.text
     assert "POST /api/factures" in caplog.text
     assert "body.montant : " in caplog.text
+
+
+def test_le_nom_d_un_champ_invente_ne_trompe_pas_le_journal(
+    api: FastAPI, client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    ajouter_routes(api)
+
+    # Un début de séquence de terminal cacherait la suite ; un saut de ligne inventerait une erreur.
+    with caplog.at_level(logging.WARNING, "app"):
+        reponse = client.post("/api/factures", json={"montant": 1, "a\x1b]\nERREUR": 1})
+
+    assert reponse.status_code == 422
+    assert "body.a\\x1b]\\nERREUR : " in caplog.text
+    assert "\x1b" not in caplog.text
 
 
 def test_le_refus_d_un_module_qui_ecoute_n_accuse_aucun_champ_de_la_page(

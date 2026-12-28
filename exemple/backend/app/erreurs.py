@@ -467,7 +467,7 @@ async def _suite_refusee(requete: Request, erreur: Exception) -> Response:
         "✗ « %s » refuse la suite de %s\n  %s",
         erreur.module,
         nommer(requete.scope),
-        "\n  ".join(raisons),
+        "\n  ".join(_lisible(raison) for raison in raisons),
     )
     return repondre(
         Probleme(
@@ -495,7 +495,7 @@ def _refuser_les_champs(requete: Request, champs: list[ErreurDeChamp]) -> Respon
         "\n  ".join(
             [
                 f"✗ Données refusées sur {nommer(requete.scope)}",
-                *(f"{champ.champ} : {champ.message}" for champ in champs),
+                *(f"{_lisible(champ.champ)} : {_lisible(champ.message)}" for champ in champs),
             ]
         )
     )
@@ -626,8 +626,20 @@ def nommer(scope: Scope) -> str:
         La méthode et le chemin. Un saut de ligne y est remplacé par son code : un
         visiteur ajouterait sinon de fausses lignes au journal.
     """
-    chemin = "".join(c if c.isprintable() else repr(c)[1:-1] for c in scope["path"])
-    return f"{scope['method']} {chemin}"
+    return f"{scope['method']} {_lisible(scope['path'])}"
+
+
+def _lisible(texte: str) -> str:
+    """Prépare pour le journal un texte qu'un visiteur a pu écrire, comme le nom d'un champ.
+
+    Args:
+        texte: Le texte reçu.
+
+    Returns:
+        Le même, où chaque caractère qui ne s'affiche pas est remplacé par son code. Un saut de
+        ligne ajouterait sinon de fausses lignes, et une séquence de terminal en cacherait.
+    """
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in texte)
 
 
 def _route(scope: Scope) -> Endroit | None:

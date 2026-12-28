@@ -45,7 +45,7 @@ class SecoursError(ProblemeError):
         """
         super().__init__(
             503,
-            "La base de données est arrêtée : rien ne peut être enregistré pour l'instant."
+            "La base de données est arrêtée : rien ne peut être enregistré, ni exporté."
             if ecriture
             else "La base de données est arrêtée : ces données reviendront avec elle.",
             genre=SECOURS,

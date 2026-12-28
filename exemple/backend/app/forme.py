@@ -147,6 +147,24 @@ def champs_reserves(forme: type[Forme]) -> tuple[tuple[str, str], ...]:
     return tuple(reserves)
 
 
+def champs_caches(forme: type[Forme]) -> frozenset[str]:
+    """Donne les champs réservés que la personne de la demande en cours ne peut pas voir.
+
+    Pour ce qui sort autrement qu'en JSON, comme un fichier Excel : rien n'y cache un champ à la
+    place de celui qui l'écrit.
+
+    Args:
+        forme: La forme, tirée d'un contrat.
+
+    Returns:
+        Leurs noms. Vide hors d'une demande : l'application y travaille pour elle-même.
+    """
+    ouverts = _OUVERTS.get()
+    if ouverts is None:
+        return frozenset()
+    return frozenset(nom for nom, droit in champs_reserves(forme) if droit not in ouverts)
+
+
 def formes(annotation: object, vues: set[type[Forme]]) -> None:
     """Réunit les formes qu'une réponse peut contenir, à toute profondeur.
 

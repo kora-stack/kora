@@ -34,6 +34,11 @@ components:
       content:
         "*/*":
           schema: { type: string, format: binary }
+    FichierExcel:
+      description: Le fichier Excel.
+      content:
+        application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+          schema: { type: string, format: binary }
   schemas:
     Probleme:
       description: Erreur rendue par l'API, au format RFC 9457.
@@ -173,6 +178,16 @@ components:
           description: Fins de nom qui lui vont, comme « .jpg ».
           type: array
           items: { type: string }
+    DemandeDExport:
+      description: Ce que la page veut dans un fichier Excel.
+      type: object
+      required: [recherche]
+      additionalProperties: false
+      properties:
+        recherche:
+          description: Les mots cherchés dans la liste. Vide, tous les éléments que la personne peut voir.
+          type: string
+          maxLength: 200
     FichierJoint:
       description: Un fichier joint à un élément, sans son contenu.
       type: object

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Connecte } from "@/components/connecte";
 import { Ligne, Liste, useFenetres } from "@/components/liste";
@@ -75,6 +75,84 @@ const demandes = () =>
  * @returns La phrase.
  */
 const etat = () => screen.getByRole("status").textContent;
+
+describe("L'export d'une liste", () => {
+  // Le filtre de la page part avec : sinon, le fichier donnerait aussi ce qu'elle cache.
+  const EXPORT = "POST /api/essais/export?etat=ouvert";
+  const enregistres: string[] = [];
+
+  /** Affiche une liste que la personne peut exporter. */
+  function afficher() {
+    enregistres.length = 0;
+    // jsdom n'enregistre pas de fichier.
+    URL.createObjectURL = () => "blob:essai";
+    URL.revokeObjectURL = () => undefined;
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      enregistres.push(this.download);
+    });
+    vi.setSystemTime(new Date(2026, 0, 5, 23, 30));
+    render(
+      <Connecte>
+        <Liste<string>
+          adresse="/api/essais?etat=ouvert"
+          titre="Essais"
+          vide="Aucun essai."
+          recherche="Chercher un nom"
+          exporter
+          lectures={0}
+        >
+          {(nom) => <li key={nom}>{nom}</li>}
+        </Liste>
+      </Connecte>,
+    );
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("donne ce que la recherche a trouvé, dans un fichier daté", async () => {
+    essai.reponses["GET /api/essais?etat=ouvert&page=1"] = page(["Awa", "Koffi"]);
+    essai.reponses["GET /api/essais?etat=ouvert&page=1&recherche=Awa"] = page(["Awa"]);
+    essai.reponses[EXPORT] = () => new Response("fichier");
+    afficher();
+    await screen.findByText("Koffi");
+    remplir("Chercher un nom", "Awa");
+    await cliquer("Exporter");
+    await waitFor(() => {
+      expect(etat()).toContain("dans vos téléchargements");
+    });
+    expect(enregistres).toEqual(["Essais 2026-01-05.xlsx"]);
+    expect(essai.recues.filter(([demande]) => demande === EXPORT)).toEqual([
+      [EXPORT, { recherche: "Awa" }],
+    ]);
+    // Le message ne vaut plus pour une autre recherche.
+    remplir("Chercher un nom", "");
+    expect(etat()).not.toContain("téléchargements");
+  });
+
+  it("dit pourquoi le fichier n'a pas pu se faire", async () => {
+    essai.reponses["GET /api/essais?etat=ouvert&page=1"] = page(["Awa"]);
+    essai.reponses[EXPORT] = refus(422, "Cette liste a 12 430 éléments.");
+    afficher();
+    await cliquer("Exporter");
+    expect((await screen.findByRole("alert")).textContent).toBe("Cette liste a 12 430 éléments.");
+    expect(enregistres).toEqual([]);
+    // Elle a cherché : l'erreur ne parle plus de ce qui est à l'écran.
+    essai.reponses["GET /api/essais?etat=ouvert&page=1&recherche=Awa"] = page(["Awa"]);
+    remplir("Chercher un nom", "Awa");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("n'est proposé qu'à qui en a le droit", async () => {
+    essai.reponses[PREMIERE] = page(["Awa"]);
+    render(liste());
+    await screen.findByText("Awa");
+    expect(screen.queryByRole("button", { name: "Exporter" })).toBeNull();
+  });
+});
 
 describe("Liste", () => {
   it("dit qu'elle est vide, sans proposer de pages", async () => {

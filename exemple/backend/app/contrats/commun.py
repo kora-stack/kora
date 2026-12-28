@@ -2,10 +2,11 @@
 # lancez « kora gen ».
 
 from enum import StrEnum
+from typing import Annotated
 from uuid import UUID
 
 from app.forme import Forme
-from pydantic import AwareDatetime, ConfigDict
+from pydantic import AwareDatetime, ConfigDict, Field
 
 
 class ErreurDeChamp(Forme):
@@ -124,6 +125,20 @@ class GenreAccepte(Forme):
     extensions: list[str]
     """
     Fins de nom qui lui vont, comme « .jpg ».
+    """
+
+
+class DemandeDExport(Forme):
+    """
+    Ce que la page veut dans un fichier Excel.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    recherche: Annotated[str, Field(max_length=200)]
+    """
+    Les mots cherchés dans la liste. Vide, tous les éléments que la personne peut voir.
     """
 
 

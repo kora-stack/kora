@@ -17,6 +17,7 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.1.10,<2.2",
     "tzdata>=2026.1",
     "uvicorn>=0.58.0,<0.59",
+    "xlsxwriter>=3.3.7,<4",
 ]
 
 # Outils du développeur, absents de l'application livrée.
@@ -33,6 +34,7 @@ dev = [
     "pytest-bdd>=9.0.1,<10",
     "pytest-cov>=7.1.0,<8",
     "pytest-xdist>=3.9.0,<4",
+    "python-calamine>=0.11.0,<0.12",
     "pyyaml>=6.0.3,<7",
     "ruff>=0.17.8,<0.18",
     "types-jsonschema>=4.26.0,<5",
@@ -118,6 +120,7 @@ source_modules = [
     "app.secret",
     "app.securite",
     "app.systeme",
+    "app.tableur",
     "app.travaux",
 ]
 forbidden_modules = ["app.modules"]

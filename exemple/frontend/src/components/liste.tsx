@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { ASPECT, Champ } from "@/components/ui/formulaire";
 import { useGeste } from "@/components/ui/geste";
 import type { Suivi } from "@/contrats/commun";
-import { ErreurApi, lire } from "@/lib/api";
+import { ErreurApi, lire, telecharger } from "@/lib/api";
 import { montrerEntier, montrerSuivi } from "@/lib/champs";
 import { JOURNAL } from "@/lib/navigation";
 import { ecrirePlace, HABITUEL, lireLaPage, lirePlace, NOMBRES } from "@/lib/place";
@@ -67,6 +67,9 @@ interface Lue<Element> extends Page<Element> {
  * @param props.vide - Phrase montrée tant que rien n'a été ajouté.
  * @param props.recherche - Libellé de la recherche. Absent : la liste n'en a pas.
  * @param props.actions - Boutons placés au-dessus de la liste.
+ * @param props.exporter - Vrai pour qui a le droit d'exporter : un bouton donne alors, dans un
+ * fichier Excel, tout ce que la liste a trouvé. L'API a pour cela `POST adresse/export`. Un filtre
+ * dans l'adresse, comme `?etat=ouvert`, y est envoyé aussi : cette route doit le lire comme l'autre.
  * @param props.fait - Ce qui vient d'être fait, annoncé avec le nombre d'éléments.
  * @param props.lectures - Nombre à changer pour relire la liste.
  * @param props.etat - Reçoit la phrase qui dit ce que la liste contient, pour y placer le
@@ -93,6 +96,7 @@ export function Liste<Element>({
   vide,
   recherche: libelle,
   actions,
+  exporter = false,
   fait,
   lectures,
   etat,
@@ -106,6 +110,7 @@ export function Liste<Element>({
   vide: string;
   recherche?: string;
   actions?: ReactNode;
+  exporter?: boolean;
   fait?: string | undefined;
   lectures: number;
   etat?: Ref<HTMLParagraphElement>;
@@ -148,6 +153,12 @@ export function Liste<Element>({
   const [essais, setEssais] = useState(0);
   // Lecture dont l'annonce n'a plus lieu d'être : la personne est passée à autre chose.
   const [tue, setTue] = useState<number>();
+  // Ce que la liste montrait au dernier export. Une autre recherche, ou une liste relue, retire sa
+  // phrase et son erreur : elles ne parlent plus de ce qui est à l'écran.
+  const montre = `${String(lectures)} ${recherche}`;
+  const [exporte, setExporte] = useState<{ montre: string; fini: boolean }>();
+  const sortie = useGeste();
+  const actuel = exporte?.montre === montre;
 
   /**
    * Va à une page de la liste, ou des résultats de la recherche.
@@ -165,6 +176,20 @@ export function Liste<Element>({
     },
     [recherche, nombre, nom],
   );
+
+  /** Enregistre dans les téléchargements ce que la liste a trouvé, toutes pages comprises. */
+  async function prendre() {
+    setTue(lectures);
+    setExporte({ montre, fini: false });
+    const jour = new Date();
+    const chiffres = [jour.getFullYear(), jour.getMonth() + 1, jour.getDate()];
+    const date = chiffres.map((nombre) => String(nombre).padStart(2, "0")).join("-");
+    const [chemin = adresse, filtre] = adresse.split("?");
+    const suite = filtre ? `?${filtre}` : "";
+    // La recherche ne passe pas par l'adresse : c'est souvent le nom d'une personne.
+    await telecharger(`${chemin}/export${suite}`, { recherche }, `${titre} ${date}.xlsx`);
+    setExporte({ montre, fini: true });
+  }
 
   /** Revient à la liste entière. */
   const toutVoir = useCallback(() => {
@@ -294,7 +319,19 @@ export function Liste<Element>({
           </div>
         )}
         {actions}
+        {exporter && !seul && (
+          <Button
+            variant="outline"
+            aria-disabled={sortie.occupe}
+            onClick={() => {
+              sortie.faire(prendre);
+            }}
+          >
+            Exporter
+          </Button>
+        )}
       </div>
+      {sortie.erreur && actuel && <Alerte genre="erreur">{sortie.erreur}</Alerte>}
       <p
         ref={phrase}
         tabIndex={-1}
@@ -302,6 +339,8 @@ export function Liste<Element>({
         className="text-sm text-muted-foreground outline-none"
       >
         {fait && tue !== lectures && `${fait} `}
+        {sortie.occupe && "Préparation du fichier… "}
+        {exporte?.fini && actuel && "Le fichier Excel est dans vos téléchargements. "}
         {lue && compter(lue)}
         {!lue && !panne && "Chargement…"}
       </p>

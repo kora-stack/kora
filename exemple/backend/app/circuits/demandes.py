@@ -243,6 +243,24 @@ async def en_place(session: AsyncSession, table: str, element: UUID) -> Demande 
     )
 
 
+def nommer_les_etats(*, feminin: bool = False) -> dict[str, str]:
+    """Donne le nom à lire de chaque état d'un élément, comme la page l'écrit.
+
+    Args:
+        feminin: Vrai pour « une dépense » : « Validée ».
+
+    Returns:
+        Les noms, par état.
+    """
+    accord = "e" if feminin else ""
+    return {
+        EN_PREPARATION: "En préparation",
+        "a_valider": "À valider",
+        "validee": f"Validé{accord}",
+        "refusee": f"Refusé{accord}",
+    }
+
+
 async def lire_les_etats(
     session: AsyncSession, table: str, elements: Collection[UUID]
 ) -> dict[UUID, str]:

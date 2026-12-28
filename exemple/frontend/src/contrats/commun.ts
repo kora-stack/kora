@@ -137,6 +137,16 @@ export type GenreAccepte = {
 };
 
 /**
+ * Ce que la page veut dans un fichier Excel.
+ */
+export type DemandeDExport = {
+    /**
+     * Les mots cherchés dans la liste. Vide, tous les éléments que la personne peut voir.
+     */
+    recherche: string;
+};
+
+/**
  * Un fichier joint à un élément, sans son contenu.
  */
 export type FichierJoint = {

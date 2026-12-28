@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { usePersonne } from "@/components/connecte";
 import { RechercheRapide } from "@/components/recherche-rapide";
@@ -12,7 +12,7 @@ import { useNombreAValider } from "@/components/validation/nombre";
 import { ancreDe } from "@/lib/aide";
 import { envoyer, ErreurApi } from "@/lib/api";
 import { effacerLesBrouillons } from "@/lib/brouillons";
-import type { EntreeDeMenu } from "@/lib/menu";
+import { type EntreeDeMenu, ranger } from "@/lib/menu";
 import {
   AIDE,
   aller,
@@ -44,16 +44,18 @@ const GESTION: EntreeDeMenu[] = [
   },
 ];
 
+/** Lien de la barre. */
+type Page = Pick<EntreeDeMenu, "adresse" | "titre">;
+
 /**
- * Donne les pages de la barre : celles des modules, « À valider » si l'un d'eux suit un circuit, puis
- * la gestion.
+ * Donne les pages de Kora qui suivent celles des modules : « À valider » si l'un d'eux suit un circuit,
+ * puis la gestion.
  *
  * @param peut - Dit si la personne a un droit.
  * @returns Les pages qu'elle peut ouvrir, dans l'ordre.
  */
-function lesPages(peut: (droit: string) => boolean): Omit<EntreeDeMenu, "droit">[] {
+function lesPagesDeKora(peut: (droit: string) => boolean): Page[] {
   return [
-    ...MODULES.filter(({ droit }) => peut(droit)),
     ...(SUIVIS.some(({ droit }) => peut(droit))
       ? [{ adresse: VALIDATION, titre: "À valider" }]
       : []),
@@ -65,7 +67,36 @@ function lesPages(peut: (droit: string) => boolean): Omit<EntreeDeMenu, "droit">
 }
 
 /**
- * Pages que la personne peut ouvrir, aide, recherche rapide, lien vers son compte et bouton pour se
+ * Liens de la barre, sur une ligne si la place suffit.
+ *
+ * @param props - Propriétés des liens.
+ * @param props.pages - Les pages où ils mènent.
+ * @param props.ici - Adresse de la page ouverte.
+ * @param props.aValider - Nombre de demandes qui attendent la personne.
+ * @returns Les liens.
+ */
+function Liens({ pages, ici, aValider }: { pages: Page[]; ici: string; aValider: number }) {
+  return (
+    <div className="flex flex-wrap gap-x-4 gap-y-2">
+      {pages.map(({ adresse, titre }) => (
+        <Link
+          key={adresse}
+          href={adresse}
+          aria-current={ici === adresse ? "page" : undefined}
+          className="underline-offset-4 not-aria-[current=page]:underline aria-[current=page]:font-semibold"
+        >
+          {titre}
+          {adresse === VALIDATION && aValider > 0 && (
+            <strong className="font-semibold"> ({aValider > 99 ? "99+" : aValider})</strong>
+          )}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Pages que la personne peut ouvrir, rangées par rubrique, aide, recherche rapide, lien vers son compte et bouton pour se
  * déconnecter.
  *
  * À placer sous `Connecte`.
@@ -77,9 +108,16 @@ export function BarreDuCompte() {
   // Nul hors de Next, dans un test.
   const ici = (usePathname() as string | null) ?? location.pathname;
   // Sans la protection demandée, ces pages ramèneraient aussitôt à « Mon compte ».
-  const permises = protectionManquante ? [] : lesPages(peut);
-  const aValider = useNombreAValider(permises.some(({ adresse }) => adresse === VALIDATION));
-  const pages = permises.length > 0 ? [{ adresse: "/", titre: "Accueil" }, ...permises] : [];
+  const modules = protectionManquante ? [] : MODULES.filter(({ droit }) => peut(droit));
+  const deKora = protectionManquante ? [] : lesPagesDeKora(peut);
+  const aValider = useNombreAValider(deKora.some(({ adresse }) => adresse === VALIDATION));
+  const permises = [...modules, ...deKora];
+  const accueil = { adresse: "/", titre: "Accueil" };
+  const pages = permises.length > 0 ? [accueil, ...permises] : [];
+  const rubriques = ranger(modules);
+  const seuls = rubriques.find(({ titre }) => !titre)?.pages ?? [];
+  const groupes = rubriques.filter(({ titre }) => titre);
+  const id = useId();
   const [erreur, setErreur] = useState<string>();
 
   /** Ferme la session, puis mène à la page de connexion. */
@@ -127,20 +165,34 @@ export function BarreDuCompte() {
         </div>
       </div>
       {pages.length > 0 && (
-        <nav aria-label="Pages" className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
-          {pages.map(({ adresse, titre }) => (
-            <Link
-              key={adresse}
-              href={adresse}
-              aria-current={ici === adresse ? "page" : undefined}
-              className="underline-offset-4 not-aria-[current=page]:underline aria-[current=page]:font-semibold"
-            >
-              {titre}
-              {adresse === VALIDATION && aValider > 0 && (
-                <strong className="font-semibold"> ({aValider > 99 ? "99+" : aValider})</strong>
-              )}
-            </Link>
-          ))}
+        <nav aria-label="Pages" className="flex flex-col gap-2 text-sm">
+          {groupes.length === 0 ? (
+            <Liens pages={pages} ici={ici} aValider={aValider} />
+          ) : (
+            <>
+              <Liens pages={[accueil, ...seuls]} ici={ici} aValider={aValider} />
+              {/* Une ligne par rubrique, et leurs noms l'un sous l'autre. */}
+              <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+                {groupes.map(({ titre, pages }, rang) => (
+                  <div
+                    key={titre}
+                    role="group"
+                    aria-labelledby={`${id}-${String(rang)}`}
+                    className="col-span-2 grid grid-cols-subgrid"
+                  >
+                    <span
+                      id={`${id}-${String(rang)}`}
+                      className="max-w-40 wrap-anywhere text-muted-foreground"
+                    >
+                      {titre}
+                    </span>
+                    <Liens pages={pages} ici={ici} aValider={aValider} />
+                  </div>
+                ))}
+              </div>
+              {deKora.length > 0 && <Liens pages={deKora} ici={ici} aValider={aValider} />}
+            </>
+          )}
         </nav>
       )}
       {erreur && <Alerte genre="erreur">{erreur}</Alerte>}

@@ -280,7 +280,9 @@ def test_le_journal_dit_que_la_valeur_a_change_sans_la_donner(
     change, ajout = reponse.json()["elements"]
     assert (change["avant"], change["apres"]) == ({"nom": "Toit"}, {"nom": "Toiture"})
     assert (change["caches"], ajout["caches"]) == (["marge"], ["marge"])
-    assert "250" not in reponse.text
+    # Avec ses décimales : un identifiant tiré au hasard peut contenir « 250 ».
+    assert "250.00" not in reponse.text
+    assert "300.00" not in reponse.text
     change, _ = chef.get("/api/journal", params={"source": TABLE}).json()["elements"]
     assert (change["apres"]["marge"], change["caches"]) == ("300.00", [])
 

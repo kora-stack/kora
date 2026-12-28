@@ -32,7 +32,7 @@ interface Debut {
  *
  * @param props - Propriétés des tuiles.
  * @param props.seulement - Noms des modules à montrer, dans cet ordre, comme dans l'adresse de leur
- * page : « bons-de-commande ». Absent : tous, dans l'ordre du menu.
+ * page : « bons-de-commande ». Absent : tous, par ordre alphabétique.
  * @returns Les tuiles, ou rien si la personne n'ouvre aucun de ces modules.
  * @example
  * ```tsx

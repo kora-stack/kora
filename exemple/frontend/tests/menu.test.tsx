@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { BarreDuCompte } from "@/components/barre-du-compte";
 import { Connecte } from "@/components/connecte";
+import { ranger } from "@/lib/menu";
 
 import { COMPTE, essai, json, visiter } from "./fausse-api";
 
@@ -10,6 +11,9 @@ import { COMPTE, essai, json, visiter } from "./fausse-api";
 vi.mock("@/modules/registre", () => ({
   MODULES: [
     { adresse: "/achats/", titre: "Achats", droit: "achats.lire" },
+    { adresse: "/films/", titre: "Films", droit: "films.lire", rubrique: "Programme" },
+    { adresse: "/salles/", titre: "Salles", droit: "salles.lire", rubrique: "Écrans" },
+    { adresse: "/seances/", titre: "Séances", droit: "seances.lire", rubrique: "Programme" },
     { adresse: "/ventes/", titre: "Ventes", droit: "ventes.lire" },
   ],
 }));
@@ -48,6 +52,45 @@ describe("la barre de menu", () => {
 
   it("ne montre un module qu'à qui peut le lire", async () => {
     expect(await liens("ventes.lire", "achats.modifier")).toEqual(["Accueil", "Ventes"]);
+  });
+
+  it("réunit les modules d'une rubrique, après ceux qui n'en ont pas", async () => {
+    const tous = ["films.lire", "salles.lire", "seances.lire", "ventes.lire", "comptes.gerer"];
+    expect(await liens(...tous)).toEqual([
+      "Accueil",
+      "Ventes",
+      "Salles",
+      "Films",
+      "Séances",
+      "Utilisateurs",
+    ]);
+    const programme = within(screen.getByRole("group", { name: "Programme" }));
+    expect(programme.getAllByRole("link").map((lien) => lien.textContent)).toEqual([
+      "Films",
+      "Séances",
+    ]);
+  });
+
+  it("ne montre pas une rubrique dont la personne n'ouvre rien", async () => {
+    await liens("ventes.lire", "salles.lire");
+    expect(screen.getAllByRole("group")).toHaveLength(1);
+    expect(screen.queryByText("Programme")).toBeNull();
+  });
+
+  it("range sans perdre une page, quel que soit l'ordre", () => {
+    const page = (titre: string, rubrique?: string) => ({
+      adresse: `/${titre}/`,
+      titre,
+      droit: "a.lire",
+      ...(rubrique && { rubrique }),
+    });
+    const rangees = ranger([page("c", "Zone"), page("b"), page("a", "Zone"), page("d", "Aire")]);
+    expect(rangees.map(({ titre, pages }) => [titre, pages.map((une) => une.titre)])).toEqual([
+      ["", ["b"]],
+      ["Aire", ["d"]],
+      ["Zone", ["c", "a"]],
+    ]);
+    expect(ranger([])).toEqual([]);
   });
 
   it("mène à l'aide, que la recherche rapide propose aussi", async () => {

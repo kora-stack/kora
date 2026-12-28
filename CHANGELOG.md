@@ -42,6 +42,9 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - `kora-wrapper doctor` et la page d'administration disent quand l'adresse de l'application ne s'ouvre pas, faute d'un certificat valable pour son domaine. Avant, un domaine réglé suffisait à passer pour juste.
 - Le serveur note chaque minute si l'application et sa base répondent, et garde 90 jours. La page d'administration en montre les 30 derniers, avec les dernières pannes, leur durée et leur cause.
 - Le socle des pages a `telecharger`, de `@/lib/api`, pour enregistrer un fichier que l'API prépare.
+- `kora module lignes reservations --nom Billets --element "un billet" --champ "Place:texte"` donne des lignes aux éléments d'un module, sans réécrire votre code : les billets d'une réservation, les médicaments d'une ordonnance. Elles se saisissent dans la fenêtre de l'élément et s'enregistrent avec lui, en une fois. Droits, corbeille, journal d'audit, circuit de validation, données personnelles, exemples de `kora demo` et tests les prennent en compte. Une ligne peut désigner un autre module. Pas encore : des fichiers, un champ réservé, et un champ de plus par `kora module champ`.
+- Le socle a de quoi écrire des lignes à la main : `creer_les_lignes`, `enregistrer_les_lignes` et `lire_les_lignes` dans `app.base.lignes`, `<ChampLignes>` dans `@/components/lignes`.
+- Les tests d'attaque piègent aussi chaque champ d'une liste, comme la place du premier billet.
 - `suivre_un_circuit` peut être rappelée dans une autre migration, pour changer les colonnes qui restent libres après l'accord, comme une date de paiement.
 - Le journal d'audit nomme « L'administrateur du serveur » pour ce qui est réglé depuis le serveur.
 - Les tests de l'application (attaques, contrats, charge) savent envoyer un vrai fichier. Un champ le demande avec `x-fichiers` dans son contrat.
@@ -61,6 +64,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Fermer le choix d'un fichier sans rien prendre ne ferme plus la fenêtre (`Fenetre`) qui le contient.
 - Avec `kora dev`, une demande de plus de 10 Mo arrive entière à l'API. Next.js la coupait.
 - `pnpm typecheck`, et donc `kora verifier`, n'échoue plus après `kora dev` à cause de fichiers que Next.js écrit dans `.next/dev`. Dans un projet déjà créé, `kora upgrade` apporte `frontend/tsconfig.verifier.json` ; ajoutez ensuite `--project tsconfig.verifier.json` à la fin du script `typecheck` de `frontend/package.json`.
+- Sous Windows, `kora mcp` pouvait donner deux fois le même numéro d'avancement à un assistant IA, qui ignorait alors le second message.
 
 ## Alpha.2, en préparation
 

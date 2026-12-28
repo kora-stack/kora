@@ -215,6 +215,14 @@ $$
 """
 
 
+EFFACEMENT = "kora.effacement"
+"""Réglage PostgreSQL qui vaut « oui » pendant qu'on efface une personne. Il ne permet que cela :
+voir « kora_effacement » (app/base/audit.py)."""
+
+EFFACE = "Effacé"
+"""Ce qui remplace un champ personnel obligatoire. Douze caractères le suivent s'il doit être
+unique."""
+
 RESERVE = "KO422"
 """Code de l'erreur que lève PostgreSQL quand une personne remplit un champ réservé sans son droit.
 Le détail nomme la colonne."""

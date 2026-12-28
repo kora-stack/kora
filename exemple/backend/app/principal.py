@@ -28,7 +28,10 @@ from app.front import Aiguillage, creer_front
 from app.module import Module, reunir
 from app.modules import registre
 from app.personnes import droits as droits_des_personnes
+from app.personnes import effacement
 from app.personnes import routes as routes_des_personnes
+from app.personnes.effaces import FICHIER, Registre
+from app.personnes.restes import Restes
 from app.reglages import Reglages
 from app.secours.fichiers import Fichiers
 from app.secours.mode import Secours
@@ -61,12 +64,19 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     secours = Secours(politiques, fichiers)
     tenue = Tenue(base, politiques, fichiers, secours)
 
+    effaces = Registre(reglages.donnees / FICHIER) if reglages.donnees else None
+
     async def reprendre(ouvrir: OuvrirSession) -> None:
         """Reporte dans la base ce qui s'est passé sans elle, puis refait les copies.
+
+        Une base restaurée a aussi oublié les derniers effacements : ils sont refaits d'abord.
 
         Args:
             ouvrir: Ouvre une session de la base chez un client.
         """
+        if effaces is not None:
+            await effacement.reprendre(ouvrir, effaces)
+            restes.reveil.set()
         await secours.finir(ouvrir)
         tenue.tout_reprendre()
 
@@ -110,11 +120,13 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
                 reglages.stockage.adresse if reglages.stockage else None,
             )
         await veille.demarrer()
+        restes.demarrer()
         # À part : un stockage qui démarre met quinze secondes à savoir écrire.
         essai = asyncio.create_task(annoncer(stockage)) if stockage else None
         yield
         if essai is not None:
             essai.cancel()
+        await restes.arreter()
         await veille.arreter()
         await tenue.arreter()
         await base.fermer()
@@ -130,7 +142,10 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     # None sans dossier de données : un envoi est alors refusé, avec la raison.
     api.state.attente = attente
     api.state.rangement = stockage or (joints and Disque(joints / "ranges"))
+    restes = Restes(base, api.state.rangement)
     api.state.antivirus = controle
+    # None sans dossier de données : une base restaurée montrerait de nouveau les fiches effacées.
+    api.state.effaces = effaces
     erreurs.installer(api, reglages)
     api.include_router(systeme.routeur)
     declarer(api, "Utilisateurs", DROITS)

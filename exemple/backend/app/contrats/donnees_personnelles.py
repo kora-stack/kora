@@ -43,6 +43,20 @@ class FichierPersonnel(Forme):
     """
 
 
+class FichesEffacees(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    fiches: int
+    """
+    Nombre de fiches vidées.
+    """
+    fichiers_restants: int
+    """
+    Fichiers joints que le stockage n'a pas encore supprimés. Plus rien n'y mène, et l'application réessaie seule.
+    """
+
+
 class FicheChoisie(Forme):
     model_config = ConfigDict(
         extra='forbid',

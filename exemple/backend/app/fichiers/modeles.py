@@ -12,8 +12,8 @@ from app.base.modeles import DuClient, Modele
 class LigneFichier(DuClient, Modele):
     """Ce que la base sait d'un fichier. Son contenu est dans le rangement.
 
-    La ligne ne change jamais : remplacer un fichier en ajoute une autre. Un fichier que plus rien
-    ne désigne est effacé par « app.fichiers.menage ».
+    Son contenu ne change jamais : remplacer un fichier ajoute une autre ligne. Un fichier que plus
+    rien ne désigne est effacé par « app.fichiers.menage ».
 
     Attributes:
         champ: Champ pour lequel il a été envoyé, comme « factures.facture_scannee ».
@@ -22,7 +22,7 @@ class LigneFichier(DuClient, Modele):
         taille: Sa taille, en octets.
         empreinte: SHA-256 de son contenu, en hexadécimal.
         envoye_par: Compte de qui l'a envoyé.
-        envoye_le: Date de l'envoi.
+        envoye_le: Date de l'envoi, ou « menage.SANS_DELAI » s'il est à supprimer au plus vite.
     """
 
     __tablename__ = "fichiers_joints"

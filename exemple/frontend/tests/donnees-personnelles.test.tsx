@@ -9,6 +9,7 @@ import { cliquer, COMPTE, CONNECTEE, essai, json, refus, remplir, vide } from ".
 
 const RECHERCHE = "POST /api/donnees-personnelles/recherche";
 const DOSSIER = "POST /api/donnees-personnelles/dossier";
+const EFFACEMENT = "POST /api/donnees-personnelles/effacement";
 
 /** Fiche d'une patiente. */
 const FATOU: FichePersonnelle = {
@@ -188,6 +189,91 @@ describe("la page « Données personnelles »", () => {
 
     expect(screen.getByText(/^200 fiches au plus/)).toBeDefined();
     expect(corpsDe(DOSSIER)).toEqual([]);
+  });
+
+  /** Donne aussi le droit d'effacer. */
+  function permettre() {
+    essai.reponses["GET /api/session"] = json({
+      ...CONNECTEE,
+      compte: {
+        ...COMPTE,
+        droits: ["donnees-personnelles.chercher", "donnees-personnelles.effacer"],
+      },
+    });
+  }
+
+  it("ne propose pas d'effacer à qui n'en a pas le droit", async () => {
+    essai.reponses[RECHERCHE] = trouver({ fiches: [FATOU] });
+    await chercher();
+    fireEvent.click(await screen.findByRole("checkbox"));
+    expect(screen.queryByRole("button", { name: /Effacer/ })).toBeNull();
+  });
+
+  it("dit ce qui part, demande EFFACER, puis retire les fiches vidées", async () => {
+    permettre();
+    essai.reponses[RECHERCHE] = trouver({
+      fiches: [FATOU, RENDEZ_VOUS],
+      reserves: ["Patients : Diagnostic", "Dossiers : Salaire"],
+      suites: ["Séances"],
+    });
+    essai.reponses[EFFACEMENT] = [
+      refus(403, "Redonnez votre mot de passe.", { type: "kora:preuve-necessaire" }),
+      json({ fiches: 1, fichiers_restants: 2 }),
+    ];
+    essai.reponses["POST /api/session/preuve"] = vide;
+    await chercher();
+    await cliquer("Effacer…");
+    expect(screen.getByRole("alert").textContent).toContain("Cochez d'abord");
+    const [premiere] = screen.getAllByRole("checkbox");
+    if (premiere) fireEvent.click(premiere);
+    await cliquer("Effacer 1 fiche…");
+
+    const fenetre = within(screen.getByRole("dialog"));
+    expect(fenetre.getByRole("listitem").textContent).toBe(
+      "Fatou Diop, Patients : Téléphone, Ordonnances",
+    );
+    const notes = fenetre.getAllByRole("note").map((note) => note.textContent);
+    expect(notes[0]).toContain("Patients : Diagnostic");
+    expect(notes[0]).not.toContain("Salaire");
+    expect(notes[1]).toContain("Séances");
+
+    remplir("Tapez EFFACER pour confirmer", "oui");
+    await cliquer("Effacer 1 fiche");
+    expect((await fenetre.findByRole("alert")).textContent).toBe("Tapez EFFACER pour confirmer.");
+    expect(corpsDe(EFFACEMENT)).toEqual([]);
+
+    remplir("Tapez EFFACER pour confirmer", "effacer ");
+    await cliquer("Effacer 1 fiche");
+    await screen.findByLabelText("Mot de passe");
+    remplir("Mot de passe", "essai");
+    await cliquer("Continuer");
+
+    const phrase = await screen.findByText(/^1 fiche effacée\. Le stockage ne répond pas/);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(phrase);
+    });
+    expect(phrase.textContent).toContain("2 fichiers joints ne se montrent plus");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(corpsDe(EFFACEMENT).at(-1)).toEqual({ fiches: [{ source: "patients", id: "p1" }] });
+    expect(
+      within(screen.getByRole("list", { name: "Fiches" })).getAllByRole("listitem"),
+    ).toHaveLength(1);
+    expect(screen.queryByText("Fatou Diop")).toBeNull();
+  });
+
+  it("garde les fiches si l'on renonce ou si l'API refuse", async () => {
+    permettre();
+    essai.reponses[RECHERCHE] = trouver({ fiches: [FATOU] });
+    essai.reponses[EFFACEMENT] = refus(409, "Le module « Patients » refuse.");
+    await chercher();
+    fireEvent.click(await screen.findByRole("checkbox"));
+    await cliquer("Effacer 1 fiche…");
+    remplir("Tapez EFFACER pour confirmer", "EFFACER");
+    await cliquer("Effacer 1 fiche");
+    expect((await screen.findByRole("alert")).textContent).toBe("Le module « Patients » refuse.");
+    await cliquer("Annuler");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Fatou Diop")).toBeDefined();
   });
 
   it("retire les fiches d'avant dès qu'on cherche une autre personne", async () => {

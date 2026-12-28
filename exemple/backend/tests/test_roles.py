@@ -33,7 +33,7 @@ from app.droits.modeles import (
 )
 from app.droits.politique import Politique
 from app.erreurs import ProblemeError
-from app.personnes.droits import CHERCHER
+from app.personnes.droits import CHERCHER, EFFACER
 from app.principal import assembler
 from tests.donnees import Horloge, creer_role, navigateur, ouverte, socle
 from tests.scene import EMAIL, MOT_DE_PASSE, Scene, connecter
@@ -582,6 +582,7 @@ def test_on_ne_donne_pas_un_droit_que_l_on_n_a_pas(scene: Scene, chef: TestClien
             GERER_LES_EQUIPES: False,
             LIRE_LE_JOURNAL: False,
             CHERCHER: False,
+            EFFACER: False,
             LIRE: True,
             REGLER: False,
         }

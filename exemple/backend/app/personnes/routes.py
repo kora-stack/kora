@@ -1,6 +1,8 @@
 """Routes de la page « Données personnelles », décrites dans contrats/donnees_personnelles.yaml."""
 
+import asyncio
 import errno
+import logging
 import os
 import tempfile
 from collections.abc import Sequence
@@ -22,6 +24,7 @@ from app.contrats.donnees_personnelles import (
     ChampPersonnel,
     FichePersonnelle,
     FichesChoisies,
+    FichesEffacees,
     FichesTrouvees,
     FichierPersonnel,
     PersonneCherchee,
@@ -35,13 +38,20 @@ from app.fichiers.rangement import (
     Rangement,
     RangementIndisponibleError,
 )
-from app.personnes import dossier, recherche
-from app.personnes.droits import CHERCHER
+from app.personnes import dossier, effacement, recherche
+from app.personnes.droits import CHERCHER, EFFACER
+from app.personnes.effaces import Registre
 from app.personnes.recherche import Fiche, Fouille
 from app.saisie import normaliser
 
 PLEIN = "Le disque du serveur est presque plein. Prévenez l'administrateur."
+REFUSE = (
+    "Le module « {titre} » refuse un champ vide ou « Effacé ». Rien n'a été effacé. Prévenez "
+    "l'administrateur."
+)
 CHANGEE = "Une fiche choisie n'existe plus. Cherchez de nouveau."
+
+journal = logging.getLogger("app")
 
 _MARGE = 1_048_576
 """Octets de plus que les fichiers : les deux documents, et l'index du dossier."""
@@ -145,6 +155,56 @@ async def remettre_les_donnees(
         headers={"cache-control": "private, no-store"},
         background=BackgroundTask(Attente.oublier, chemin),
     )
+
+
+@routeur.post(
+    "/effacement",
+    operation_id="effacerUnePersonne",
+    dependencies=[droit(EFFACER, avec=CHERCHER, preuve=True)],
+)
+async def effacer_une_personne(
+    requete: Request, session: SessionDuClient, moi: Moi, choix: FichesChoisies
+) -> FichesEffacees:
+    """Vide les champs personnels de fiches, et supprime leurs fichiers.
+
+    Args:
+        requete: La demande reçue.
+        session: Session de la base.
+        moi: Qui le demande.
+        choix: Les fiches.
+
+    Returns:
+        Combien de fiches, et combien de fichiers le stockage garde encore.
+
+    Raises:
+        ProblemeError: Une fiche n'existe plus : 404. Un module refuse un champ vide : 409. Rien n'a
+            alors été effacé.
+    """
+    client = moi.compte.tenant_id
+    voulues = {(fiche.source, fiche.id) for fiche in choix.fiches}
+    # Tous les champs, même réservés : elle les vide sans les lire.
+    fouilles = await recherche.ou_chercher(session, ())
+    try:
+        efface = await effacement.effacer(session, client, fouilles, voulues)
+    except effacement.RefuseError as refus:
+        journal.exception("✗ Données personnelles : %s", refus)
+        titre = refus.fouille.mots.titre
+        raise ProblemeError(409, REFUSE.format(titre=titre)) from None
+    if efface is None:
+        raise ProblemeError(404, CHANGEE)
+    s = "s" * (len(voulues) > 1)
+    await noter(session, f"Données d'une personne effacées : {len(voulues)} fiche{s}", moi.compte)
+    # La base d'abord : un fichier supprimé ne reviendrait pas si elle refusait le reste.
+    await session.commit()
+    registre = cast("Registre | None", requete.app.state.effaces)
+    await asyncio.to_thread(effacement.inscrire, registre, efface.effacements)
+    restants = await effacement.supprimer_les_fichiers(
+        session,
+        cast("Rangement | None", requete.app.state.rangement),
+        client,
+        efface.fichiers,
+    )
+    return FichesEffacees(fiches=len(voulues), fichiers_restants=restants)
 
 
 def _place(attente: Attente | None, fiches: Sequence[Fiche]) -> Path:

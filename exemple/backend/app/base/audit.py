@@ -39,6 +39,7 @@ from app.base.modeles import DuClient, Modele
 from app.base.tables import (
     CHEMIN,
     COMPTE_COURANT,
+    EFFACE,
     EN_MIGRATION,
     MIGRATION,
     RECHERCHE,
@@ -192,6 +193,8 @@ $$
 # « extra_float_digits » : deux nombres proches ne doivent pas s'écrire pareil.
 #
 # « selon » : les noms de cette table viennent d'une autre, qui dit s'ils sont personnels.
+#
+# Une décision ne change que si l'on efface une personne, et son ancien nom peut être le sien.
 _JOURNALISER = f"""
 create or replace function public.kora_journaliser() returns trigger
 language plpgsql {CHEMIN} set bytea_output = 'hex' set extra_float_digits = 1
@@ -256,6 +259,7 @@ begin
         from (
             select n.key as cle, coalesce(vieux -> n.key, 'null') as avant, n.value as apres,
                 reglages -> 'caches' ? n.key
+                    or tg_op = 'UPDATE' and tg_table_name = 'decisions_de_validation'
                     or coalesce(reglages -> 'personnels' ? n.key, false)
                     or starts_with(coalesce(neuf ->> n.key, vieux ->> n.key, ''), '\\x')
                     and exists (
@@ -317,6 +321,38 @@ as $$
         where t.tgname = 'kora_journaliser' and c.relnamespace = 'public'::regnamespace
             and c.relname = split_part(reference, '.', 1)
     ), true)
+$$
+"""  # noqa: S608
+
+# Dit si un changement ne fait qu'effacer une personne : seuls des champs personnels changent, et
+# ils deviennent vides ou « Effacé ». Les verrous d'un circuit laissent passer cela, et rien
+# d'autre : un code qui se tromperait ne peut pas changer un montant validé en se disant
+# « effacement ».
+#
+# PostgreSQL calcule certaines colonnes après un déclencheur « before » : elles y paraissent
+# changées.
+_EFFACEMENT = f"""
+create or replace function public.kora_effacement(relation oid, vieux jsonb, neuf jsonb)
+returns boolean
+language sql stable {CHEMIN}
+as $$
+    select coalesce((
+        select not exists (
+            select from jsonb_each(neuf) n
+            where n.value is distinct from vieux -> n.key
+                and n.key <> all (array['version', 'modifie_le', 'modifie_par'])
+                and not exists (select from pg_attribute a where a.attrelid = relation
+                    and a.attname = n.key and a.attgenerated <> '')
+                and not (
+                    coalesce(lu.reglages -> 'personnels' ? n.key, false)
+                    and coalesce(n.value #>> '{{}}' ~ '^{EFFACE}( [0-9a-f]{{12}})?$', true)
+                )
+        )
+        from pg_trigger t cross join lateral (select convert_from(
+            substring(t.tgargs for octet_length(t.tgargs) - 1), getdatabaseencoding()
+        )::jsonb) lu (reglages)
+        where t.tgrelid = relation and t.tgname = 'kora_journaliser'
+    ), false)
 $$
 """  # noqa: S608
 
@@ -455,6 +491,7 @@ _FONCTIONS = (
     "kora_empreinte(public.audit, bigint, bytea)",
     "kora_abreger(jsonb)",
     "kora_personnel(text)",
+    "kora_effacement(oid, jsonb, jsonb)",
 )
 
 _SANS_TRACE = sa.text("""
@@ -666,6 +703,7 @@ def creer_le_journal() -> None:
     for fonction in (
         _ABREGER,
         _PERSONNEL,
+        _EFFACEMENT,
         _JOURNALISER,
         _DATER,
         _PROTEGER,
@@ -696,12 +734,13 @@ def creer_le_journal() -> None:
 
 
 def refaire_la_fonction_du_journal() -> None:
-    """Remplace dans la base la fonction qui écrit au journal par celle d'aujourd'hui.
+    """Remplace dans la base la fonction qui écrit au journal, et celles qui lisent ses réglages.
 
-    À appeler dans une migration du socle quand « _JOURNALISER » change : sinon, une base déjà créée
+    À appeler dans une migration du socle quand l'une d'elles change : sinon, une base déjà créée
     garderait l'ancienne.
     """
     op.execute(_PERSONNEL)
+    op.execute(_EFFACEMENT)
     op.execute(_JOURNALISER)
 
 

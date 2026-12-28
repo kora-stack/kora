@@ -27,6 +27,8 @@ from app.base.tables import (
     AUTEURS,
     CHEMIN,
     COMPTE_COURANT,
+    EFFACE,
+    EFFACEMENT,
     EN_MIGRATION,
     MIGRATION,
     citer,
@@ -62,6 +64,15 @@ _EN_MIGRATION = f"""
     end if;
 """
 
+# Effacer une personne ne change rien de ce qui a été validé : le reste est comparé.
+_EN_EFFACEMENT = f"""
+    if tg_op = 'UPDATE' and current_setting('{EFFACEMENT}', true) = 'oui' then
+        if public.kora_effacement(tg_relid, to_jsonb(old), to_jsonb(new)) then
+            return new;
+        end if;
+    end if;
+"""
+
 # PostgreSQL calcule lui-même ces colonnes, comme « kora_recherche », et après un déclencheur
 # « before » : elles y paraissent toujours changées.
 _CALCULEES = """array(
@@ -84,6 +95,7 @@ declare
     etat text;
 begin
 {_EN_MIGRATION}
+{_EN_EFFACEMENT}
 {_LIRE_L_ETAT}
     if etat is null or tg_op = 'DELETE' and etat = '{REFUSEE}' then
         return coalesce(new, old);
@@ -109,6 +121,8 @@ $$
 #
 # Une ligne ne passe pas d'un élément à un autre : le journal ne nommerait que le second, et l'on
 # changerait le premier sans en devenir l'un des auteurs.
+#
+# Effacer une personne retire aussi les fichiers de ses champs personnels.
 _VERROUILLER_LE_DETAIL = f"""
 create or replace function public.kora_circuit_du_detail() returns trigger
 language plpgsql {CHEMIN}
@@ -121,6 +135,14 @@ declare
     etat text;
 begin
 {_EN_MIGRATION}
+{_EN_EFFACEMENT}
+    if tg_op = 'DELETE' and current_setting('{EFFACEMENT}', true) = 'oui' then
+        if tg_table_name = 'fichiers_de_' || tg_argv[0]
+            and public.kora_personnel(tg_argv[0] || '.' || (ligne ->> 'champ'))
+        then
+            return old;
+        end if;
+    end if;
     if avant is distinct from element and avant is not null then
         raise exception 'Une ligne ne passe pas d''un élément à un autre.'
             using errcode = 'restrict_violation',
@@ -160,11 +182,29 @@ _PROPRIETAIRE = """pg_has_role(
 
 # Refusé ici et non en retirant un droit : Kora rend ces droits à l'application chaque fois qu'il
 # prépare la base.
+#
+# Effacer une personne retire son nom d'une décision, s'il y a été recopié avant que le champ ne
+# soit coché.
 _GARDER = f"""
 create or replace function public.kora_garder() returns trigger
 language plpgsql {CHEMIN}
 as $$
 begin
+    if tg_op = 'UPDATE' and tg_table_name = 'decisions_de_validation'
+        and current_setting('{EFFACEMENT}', true) = 'oui'
+    then
+        if to_jsonb(new) ->> 'nom' = '{EFFACE}'
+            and to_jsonb(new) - 'nom' = to_jsonb(old) - 'nom'
+            and exists (
+                select from public.demandes_de_validation d
+                where d.tenant_id = (to_jsonb(old) ->> 'tenant_id')::uuid
+                    and d.id = (to_jsonb(old) ->> 'demande_id')::uuid
+                    and public.kora_personnel(d.module)
+            )
+        then
+            return new;
+        end if;
+    end if;
     if not {_PROPRIETAIRE} then
         raise exception 'Cette ligne ne se modifie pas et ne s''efface pas.'
             using errcode = 'insufficient_privilege';
@@ -197,6 +237,13 @@ begin
         -- Une décision fait avancer la demande depuis son propre déclencheur.
         if tg_op = 'UPDATE' and pg_trigger_depth() > 1 or {_PROPRIETAIRE} then
             return coalesce(new, old);
+        end if;
+        if tg_op = 'UPDATE' and current_setting('{EFFACEMENT}', true) = 'oui' then
+            if new.nom = '{EFFACE}' and to_jsonb(new) - 'nom' = to_jsonb(old) - 'nom'
+                and public.kora_personnel(new.module)
+            then
+                return new;
+            end if;
         end if;
         raise exception 'Une demande ne se modifie que par une décision, et ne s''efface pas.'
             using errcode = 'insufficient_privilege';
@@ -325,6 +372,21 @@ def refaire_les_gardes() -> None:
     """
     for fonction in (_GARDER, _DEMANDER, _DECIDER):
         op.execute(fonction)
+
+
+def refaire_les_verrous() -> None:
+    """Remplace dans la base les fonctions qui verrouillent les éléments par celles d'aujourd'hui.
+
+    À appeler comme « refaire_les_gardes ». Sans effet pour une fonction qu'aucun module n'a encore
+    demandée : « suivre_un_circuit » et « verrouiller_avec » créeront la bonne.
+    """
+    for nom, fonction in (
+        ("kora_circuit", _VERROUILLER),
+        ("kora_circuit_du_detail", _VERROUILLER_LE_DETAIL),
+    ):
+        presente = sa.text("select to_regprocedure(:nom) is not null")
+        if op.get_bind().scalar(presente, {"nom": f"public.{nom}()"}):
+            op.execute(fonction)
 
 
 def retirer_les_gardes() -> None:

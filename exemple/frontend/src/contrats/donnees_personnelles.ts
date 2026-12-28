@@ -81,6 +81,17 @@ export type FichesChoisies = {
     fiches: Array<FicheChoisie>;
 };
 
+export type FichesEffacees = {
+    /**
+     * Nombre de fiches vidées.
+     */
+    fiches: number;
+    /**
+     * Fichiers joints que le stockage n'a pas encore supprimés. Plus rien n'y mène, et l'application réessaie seule.
+     */
+    fichiers_restants: number;
+};
+
 export type FicheChoisie = {
     source: string;
     id: string;
@@ -179,3 +190,28 @@ export type RemettreLesDonneesResponses = {
 };
 
 export type RemettreLesDonneesResponse = RemettreLesDonneesResponses[keyof RemettreLesDonneesResponses];
+
+export type EffacerUnePersonneData = {
+    body: FichesChoisies;
+    path?: never;
+    query?: never;
+    url: '/api/donnees-personnelles/effacement';
+};
+
+export type EffacerUnePersonneErrors = {
+    /**
+     * Erreur.
+     */
+    default: Probleme;
+};
+
+export type EffacerUnePersonneError = EffacerUnePersonneErrors[keyof EffacerUnePersonneErrors];
+
+export type EffacerUnePersonneResponses = {
+    /**
+     * Les fiches sont vidées.
+     */
+    200: FichesEffacees;
+};
+
+export type EffacerUnePersonneResponse = EffacerUnePersonneResponses[keyof EffacerUnePersonneResponses];

@@ -148,9 +148,14 @@ export const PAGES_DE_KORA: readonly AideDuModule[] = [
         dit: "Télécharger ses fiches et ses fichiers, pour les lui remettre",
         droit: "donnees-personnelles.chercher",
       },
+      {
+        dit: "Effacer ses fiches cochées, pour toujours",
+        droit: "donnees-personnelles.effacer",
+      },
     ],
     aSavoir: [
       "Deux personnes portent parfois le même nom : vérifiez chaque fiche avant de la cocher.",
+      "Effacer vide le nom, le téléphone et les fichiers de la personne. Le reste, comme un montant, ne change pas.",
     ],
   },
 ];

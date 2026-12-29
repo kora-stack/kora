@@ -4,6 +4,14 @@ Tout ce qui change dans Kora Stack pour celui qui s'en sert, du plus récent au 
 
 Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Pendant les versions d'essai, chaque changement est publié dès qu'il est prêt : les titres ci-dessous sont donc des étapes, et non des numéros de version.
 
+## Alpha.4, en préparation
+
+### Ajouté
+
+- `kora release` publie une version de l'application pour un canal : stable, rc, beta, alpha ou canary. Le numéro et les notes viennent des commits, `paquet.version` de `kora.yaml` est un minimum, et `--notes` donne un texte à vous. Le projet doit être enregistré dans git et ses tests passer ; aucune option ne les évite (ceux d'une application déjà prête, que Kora n'assemble pas, restent à lancer vous-même). Les paquets, un `CHANGELOG.md` et un catalogue signé sont rangés dans `versions`, à côté des projets, ou dans le dossier de `--dossier`. `--canal` et `--oui` évitent les questions.
+- `kora release promote 1.4.0-beta.1 --to stable` donne un essai à un canal plus stable sans le refabriquer : seuls le numéro et la signature changent, et la copie est relue en entier avant d'être publiée.
+- `kora release retirer 1.4.1 --raison "…"` écarte une version ratée : ses paquets sont effacés, son numéro reste pris, et les essais qui ont les mêmes fichiers partent avec elle. `kora release lister` montre ce qui est publié et ce que reçoit chaque canal.
+
 ## Alpha.3, en préparation
 
 ### Ajouté

@@ -11,15 +11,17 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - `kora release` publie une version de l'application pour un canal : stable, rc, beta, alpha ou canary. Le numéro et les notes viennent des commits, `paquet.version` de `kora.yaml` est un minimum, et `--notes` donne un texte à vous. Le projet doit être enregistré dans git et ses tests passer ; aucune option ne les évite (ceux d'une application déjà prête, que Kora n'assemble pas, restent à lancer vous-même). Les paquets, un `CHANGELOG.md` et un catalogue signé sont rangés dans `versions`, à côté des projets, ou dans le dossier de `--dossier`. `--canal` et `--oui` évitent les questions.
 - `kora release promote 1.4.0-beta.1 --to stable` donne un essai à un canal plus stable sans le refabriquer : seuls le numéro et la signature changent, et la copie est relue en entier avant d'être publiée.
 - `kora release retirer 1.4.1 --raison "…"` écarte une version ratée : ses paquets sont effacés, son numéro reste pris, et les essais qui ont les mêmes fichiers partent avec elle. `kora release lister` montre ce qui est publié et ce que reçoit chaque canal.
-
 - `kora-wrapper update` installe sur un serveur la version que l'organisation a publiée : il montre ce qui change, demande l'accord, contrôle la signature avec la clé de l'installation, puis lance le nouveau paquet. `--voir` dit seulement s'il y a du nouveau, `--retour` remet la version d'avant si la base n'a pas changé, `--source /media/usb` lit une clé USB, et `--oui` sert aux scripts. Une liste de versions plus ancienne que la dernière vue est refusée.
 - `versions.canal` et `versions.source` règlent les versions que reçoit une installation, et où elle les cherche : une adresse en `https://` ou un dossier. `paquet.versions`, dans `kora.yaml`, donne cette adresse aux installations qui n'en ont pas.
+- La page d'administration a une partie « Mises à jour » : la version installée, ce qu'apporte la nouvelle, « Installer », le retour à celle d'avant, le canal, l'adresse et l'historique.
+- L'alerte « Nouvelle version » (`alertes.version`), éteinte au départ, prévient par e-mail quand une version attend depuis 7 jours ou quand celle qui sert a été retirée. Allumée, le serveur cherche chaque nuit, après la sauvegarde, et prévient aussi s'il n'y arrive plus. Il n'installe rien.
 - `kora-wrapper doctor` prévient d'une version retirée, et dit si une plus récente attend. `status` montre la version installée, son canal et la dernière recherche.
 
 ### Corrigé
 
 - `kora build` refusait une application toute neuve, encore sans module : un de ses parcours dans le navigateur y cherchait un lien « Accueil » qui n'apparaît qu'avec un premier module.
 - Les tests des pages ont 20 secondes chacun au lieu de 5 : sur un poste occupé, une longue liste échouait sans rien de cassé.
+- Un test des fichiers joints ne confond plus la demande qu'il suit avec les tâches de fond de l'application, qui se servent aussi de la base.
 
 ## Alpha.3, en préparation
 

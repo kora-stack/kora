@@ -117,6 +117,13 @@ export function Activation() {
               />
               <NouveauMotDePasse />
             </Formulaire>
+            {/* Le nom est vide chez qui n'est encore jamais entré. */}
+            {lien.compte.nom && (
+              <p>
+                Vos clés d&apos;accès, si vous en avez, restent : vérifiez-les ensuite dans « Mon
+                compte ».
+              </p>
+            )}
           </>
         )}
       </CardContent>

@@ -419,7 +419,7 @@ async def test_refuse_une_base_qui_ne_separe_pas(factures: Adresses) -> None:
 async def test_une_base_en_retard_attend_ses_migrations(
     base_vide: Adresses, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(connexion, "ATTENTE", 1)
+    monkeypatch.setattr(connexion, "PAUSE", 1)
     caplog.set_level(logging.INFO, "app")
 
     async with ouverte(base_vide.application) as base:
@@ -437,7 +437,7 @@ async def test_une_base_en_retard_attend_ses_migrations(
 async def test_une_base_perdue_revient_seule(
     factures: Adresses, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(connexion, "ATTENTE", 1)
+    monkeypatch.setattr(connexion, "PAUSE", 1)
     acme = creer_client(factures, "acme")
     relais = Relais(factures.application)
     await relais.ouvrir()
@@ -465,7 +465,7 @@ async def test_une_base_perdue_revient_seule(
 async def test_une_base_perdue_pendant_qu_elle_ne_sert_pas(
     factures: Adresses, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(connexion, "ATTENTE", 1)
+    monkeypatch.setattr(connexion, "PAUSE", 1)
     acme = creer_client(factures, "acme")
     relais = Relais(factures.application)
     await relais.ouvrir()
@@ -484,7 +484,7 @@ async def test_une_base_perdue_pendant_qu_elle_ne_sert_pas(
 async def test_sonder_voit_un_arret_que_rien_n_a_revele(
     base_a_jour: Adresses, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(connexion, "ATTENTE", 1)
+    monkeypatch.setattr(connexion, "PAUSE", 1)
     relais = Relais(base_a_jour.application)
     await relais.ouvrir()
 
@@ -525,9 +525,13 @@ def test_l_etat_ne_sonde_la_base_qu_en_developpement(
 async def test_trop_de_demandes_n_est_pas_une_panne(
     base_a_jour: Adresses, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(connexion, "ATTENTE", 1)
-
-    async with ouverte(base_a_jour.application) as base:
+    # Une seconde pour une connexion libre, que l'application retient en se préparant. En
+    # ouvrir quinze d'un coup peut prendre plus longtemps sur un poste chargé.
+    with monkeypatch.context() as court:
+        court.setattr(connexion, "ATTENTE", 1)
+        base = Base(base_a_jour.application)
+    try:
+        await base.ouvrir()
         client = await client_par_defaut(base)
         async with asyncio.TaskGroup() as groupe:
             # Toutes les connexions que l'application s'autorise.
@@ -537,6 +541,8 @@ async def test_trop_de_demandes_n_est_pas_une_panne(
             with pytest.raises(BaseIndisponibleError):
                 await base.trouver_client("defaut")
             assert base.prete
+    finally:
+        await base.fermer()
 
 
 @pytest.mark.anyio
@@ -561,8 +567,7 @@ async def test_postgresql_sans_connexion_libre_n_est_pas_une_panne(base_a_jour: 
 async def test_un_report_impossible_n_empeche_pas_de_demarrer(
     base_a_jour: Adresses, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # Aussi le délai d'une connexion, qui prend plus de 0,1 s sur un poste lent.
-    monkeypatch.setattr(connexion, "ATTENTE", 1)
+    monkeypatch.setattr(connexion, "PAUSE", 0.1)
     essais: list[None] = []
 
     async def reporter(_: OuvrirSession) -> list[UUID]:

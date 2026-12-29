@@ -1,4 +1,4 @@
-"""Parcours de connexion : mot de passe, code du téléphone, lien.
+"""Parcours de connexion : mot de passe, code du téléphone, clé d'accès, lien.
 
 Les routes (« routes ») lisent la demande et posent le cookie ; tout ce qui décide
 est ici.
@@ -21,12 +21,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import horloge
 from app.base.connexion import agir_pour
-from app.comptes import double, liens, limites, motdepasse, sessions
+from app.comptes import cles, double, liens, limites, motdepasse, sessions
 from app.comptes.acces import CONNEXION, double_exigee
 from app.comptes.modeles import Compte, SessionOuverte, normaliser_email
 from app.comptes.sessions import Visiteur
 from app.comptes.suivi import montrer_les_limites
 from app.comptes.trace import tracer
+from app.contrats.cles_d_acces import SignatureDeCle
 from app.contrats.commun import ErreurDeChamp
 from app.contrats.comptes import CeQuiManque, MonCompte, SessionCourante
 from app.droits.politique import Politique, Politiques
@@ -313,6 +314,76 @@ async def par_code(
     await agir_pour(session, compte.id)
     await tracer(session, compte, f"Connexion, avec {employe}")
     return compte, jeton
+
+
+async def par_cle(
+    session: AsyncSession,
+    signature: SignatureDeCle,
+    lieu: cles.Lieu,
+    visiteur: Visiteur,
+    reglages: Reglages,
+) -> tuple[Compte, str]:
+    """Connecte une personne avec une clé d'accès, sans mot de passe ni code.
+
+    L'appareil a vérifié la personne : la double authentification est faite. Les essais ratés ne
+    sont pas comptés, car une signature ne se devine pas. Un compte bloqué par quelqu'un qui essaie
+    des mots de passe reste donc ouvert à sa clé, et ce compte-là n'est pas remis à zéro.
+
+    Args:
+        session: Session de la base, où rien n'est encore écrit.
+        signature: Ce que l'appareil a signé.
+        lieu: Où est la personne.
+        visiteur: D'où vient la demande.
+        reglages: Réglages de l'application.
+
+    Returns:
+        Le compte, et le jeton de la session.
+
+    Raises:
+        CleRefuseeError: La clé est inconnue, retirée ou mal employée, ou le compte est désactivé :
+            même réponse.
+    """
+    vise = await cles.a_qui(session, signature)
+    compte = await _relire(session, vise) if vise else None
+    if compte is None:
+        journal.warning("✗ Clé d'accès inconnue ou compte désactivé, depuis %s", visiteur.adresse)
+        raise cles.CleRefuseeError
+    await cles.verifier(session, compte, signature, lieu, reglages)
+    jeton = await sessions.ouvrir(session, compte, visiteur, complete=True)
+    noter(compte, f"connecté depuis {visiteur.adresse}, avec une clé d'accès")
+    await agir_pour(session, compte.id)
+    await tracer(session, compte, "Connexion, avec une clé d'accès")
+    return compte, jeton
+
+
+async def prouver_par_cle(
+    session: AsyncSession,
+    moi: SessionOuverte,
+    signature: SignatureDeCle,
+    lieu: cles.Lieu,
+    reglages: Reglages,
+) -> None:
+    """Vérifie de nouveau l'identité d'une personne connectée, avec sa clé d'accès.
+
+    Args:
+        session: Session de la base, où rien n'est encore écrit.
+        moi: Session de la personne.
+        signature: Ce que l'appareil a signé.
+        lieu: Où est la personne.
+        reglages: Réglages de l'application.
+
+    Raises:
+        ProblemeError: La clé ne convient pas : réponse 403. Un 401 enverrait la page se
+            reconnecter.
+    """
+    compte = await reserver(session, moi)
+    try:
+        await cles.verifier(session, compte, signature, lieu, reglages)
+    except cles.CleRefuseeError as refus:
+        raise ProblemeError(
+            403, "Cette clé d'accès ne convient pas. Redonnez votre mot de passe."
+        ) from refus
+    moi.preuve_le = horloge.maintenant()
 
 
 async def prouver(

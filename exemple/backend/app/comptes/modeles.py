@@ -1,4 +1,4 @@
-"""Tables des comptes, vues par le code. Les migrations 0002 à 0004, et 0006, les créent."""
+"""Tables des comptes, vues par le code. Les migrations 0002 à 0004, 0006 et 0021 les créent."""
 
 import uuid
 from datetime import datetime
@@ -188,6 +188,39 @@ class CodeDeSecours(DuClient, Modele):
     compte_id: Mapped[uuid.UUID]
     empreinte: Mapped[bytes]
     employe_le: Mapped[datetime | None] = mapped_column(_Heure)
+
+
+class Cle(DuClient, Modele):
+    """Une clé d'accès, qui remplace le mot de passe et le code du téléphone.
+
+    L'appareil garde le secret ; rien ici ne permet de se connecter à sa place.
+
+    Attributes:
+        compte_id: Compte à qui elle sert.
+        identifiant: Numéro que l'appareil lui a donné. Unique chez le client.
+        publique: Moitié publique de la clé, avec le modèle de l'appareil et ce numéro, telle que
+            la norme WebAuthn l'écrit.
+        compteur: Dernier nombre annoncé par l'appareil, qui avance à chaque signature. Toujours
+            zéro pour une clé partagée entre plusieurs appareils.
+        dernier_defi: Date du dernier défi accepté, en microsecondes. Un défi de cette date ou
+            d'avant est refusé : chacun ne sert qu'une fois.
+        nom: Nom donné par la personne.
+        domaine: Nom du serveur où elle a été créée. Elle ne marche pas à une autre adresse.
+        cree_le: Date de création.
+        employee_le: Date de la dernière utilisation, ou None.
+    """
+
+    __tablename__ = "cles_d_acces"
+
+    compte_id: Mapped[uuid.UUID]
+    identifiant: Mapped[bytes]
+    publique: Mapped[bytes]
+    compteur: Mapped[int] = mapped_column(sa.BigInteger)
+    dernier_defi: Mapped[int] = mapped_column(sa.BigInteger)
+    nom: Mapped[str]
+    domaine: Mapped[str]
+    cree_le: Mapped[datetime] = mapped_column(_Heure)
+    employee_le: Mapped[datetime | None] = mapped_column(_Heure)
 
 
 class Echecs(DuClient, Modele):

@@ -156,6 +156,7 @@ describe("Activation", () => {
     const email = await screen.findByLabelText("Adresse e-mail");
     expect((email as HTMLInputElement).value).toBe("awa@exemple.ci");
     expect(location.hash).toBe("");
+    expect(screen.queryByText(/Vos clés d'accès/)).toBeNull();
 
     remplir("Votre nom", "Awa");
     remplir("Nouveau mot de passe", "court");
@@ -178,6 +179,13 @@ describe("Activation", () => {
       nom: "Awa",
       mot_de_passe: "une phrase assez longue",
     });
+  });
+
+  it("rappelle que les clés d'accès restent, à qui refait son mot de passe", async () => {
+    visiter("/activer/#jeton");
+    essai.reponses["POST /api/liens/lecture"] = json({ email: "awa@exemple.ci", nom: "Awa" });
+    render(<Activation />);
+    expect(await screen.findByText(/Vos clés d'accès, si vous en avez, restent/)).toBeDefined();
   });
 
   it("dit pourquoi un lien ne sert plus, et n'interroge pas l'API sans jeton", async () => {
@@ -281,6 +289,7 @@ describe("MonCompte", () => {
     await cliquer("Continuer");
 
     expect(await screen.findByText("ABCD EFGH IJ")).toBeDefined();
+    expect(screen.getByText(/vos clés d'accès retirées/)).toBeDefined();
     // Le mot de passe ne reste pas dans la page.
     expect(document.querySelector("dialog input")).toBeNull();
     remplir("Code du téléphone", "123456");

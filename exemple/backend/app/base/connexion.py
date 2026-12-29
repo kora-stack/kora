@@ -41,8 +41,13 @@ from app.saisie import SaisieRefuseeError
 journal = logging.getLogger("app")
 
 ATTENTE = 5
-"""Secondes laissées à PostgreSQL pour accepter une connexion, et entre deux
-essais quand il ne répond pas."""
+"""Secondes laissées à PostgreSQL pour accepter une connexion."""
+
+PAUSE = 5
+"""Secondes entre deux essais quand PostgreSQL ne répond pas.
+
+À part d'« ATTENTE » : un test qui veut un retour rapide raccourcit cette pause seule. S'il
+raccourcissait aussi l'attente, une connexion un peu lente passerait pour une panne."""
 
 DUREE = 30
 """Secondes laissées à une requête. Une plus longue est arrêtée : une quinzaine d'entre
@@ -412,7 +417,7 @@ class Base:
     async def _reprendre(self) -> None:
         """Réessaie jusqu'à ce que la base soit prête, pour tous ses clients."""
         while not self.prete or self._en_retard:
-            await asyncio.sleep(ATTENTE)
+            await asyncio.sleep(PAUSE)
             try:
                 await self._controler()
             except IsolationIncompleteError as erreur:

@@ -122,12 +122,13 @@ describe("Pendant une panne de la base", () => {
     await patienter();
     expect(await screen.findByRole("heading", { name: "Double authentification" })).toBeDefined();
     expect(screen.queryByText(/reviendra avec la base/)).toBeNull();
-    // La liste des navigateurs vient de la base : elle n'est demandée qu'à son retour.
+    // Les clés d'accès et les navigateurs viennent de la base : demandés à son retour seulement.
     // Celle des remplaçants aussi, si un module du projet suit un circuit de validation.
     const demandes = essai.recues.map(([demande]) => demande);
     expect(demandes.filter((demande) => !demande.includes("/validation/"))).toEqual([
       "GET /api/session",
       "GET /api/session",
+      "GET /api/compte/cles",
       "GET /api/compte/sessions",
     ]);
     expect(demandes.lastIndexOf("GET /api/session")).toBe(1);

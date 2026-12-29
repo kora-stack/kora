@@ -6,8 +6,8 @@ import { codeDuTelephone, eviterLaBascule } from "./telephone";
 // Vie d'un compte, du lien reçu à la reconnexion. KORA_LIEN donne ce lien : celui
 // qu'affiche « kora dev » la première fois, ou « kora-wrapper compte inviter ».
 const LIEN = process.env.KORA_LIEN ?? "";
-/** Administrateur du premier parcours, que le second emploie. */
-const administrateur = { email: "", secours: "" };
+/** Administrateur du premier parcours, que les suivants emploient. */
+const administrateur = { email: "", secours: "", autreSecours: "" };
 const MOT_DE_PASSE = "quatre girafes boivent du bissap";
 
 /**
@@ -23,6 +23,26 @@ async function seConnecter(page: Page, email: string) {
   await page.keyboard.press("Tab");
   await page.keyboard.type(MOT_DE_PASSE);
   await page.keyboard.press("Enter");
+}
+
+/**
+ * Donne au navigateur un appareil qui garde des clés d'accès, et dont le doigt est toujours bon.
+ *
+ * @param page - La page. L'appareil disparaît avec elle.
+ */
+async function poserSonDoigt(page: Page) {
+  const navigateur = await page.context().newCDPSession(page);
+  await navigateur.send("WebAuthn.enable");
+  await navigateur.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
 }
 
 /**
@@ -86,7 +106,7 @@ async function changerSansSurprise(page: Page, role: string, personne: string) {
   await page.keyboard.press("Escape");
 }
 
-// Le second parcours a besoin du compte que le premier crée.
+// Les autres parcours ont besoin du compte que le premier crée.
 test.describe.configure({ mode: "serial" });
 
 test("un lien, un mot de passe, un téléphone, puis une reconnexion", async ({ page }) => {
@@ -139,7 +159,11 @@ test("un lien, un mot de passe, un téléphone, puis une reconnexion", async ({ 
   const codes = page.getByRole("list", { name: "Codes de secours" }).getByRole("listitem");
   await expect(codes).toHaveCount(10);
   const secours = await codes.first().innerText();
-  Object.assign(administrateur, { email, secours: await codes.last().innerText() });
+  Object.assign(administrateur, {
+    email,
+    secours: await codes.last().innerText(),
+    autreSecours: await codes.nth(1).innerText(),
+  });
   await page.getByRole("button", { name: "J'ai gardé mes codes" }).click();
   await expect(page.getByText("Codes de secours restants : 10.")).toBeVisible();
 
@@ -248,4 +272,33 @@ test("un rôle, une invitation, puis un compte désactivé", async ({ browser, p
   await koffi.goto("/compte/");
   await expect(koffi).toHaveURL(/\/connexion\//);
   await autre.close();
+});
+
+test("une clé d'accès, sans adresse, ni mot de passe, ni code", async ({ page, baseURL }) => {
+  // « kora dev » donne une adresse IP, où les navigateurs refusent les clés.
+  const adresse = (baseURL ?? "").replace("127.0.0.1", "localhost");
+  await poserSonDoigt(page);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`${adresse}/connexion/?retour=%2Fcompte%2F`);
+  await seConnecter(page, administrateur.email);
+  await page.getByRole("button", { name: "Téléphone perdu ?" }).click();
+  await page.keyboard.type(administrateur.autreSecours);
+  await page.keyboard.press("Enter");
+
+  await page.getByRole("button", { name: "Ajouter une clé d'accès" }).click();
+  await page.getByLabel("Nom de la clé").fill("Téléphone");
+  await page.getByRole("button", { name: "Créer la clé" }).click();
+  await expect(page.getByText("Clé créée.")).toBeVisible();
+  await tientDansLaPage(page);
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await page.getByRole("button", { name: "Entrer avec une clé d'accès" }).click();
+  await page.getByRole("link", { name: "Awa Koné" }).click();
+  await expect(page.getByText(/employée le/)).toBeVisible();
+
+  // Retirée, elle n'ouvre plus rien, même si l'appareil l'a encore.
+  await page.getByRole("button", { name: "Retirer la clé Téléphone" }).click();
+  await expect(page.getByText("Clé retirée")).toBeVisible();
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await page.getByRole("button", { name: "Entrer avec une clé d'accès" }).click();
+  await expect(page.getByRole("alert").first()).toContainText("n'ouvre aucun compte ici");
 });

@@ -197,9 +197,9 @@ export function Utilisateurs() {
           }}
           fermer={fermer}
         >
-          Assurez-vous que la demande vient bien de cette personne. Son mot de passe et sa double
-          authentification seront retirés, elle sera déconnectée partout, et vous recevrez un lien à
-          lui envoyer pour tout refaire.
+          Assurez-vous que la demande vient bien de cette personne. Son mot de passe, sa double
+          authentification et ses clés d&apos;accès seront retirés, elle sera déconnectée partout,
+          et vous recevrez un lien à lui envoyer pour tout refaire.
         </Confirmation>
       )}
     </>

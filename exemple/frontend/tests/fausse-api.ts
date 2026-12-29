@@ -102,6 +102,7 @@ export function visiter(adresse: string) {
   const url = new URL(adresse, "http://essai.test");
   vi.stubGlobal("location", {
     origin: url.origin,
+    hostname: url.hostname,
     pathname: url.pathname,
     search: url.search,
     hash: url.hash,
@@ -280,6 +281,7 @@ beforeEach(() => {
   essai.reponses = {
     "GET /api/session": json(CONNECTEE),
     "GET /api/compte/sessions": json([]),
+    "GET /api/compte/cles": json([]),
     // Des pages du socle les demandent dès qu'un module du projet suit un circuit de validation.
     "GET /api/validation/remplacements": json({ peut_decider: false, tous: false, elements: [] }),
     "GET /api/validation/blocages": json({ etapes: [], demandes: [], nombre: 0 }),

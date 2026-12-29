@@ -9,14 +9,17 @@ import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Champ, Formulaire } from "@/components/ui/formulaire";
+import { useGeste } from "@/components/ui/geste";
+import type { DefiASigner } from "@/contrats/cles_d_acces";
 import type { SessionCourante } from "@/contrats/comptes";
 import { envoyer, ErreurApi, lire, SECOURS } from "@/lib/api";
+import { signerLeDefi, useObstacleAuxCles } from "@/lib/cles";
 import { retourSur } from "@/lib/navigation";
 import { continuer } from "@/lib/session";
 
 /**
- * Connexion : e-mail et mot de passe, puis le code du téléphone s'il en faut un. Qui a oublié son
- * mot de passe y demande un lien.
+ * Connexion : e-mail et mot de passe, puis le code du téléphone s'il en faut un. Une clé d'accès
+ * remplace les trois. Qui a oublié son mot de passe y demande un lien.
  *
  * Elle ramène ensuite à la page demandée, lue dans « ?retour=… ».
  *
@@ -110,6 +113,7 @@ export function Connexion() {
                 required
               />
             </Formulaire>
+            <ParCle suivre={suivre} />
             <div>
               <Button
                 variant="outline"
@@ -143,6 +147,37 @@ export function Connexion() {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Bouton qui connecte avec une clé d'accès, sans rien taper.
+ *
+ * @param props - Propriétés du composant.
+ * @param props.suivre - Reçoit la réponse de l'API quand la clé est acceptée.
+ * @returns Le bouton, ou rien si les clés ne peuvent pas servir à cette adresse.
+ */
+function ParCle({ suivre }: { suivre: (session: SessionCourante) => void }) {
+  const obstacle = useObstacleAuxCles();
+  const { faire, erreur, occupe } = useGeste();
+  if (obstacle !== null) return null;
+  return (
+    <>
+      <Button
+        variant="outline"
+        aria-disabled={occupe}
+        onClick={() => {
+          faire(async () => {
+            // Demandé au dernier moment : un défi ne dure que cinq minutes.
+            const defi = await lire<DefiASigner>("/api/session/cle");
+            suivre(await envoyer("POST", "/api/session/cle", await signerLeDefi(defi)));
+          });
+        }}
+      >
+        Entrer avec une clé d&apos;accès
+      </Button>
+      {erreur && <Alerte genre="erreur">{erreur}</Alerte>}
+    </>
   );
 }
 

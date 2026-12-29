@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app import horloge
-from app.comptes import double, liens, limites, sessions
+from app.comptes import cles, double, liens, limites, sessions
 from app.comptes.modeles import Compte, RoleDuCompte, normaliser_email
 from app.comptes.trace import tracer
 from app.courriel.boite import est_un_email
@@ -142,8 +142,9 @@ async def inviter(
 async def depanner(session: AsyncSession, email: str) -> tuple[Compte, str]:
     """Rend l'accès à une personne qui a tout perdu : mot de passe, téléphone et codes.
 
-    La double authentification est retirée, les sessions sont fermées et l'ancien mot de
-    passe ne marche plus. Sans cela, qui connaît ce mot de passe entrerait sans code.
+    La double authentification et les clés d'accès sont retirées, les sessions sont fermées et
+    l'ancien mot de passe ne marche plus. Sans cela, qui connaît ce mot de passe entrerait sans
+    code.
 
     Args:
         session: Session de la base, ouverte sur le client de la personne.
@@ -159,6 +160,7 @@ async def depanner(session: AsyncSession, email: str) -> tuple[Compte, str]:
     compte = await _trouver(session, email)
     compte.mot_de_passe = None
     await double.retirer(session, compte)
+    await cles.tout_retirer(session, compte.id)
     await sessions.fermer_toutes(session, compte.id)
     await limites.debloquer(session, email)
     await tracer(session, compte, "Accès perdu : tout est retiré, nouveau lien créé")

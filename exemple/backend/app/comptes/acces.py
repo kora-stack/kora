@@ -237,7 +237,7 @@ class _Reserve(Acces):
     Attributes:
         nom: Nom du droit.
         sans_protection: Vrai si la double authentification exigée peut manquer encore.
-        preuve: Vrai si le mot de passe doit avoir été donné récemment.
+        preuve: Vrai si le mot de passe, ou une clé d'accès, doit avoir été donné récemment.
         sans_base: Vrai si la route sait écrire pendant une panne de la base.
         ou: Autre droit, qui suffit aussi.
         avec: Autre droit, qu'il faut en plus.
@@ -336,8 +336,8 @@ def connecte(
     Args:
         sans_protection: Vrai pour une route qui sert à activer la double
             authentification : un administrateur qui ne l'a pas encore y a droit.
-        preuve: Vrai pour un geste sensible. Le mot de passe est redemandé s'il a été
-            donné il y a plus de 15 minutes.
+        preuve: Vrai pour un geste sensible. Le mot de passe, ou une clé d'accès, est redemandé
+            après 15 minutes.
         sans_base: Vrai pour une route qui écrit sans la base, et prend donc
             « DonneesDuClient ». Sans cela, tout ce qui n'est pas une lecture est refusé
             pendant une panne.

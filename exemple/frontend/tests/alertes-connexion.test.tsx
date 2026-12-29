@@ -107,6 +107,9 @@ it("revient seule avec un jeton neuf, et garde le bandeau pendant ce temps", asy
   render(<Connecte>La page</Connecte>);
   expect(await screen.findByRole("listitem")).toBeDefined();
 
+  // La bibliothèque tire ses attentes au hasard : trois de suite vont jusqu'à 20 secondes. Ici, les
+  // plus courtes, 2 secondes chacune : le test dure toujours pareil.
+  vi.spyOn(Math, "random").mockReturnValue(0);
   // Fin du jeton : le wrapper renvoie la page.
   prises[0]?.close(3005, "expired");
   await waitFor(

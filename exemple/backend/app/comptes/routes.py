@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.base.client import DonneesDuClient, SessionDuClient
-from app.comptes import connexion, double, oubli, sessions
+from app.comptes import cles, connexion, double, oubli, sessions
 from app.comptes.acces import (
     LesDroits,
     LesPolitiques,
@@ -80,7 +80,7 @@ LesReglages = Annotated[Reglages, Depends(_reglages)]
 LeVisiteur = Annotated[Visiteur, Depends(_visiteur)]
 
 
-def _confier(reponse: Response, jeton: str, reglages: Reglages) -> None:
+def confier(reponse: Response, jeton: str, reglages: Reglages) -> None:
     """Pose le cookie de session.
 
     Args:
@@ -158,7 +158,7 @@ async def se_connecter(
     compte, jeton = await connexion.par_mot_de_passe(
         session, recu.email, recu.mot_de_passe, visiteur
     )
-    _confier(reponse, jeton, reglages)
+    confier(reponse, jeton, reglages)
     return await connexion.decrire(
         session, compte, politiques, reglages, complete=compte.secret_du_code is None
     )
@@ -192,7 +192,7 @@ async def donner_code(
         L'état de la connexion.
     """
     compte, jeton = await connexion.par_code(session, ouverte, recu.code, visiteur, reglages)
-    _confier(reponse, jeton, reglages)
+    confier(reponse, jeton, reglages)
     return await connexion.decrire(session, compte, politiques, reglages, complete=True)
 
 
@@ -287,7 +287,7 @@ async def employer_lien(
     compte, jeton = await connexion.par_lien(
         session, recu.jeton, recu.nom, recu.mot_de_passe, visiteur
     )
-    _confier(reponse, jeton, reglages)
+    confier(reponse, jeton, reglages)
     return await connexion.decrire(
         session, compte, politiques, reglages, complete=compte.secret_du_code is None
     )
@@ -433,6 +433,9 @@ async def activer_double(
 ) -> CodesDeSecours:
     """Active la double authentification, et déconnecte la personne ailleurs.
 
+    La première fois, ses clés d'accès sont retirées : le mot de passe seul suffisait à en ajouter
+    une, et celle d'un intrus entrerait encore, sans code. Changer de téléphone n'y touche pas.
+
     Args:
         recu: Premier code du téléphone.
         session: Session de la base.
@@ -447,6 +450,7 @@ async def activer_double(
             a changé depuis que l'image est affichée : réponse 409.
     """
     compte = await connexion.reserver(session, moi)
+    premiere_fois = compte.secret_du_code is None
     try:
         codes = await double.activer(session, compte, recu.code, reglages)
     except SecretIllisibleError as erreur:
@@ -458,6 +462,9 @@ async def activer_double(
             422, "Ce code n'est pas bon. Vérifiez que l'heure du téléphone est juste."
         )
     await sessions.fermer_les_autres(session, moi)
+    if premiere_fois and await cles.tout_retirer(session, compte.id):
+        connexion.noter(compte, "clés d'accès retirées")
+        await tracer(session, compte, "Clés d'accès retirées")
     connexion.noter(moi.compte, "double authentification activée")
     await tracer(session, compte, "Double authentification activée")
     return CodesDeSecours(codes=codes)

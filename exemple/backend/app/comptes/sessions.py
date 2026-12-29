@@ -48,7 +48,7 @@ class Visiteur:
 async def ouvrir(
     session: AsyncSession, compte: Compte, visiteur: Visiteur, *, complete: bool
 ) -> str:
-    """Connecte une personne dont le mot de passe vient d'être vérifié.
+    """Connecte une personne dont le mot de passe, la clé d'accès ou le lien vient d'être vérifié.
 
     Args:
         session: Session de la base.
@@ -281,13 +281,13 @@ async def fermer_toutes(session: AsyncSession, compte: UUID) -> None:
 
 
 def preuve_recente(ouverte: SessionOuverte) -> bool:
-    """Dit si un geste sensible est permis sans redonner le mot de passe.
+    """Dit si un geste sensible est permis sans redemander mot de passe ni clé d'accès.
 
     Args:
         ouverte: Session de la personne.
 
     Returns:
-        Vrai si le mot de passe a été donné depuis moins de PREUVE.
+        Vrai si l'un des deux a été donné depuis moins de PREUVE.
     """
     return horloge.maintenant() < ouverte.preuve_le + PREUVE
 

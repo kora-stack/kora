@@ -1,0 +1,226 @@
+# Contrat des clés d'accès : entrer avec son doigt, son visage ou son téléphone.
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+#
+# L'appareil garde un secret et signe un défi ; le serveur n'a que la moitié publique. Les octets
+# échangés sont écrits en base64url, sans « = ».
+openapi: 3.1.0
+info:
+  title: Clés d'accès
+  description: Connexion sans mot de passe, avec un appareil de la personne.
+  version: 0.1.0
+paths:
+  /api/session/cle:
+    get:
+      operationId: demanderUnDefi
+      summary: Donne un défi à signer pour se connecter.
+      description: >-
+        Route publique. Le défi sert une fois, pendant cinq minutes. Une adresse sans nom, comme
+        une adresse IP, donne 409.
+      responses:
+        "200":
+          description: Le défi. « cles » est vide, car l'appareil propose lui-même les siennes.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DefiASigner" }
+        default: { $ref: "#/components/responses/Erreur" }
+    post:
+      operationId: seConnecterAvecUneCle
+      summary: Se connecte avec une clé d'accès.
+      description: >-
+        Route publique. La clé remplace le mot de passe et le code du téléphone. Une clé inconnue,
+        retirée ou d'un compte désactivé reçoit la même réponse 401.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignatureDeCle" }
+      responses:
+        "200":
+          description: La personne est connectée ; « manque » dit la suite.
+          content:
+            application/json:
+              schema: { $ref: "./comptes.yaml#/components/schemas/SessionCourante" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/session/preuve/cle:
+    get:
+      operationId: demanderUnDefiDePreuve
+      summary: Donne un défi à signer avant un geste sensible.
+      responses:
+        "200":
+          description: Le défi, et les clés de la personne. Sans clé, elle redonne son mot de passe.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DefiASigner" }
+        default: { $ref: "#/components/responses/Erreur" }
+    post:
+      operationId: prouverAvecUneCle
+      summary: Prouve son identité avec une clé, à la place du mot de passe.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignatureDeCle" }
+      responses:
+        "204": { description: Les gestes sensibles sont permis pendant 15 minutes. }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/compte/cles:
+    get:
+      operationId: listerLesClesDAcces
+      summary: Liste ses clés d'accès.
+      responses:
+        "200":
+          description: Les clés, la plus ancienne d'abord.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CleDAcces" }
+        default: { $ref: "#/components/responses/Erreur" }
+    post:
+      operationId: ajouterCleDAcces
+      summary: Enregistre la clé que l'appareil vient de créer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreationDeCle" }
+      responses:
+        "200":
+          description: La clé, prête à servir.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CleDAcces" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/compte/cles/defi:
+    post:
+      operationId: preparerCleDAcces
+      summary: Donne à l'appareil de quoi créer une clé.
+      description: Rien ne change avant « ajouterCleDAcces ». Au-delà de 20 clés, 409.
+      responses:
+        "200":
+          description: Ce que l'appareil doit savoir.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CleACreer" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/compte/cles/{cle_id}:
+    delete:
+      operationId: retirerCleDAcces
+      summary: Retire une de ses clés.
+      description: Les sessions déjà ouvertes avec elle le restent.
+      parameters:
+        - name: cle_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: La clé n'ouvre plus rien. }
+        default: { $ref: "#/components/responses/Erreur" }
+components:
+  responses:
+    Erreur:
+      description: Erreur.
+      content:
+        application/problem+json:
+          schema: { $ref: "./commun.yaml#/components/schemas/Probleme" }
+  schemas:
+    DefiASigner:
+      type: object
+      required: [defi, domaine, cles]
+      additionalProperties: false
+      properties:
+        defi: { type: string }
+        domaine:
+          description: Nom du serveur. La clé ne sert qu'à lui.
+          type: string
+        cles:
+          description: Numéros des clés permises. Vide si l'appareil choisit parmi les siennes.
+          type: array
+          items: { type: string }
+    CleACreer:
+      type: object
+      required: [defi, domaine, application, personne, email, nom, algorithmes, deja]
+      additionalProperties: false
+      properties:
+        defi: { type: string }
+        domaine: { type: string }
+        application:
+          description: Nom de l'application, que l'appareil montre.
+          type: string
+        personne:
+          description: Numéro du compte, que l'appareil range avec la clé.
+          type: string
+        email: { type: string }
+        nom: { type: string }
+        algorithmes:
+          description: Sortes de signature acceptées, de la préférée à la dernière (numéros COSE).
+          type: array
+          items: { type: integer }
+        deja:
+          description: Clés que la personne a déjà. Un appareil qui en tient une n'en crée pas d'autre.
+          type: array
+          items: { type: string }
+    CreationDeCle:
+      type: object
+      required: [nom, client, attestation]
+      additionalProperties: false
+      properties:
+        nom:
+          description: Nom de la clé, pour la reconnaître dans la liste.
+          type: string
+          minLength: 1
+          maxLength: 60
+        client:
+          description: Ce que le navigateur a signé, dont le défi et l'adresse de la page.
+          type: string
+          minLength: 1
+          maxLength: 8000
+        attestation:
+          description: La clé publique et son numéro, écrits par l'appareil.
+          type: string
+          minLength: 1
+          maxLength: 40000
+    SignatureDeCle:
+      type: object
+      required: [cle, client, appareil, signature, personne]
+      additionalProperties: false
+      properties:
+        cle:
+          description: Numéro de la clé employée.
+          type: string
+          minLength: 1
+          maxLength: 1400
+        client:
+          description: Ce que le navigateur a signé, dont le défi et l'adresse de la page.
+          type: string
+          minLength: 1
+          maxLength: 8000
+        appareil:
+          description: Ce que l'appareil a signé, dont la vérification de la personne.
+          type: string
+          minLength: 1
+          maxLength: 8000
+        signature: { type: string, minLength: 1, maxLength: 4000 }
+        personne:
+          description: Numéro du compte rangé avec la clé, si l'appareil le donne.
+          type: [string, "null"]
+          maxLength: 100
+    CleDAcces:
+      type: object
+      required: [id, nom, domaine, ici, cree_le, employee_le]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        nom: { type: string }
+        domaine:
+          description: Nom du serveur où elle a été créée.
+          type: string
+        ici:
+          description: Elle marche à l'adresse où la page est ouverte.
+          type: boolean
+        cree_le: { type: string, format: date-time }
+        employee_le:
+          description: Date de sa dernière utilisation, ou null.
+          type: [string, "null"]
+          format: date-time

@@ -42,7 +42,8 @@ export function MotDePasse({ change }: { change: () => void }) {
           <NouveauMotDePasse />
         </Formulaire>
         <p role="status" className="empty:hidden">
-          {changements > 0 && "Mot de passe changé. Vos autres navigateurs sont déconnectés."}
+          {changements > 0 &&
+            "Mot de passe changé. Vos autres navigateurs sont déconnectés ; vos clés d'accès restent."}
         </p>
       </CardContent>
     </Card>

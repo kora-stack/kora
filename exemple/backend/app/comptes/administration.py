@@ -340,7 +340,8 @@ async def activer(auteur: Auteur, compte: UUID, *, actif: bool) -> Compte:
     """Désactive un compte, ou le réactive.
 
     Un compte désactivé est déconnecté partout, tout de suite, et son lien en attente ne
-    sert plus. Réactivé, il retrouve son mot de passe, son téléphone et ses rôles.
+    sert plus. Réactivé, il retrouve son mot de passe, son téléphone, ses clés d'accès
+    et ses rôles.
 
     Args:
         auteur: Personne qui agit.
@@ -400,7 +401,8 @@ async def depanner(auteur: Auteur, compte: UUID) -> LienCree:
 
     Args:
         auteur: Personne qui agit.
-        compte: Compte visé. Il perd son mot de passe et sa double authentification.
+        compte: Compte visé. Il perd son mot de passe, sa double authentification et
+            ses clés d'accès.
 
     Returns:
         Le lien à lui envoyer.
@@ -415,7 +417,9 @@ async def depanner(auteur: Auteur, compte: UUID) -> LienCree:
         raise ProblemeError(409, "Pour changer de téléphone, passez par la page « Mon compte ».")
     auteur.exiger_l_acces(vise)
     vise, jeton = await gestion.depanner(auteur.session, vise.email)
-    auteur.noter(f"compte {vise.id} dépanné : double authentification retirée, nouveau lien")
+    auteur.noter(
+        f"compte {vise.id} dépanné : double authentification et clés retirées, nouveau lien"
+    )
     # Jamais par e-mail : sans double authentification, la messagerie de la personne suffirait à
     # entrer. Qui dépanne lui donne le lien après avoir vérifié que c'est bien elle.
     return await _lien(auteur, vise, jeton, None)

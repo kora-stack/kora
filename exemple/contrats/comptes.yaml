@@ -203,6 +203,9 @@ paths:
     post:
       operationId: activerDouble
       summary: Active la double authentification avec un premier code du téléphone.
+      description: >-
+        La première fois, les clés d'accès déjà créées sont retirées : le mot de passe seul
+        suffisait à en ajouter une.
       requestBody:
         required: true
         content:

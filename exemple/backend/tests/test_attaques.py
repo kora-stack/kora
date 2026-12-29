@@ -42,8 +42,13 @@ INDISCRETIONS = ("Traceback", "sqlalchemy", "asyncpg", 'File "', str(Path(__file
 ECRITES = {ecrite for mot in INDISCRETIONS for ecrite in (mot, json.dumps(mot)[1:-1])}
 """Les mêmes, et comme JSON les écrit : un guillemet y devient « \\" »."""
 
-SECRETES = {"/api/compte/mot-de-passe", "/api/compte/double-authentification/activation"}
-"""Adresses qui attendent un secret de la personne : aucun exemple ne serait juste."""
+SECRETES = {
+    "/api/compte/cles",
+    "/api/compte/double-authentification/activation",
+    "/api/compte/mot-de-passe",
+}
+"""Adresses qui attendent un secret de la personne, ou la réponse de son appareil à un défi neuf :
+aucun exemple ne serait juste. Leurs propres tests les éprouvent."""
 
 
 @pytest.fixture

@@ -21,7 +21,14 @@ from app.circuits import routes as routes_des_circuits
 from app.circuits.avis import Avis
 from app.circuits.demandes import AVIS
 from app.compression import PagesCompressees
-from app.comptes import acces, routes, routes_equipes, routes_roles, routes_utilisateurs
+from app.comptes import (
+    acces,
+    routes,
+    routes_cles,
+    routes_equipes,
+    routes_roles,
+    routes_utilisateurs,
+)
 from app.comptes.droits import DROITS
 from app.comptes.oubli import OUBLI
 from app.courriel.poste import POSTE, Poste
@@ -167,6 +174,7 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     api.include_router(systeme.routeur)
     declarer(api, "Utilisateurs", DROITS)
     api.include_router(routes.routeur)
+    api.include_router(routes_cles.routeur)
     api.include_router(routes_utilisateurs.routeur)
     api.include_router(routes_roles.routeur)
     api.include_router(routes_equipes.routeur)

@@ -108,6 +108,7 @@ export function DoubleAuthentification() {
         {vue.genre === "telephone" && (
           <Telephone
             reglage={vue.reglage}
+            premiereFois={!compte.double_active}
             activer={async (code) => {
               const { codes } = await avecPreuve(() =>
                 envoyer<CodesDeSecours>("POST", `${ROUTE}/activation`, { code }),
@@ -139,16 +140,19 @@ export function DoubleAuthentification() {
  *
  * @param props - Propriétés du composant.
  * @param props.reglage - Image et secret donnés par l'API.
+ * @param props.premiereFois - Faux pour un simple changement de téléphone.
  * @param props.activer - Reçoit le premier code.
  * @param props.renoncer - Revient en arrière ; rien n'a changé.
  * @returns Les deux étapes.
  */
 function Telephone({
   reglage,
+  premiereFois,
   activer,
   renoncer,
 }: {
   reglage: ReglageDuTelephone;
+  premiereFois: boolean;
   activer: (code: string) => Promise<void>;
   renoncer: () => void;
 }) {
@@ -171,6 +175,12 @@ function Telephone({
         <p className="font-mono wrap-anywhere">{reglage.secret.match(/.{1,4}/g)?.join(" ")}</p>
       </div>
       <p>2. Donnez les six chiffres qu&apos;elle affiche.</p>
+      {premiereFois && (
+        <p className="text-muted-foreground">
+          Vos autres sessions seront fermées, et vos clés d&apos;accès retirées : si vous en aviez,
+          créez-les de nouveau ensuite.
+        </p>
+      )}
       <Formulaire bouton="Activer" envoyer={({ code = "" }) => activer(code)}>
         <Champ
           nom="code"

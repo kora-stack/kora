@@ -539,7 +539,7 @@ def test_l_application_qui_demarre_pendant_une_remise_sert_les_autres(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     del essai
-    monkeypatch.setattr(connexion, "ATTENTE", 0.5)
+    monkeypatch.setattr(connexion, "PAUSE", 0.5)
     fatou = inscrire(scene, "Fatou Diop")
     effacer(chef, (PATIENTS, fatou))
     # Une base restaurée : elle a oublié cet effacement, que l'application doit refaire d'abord.

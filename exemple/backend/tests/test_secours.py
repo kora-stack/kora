@@ -169,7 +169,7 @@ def panne(scene: Scene, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Gene
     Yields:
         La panne, pas encore déclenchée.
     """
-    monkeypatch.setattr(connexion, "ATTENTE", 1)
+    monkeypatch.setattr(connexion, "PAUSE", 1)
     monkeypatch.setattr(tenue, "_REPOS", 0.05)
     with relais_a_part(scene.adresses.application) as base:
         yield Panne(scene, base, tmp_path / "donnees")

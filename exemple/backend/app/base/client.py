@@ -119,6 +119,20 @@ def _est_une_adresse_ip(hote: str) -> bool:
     return True
 
 
+def domaine_demande(entetes: Mapping[str, str], reglages: Reglages) -> str | None:
+    """Donne le nom du serveur que le visiteur a demandé, sans son port.
+
+    Args:
+        entetes: En-têtes de la demande, aux noms en minuscules.
+        reglages: Réglages de l'application.
+
+    Returns:
+        Le nom, comme « acme.exemple.ci », ou None pour une adresse IP.
+    """
+    hote = _hote(entetes, reglages)
+    return None if not hote or _est_une_adresse_ip(hote) else hote
+
+
 async def client_courant(requete: Request) -> UUID:
     """Donne à une route l'identifiant du client de la demande.
 

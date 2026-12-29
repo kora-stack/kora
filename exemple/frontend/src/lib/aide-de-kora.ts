@@ -38,6 +38,7 @@ export const PARTOUT: readonly { titre: string; dit: string; recherche?: true }[
 /** Ce que chacun fait dans « Mon compte ». */
 export const MON_COMPTE: readonly string[] = [
   "Changer votre mot de passe.",
+  "Ajouter une clé d'accès : vous entrez ensuite avec votre empreinte, votre visage ou votre téléphone, sans rien taper.",
   "Activer la double authentification : à chaque connexion, votre téléphone donne un code. Gardez les codes de secours : chacun remplace une fois le téléphone.",
   "Voir où votre compte est ouvert, et déconnecter un appareil perdu.",
 ];

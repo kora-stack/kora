@@ -1,12 +1,24 @@
 "use client";
 
-import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { usePersonne } from "@/components/connecte";
+import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
 import { Fenetre } from "@/components/ui/fenetre";
 import { Champ, Formulaire } from "@/components/ui/formulaire";
-import { envoyer, ErreurApi } from "@/lib/api";
+import { useGeste } from "@/components/ui/geste";
+import type { DefiASigner } from "@/contrats/cles_d_acces";
+import { envoyer, ErreurApi, lire } from "@/lib/api";
+import { signerLeDefi, useObstacleAuxCles } from "@/lib/cles";
 
 /** Fait un geste, en redemandant le mot de passe si l'API l'exige. */
 type AvecPreuve = <T>(geste: () => Promise<T>) => Promise<T>;
@@ -35,7 +47,7 @@ export function usePreuve(): AvecPreuve {
 }
 
 /**
- * Fenêtre qui redemande le mot de passe, partagée par les composants qu'elle entoure.
+ * Fenêtre qui redemande le mot de passe, ou une clé d'accès, partagée par les composants qu'elle entoure.
  *
  * @param props - Propriétés du composant.
  * @param props.children - Les composants qui font des gestes sensibles.
@@ -104,6 +116,11 @@ export function Preuve({ children }: { children: ReactNode }) {
               required
             />
           </Formulaire>
+          <PreuveParCle
+            finir={() => {
+              fermer(true);
+            }}
+          />
           <Button
             variant="outline"
             onClick={() => {
@@ -115,5 +132,51 @@ export function Preuve({ children }: { children: ReactNode }) {
         </Fenetre>
       )}
     </Contexte>
+  );
+}
+
+const DEFI = "/api/session/preuve/cle";
+
+/**
+ * Bouton qui remplace le mot de passe par une clé d'accès : qui entre sans mot de passe l'oublie.
+ *
+ * @param props - Propriétés du composant.
+ * @param props.finir - Appelée quand l'API a accepté la clé.
+ * @returns Le bouton, ou rien si la personne n'a pas de clé pour cette adresse.
+ */
+function PreuveParCle({ finir }: { finir: () => void }) {
+  const obstacle = useObstacleAuxCles();
+  const [possible, setPossible] = useState(false);
+  const { faire, erreur, occupe } = useGeste();
+
+  useEffect(() => {
+    if (obstacle !== null) return;
+    void lire<DefiASigner>(DEFI).then(
+      ({ cles }) => {
+        setPossible(cles.length > 0);
+      },
+      // Sans réponse, le mot de passe reste.
+      () => undefined,
+    );
+  }, [obstacle]);
+
+  if (!possible) return null;
+  return (
+    <>
+      <Button
+        variant="outline"
+        aria-disabled={occupe}
+        onClick={() => {
+          faire(async () => {
+            const reponse = await signerLeDefi(await lire<DefiASigner>(DEFI));
+            await envoyer("POST", DEFI, reponse);
+            finir();
+          });
+        }}
+      >
+        Employer une clé d&apos;accès
+      </Button>
+      {erreur && <Alerte genre="erreur">{erreur}</Alerte>}
+    </>
   );
 }

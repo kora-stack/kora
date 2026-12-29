@@ -82,7 +82,7 @@ def test_avec_un_seul_client_le_jeton_le_dit(scene: Scene) -> None:
 def test_le_bandeau_marche_encore_quand_la_base_est_arretee(
     scene: Scene, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(connexion, "ATTENTE", 1)
+    monkeypatch.setattr(connexion, "PAUSE", 1)
     monkeypatch.setattr(tenue, "_REPOS", 0.05)
     scene.inscrire(role=ADMINISTRATEUR)
     with (

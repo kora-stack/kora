@@ -84,6 +84,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - `kora-wrapper alertes` montre les problèmes en cours et les derniers finis, et `alertes essayer` envoie un message d'essai. La page d'administration a une partie « Alertes » qui fait de même.
 - Un bandeau, en haut de l'application, montre les alertes en cours dès qu'elles commencent, sans recharger la page, et disparaît quand elles finissent. Il va à ceux qui ont le nouveau droit `alertes.voir`, donné au départ au seul rôle Administrateur. Sur une application à plusieurs clients, il ne se montre que chez celui que nomme `alertes.client`. L'onglet « Alertes » de la page d'administration donne leur nombre.
 - Le wrapper sert un canal en direct à l'adresse `/_kora/direct`, avec le moteur de Centrifugo : aucun service à installer. Il n'envoie pour l'instant que les alertes.
+- Chacun peut entrer avec une clé d'accès : son empreinte, son visage ou le code de son appareil, sans adresse, ni mot de passe, ni code du téléphone. Elle se crée dans « Mon compte », jusqu'à 20 par personne, et remplace aussi le mot de passe redemandé avant un geste grave. Il faut une page en HTTPS, ouverte par un nom. « Téléphone perdu » et `kora-wrapper compte depanner` retirent les clés de la personne (migration `0021`, bibliothèque `fido2`).
 
 ### Changé
 
@@ -105,6 +106,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Sous Windows, `kora test` n'échoue plus à cause de Defender : il bloquait le faux virus que sept tests du socle posaient sur le disque.
 - Sous Windows, les commandes de Kora qui lancent PostgreSQL effacent du dossier temporaire les fichiers de sortie des jours d'avant.
 - Sous Windows, `kora mcp` pouvait donner deux fois le même numéro d'avancement à un assistant IA, qui ignorait alors le second message.
+- Les tests de panne d'une application ne prennent plus une base un peu lente pour une panne : sur un poste chargé, `kora test` pouvait échouer sans raison. `PAUSE`, entre deux essais, est à part d'`ATTENTE`, le temps laissé à une connexion (`app/base/connexion.py`).
 
 ## Alpha.2, en préparation
 

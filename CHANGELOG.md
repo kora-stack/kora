@@ -94,6 +94,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- Mettre à jour une application installée garde son fuseau horaire (`application.fuseau`). Il revenait à `Africa/Abidjan`, et les travaux à heure fixe partaient à une autre heure. Si vous l'aviez changé, vérifiez-le avec `kora-wrapper config get application.fuseau`.
 - Une restauration ou une désinstallation avec `--purger-base` ne s'arrête plus sur « permission denied to terminate process » quand PostgreSQL faisait son nettoyage automatique au même moment. Cela arrivait avec un compte d'administration qui n'est pas superutilisateur.
 - `kora upgrade` remet un fichier de Kora que vous avez effacé pour reprendre le sien, comme elle le conseille quand elle n'en trouve pas l'original. Il restait effacé, et l'application ne démarrait plus. Un fichier que vous avez effacé pour de bon reste effacé ; s'il l'était déjà avant une mise à jour précédente, il peut revenir une fois : effacez-le de nouveau.
 - `kora test` ne dit plus une liste lente parce que le poste était occupé un instant : elle est mesurée une seconde fois avant d'être nommée.

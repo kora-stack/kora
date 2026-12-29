@@ -22,15 +22,17 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, a
 
 from app.base import isolation, migrer
 from app.base.connexion import FERMETURE, OuvrirSession, attacher, cle_de_fermeture
+from app.base.numeros import avancer_les_compteurs
 from app.base.tables import CORBEILLE, MIGRATION, REGLAGE, citer
 from app.droits.modeles import ADMINISTRATEUR
 from app.fichiers.menage import SANS_DELAI
 from app.personnes.effacement import RefuseError, refaire
 from app.personnes.effaces import Effacement
 
-GARDEES = ("audit", "audit_sceaux")
+GARDEES = ("audit", "audit_sceaux", "compteurs")
 """Tables qui ne changent pas : le journal raconte ce qui s'est passé, et ses lignes sont
-scellées."""
+scellées. Un compteur ne recule jamais, car le numéro d'une fiche perdue est peut-être sur un
+papier ; « avancer_les_compteurs » le porte au moins à celui de la sauvegarde."""
 
 VIDEES = ("echecs_de_connexion", "envois", "liens", "sessions")
 """Tables qui ne reviennent pas. Chacun se reconnecte, un vieux lien ne remarche pas, et une demande
@@ -427,6 +429,7 @@ async def _echanger(
     for table, (tampon, colonnes) in recues.items():
         await _comparer(la, table, tampon, colonnes, comptes[table])
     await la.exec_driver_sql(_RENDRE_LES_RESTES.format(colonnes=_liste(tables["fichiers_joints"])))
+    await avancer_les_compteurs(la, ici)
     # Toujours vers l'avant : l'application croirait sinon à jour les règles qu'elle a en mémoire.
     await la.execute(_AVANCER, {"id": uuid7(), "version": version + 1})
     return sum(comptes.values())

@@ -39,6 +39,10 @@ COMPTE = "kora.compte"
 COMPTE_COURANT = f"nullif(current_setting('{COMPTE}', true), '')::uuid"
 """Compte de cette personne, en SQL. Vaut NULL quand l'application agit seule."""
 
+JOUR = "kora.jour"
+"""Réglage PostgreSQL qui porte le jour, là où l'application sert. Le serveur de la base peut être
+dans un autre pays : le 31 décembre au soir, il donnerait déjà l'année suivante."""
+
 MIGRATION = "kora.migration"
 """Réglage PostgreSQL qui dit que la transaction est une migration. app/migrations/env.py le
 pose."""

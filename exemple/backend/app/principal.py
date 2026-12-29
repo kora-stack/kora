@@ -26,6 +26,7 @@ from app.comptes import (
     routes,
     routes_cles,
     routes_equipes,
+    routes_personnes,
     routes_roles,
     routes_utilisateurs,
 )
@@ -178,6 +179,7 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     api.include_router(routes_utilisateurs.routeur)
     api.include_router(routes_roles.routeur)
     api.include_router(routes_equipes.routeur)
+    api.include_router(routes_personnes.routeur)
     declarer(api, "Journal", droits_du_journal.DROITS)
     api.include_router(routes_du_journal.routeur)
     declarer(api, "Données personnelles", droits_des_personnes.DROITS)

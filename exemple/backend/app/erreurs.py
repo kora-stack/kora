@@ -403,19 +403,23 @@ async def _travail_arrete(requete: Request, erreur: Exception) -> Response:
         cause,
         erreur.requete[:REQUETE_MONTREE],
     )
+    if erreur.numero:
+        detail = (
+            "Un autre ajout est en cours, peut-être un gros fichier Excel, et chaque numéro attend "
+            "le précédent. Rien n'a été enregistré : réessayez dans une minute."
+        )
+    elif erreur.occupe:
+        detail = (
+            "Quelqu'un d'autre est en train de changer la même chose. Rien n'a été enregistré : "
+            "réessayez dans un instant."
+        )
+    else:
+        detail = (
+            "Cette demande prend trop de temps : elle a été arrêtée, et rien n'a été enregistré. "
+            "Demandez-en moins à la fois, ou réessayez plus tard."
+        )
     return repondre(
-        Probleme(
-            type="about:blank",
-            title=_titre(503),
-            status=503,
-            detail=(
-                "Quelqu'un d'autre est en train de changer la même chose. Rien n'a été "
-                "enregistré : réessayez dans un instant."
-                if erreur.occupe
-                else "Cette demande prend trop de temps : elle a été arrêtée, et rien n'a été "
-                "enregistré. Demandez-en moins à la fois, ou réessayez plus tard."
-            ),
-        ),
+        Probleme(type="about:blank", title=_titre(503), status=503, detail=detail),
         {"retry-after": str(ATTENTE)},
     )
 

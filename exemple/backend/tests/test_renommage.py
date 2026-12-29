@@ -10,6 +10,7 @@ from sqlalchemy import Connection
 from sqlalchemy.exc import DBAPIError
 
 from app.base.audit import colonnes_a_revoir, tables_suivies, tenir_le_journal
+from app.base.numeros import numeroter
 from app.base.renommage import renommer_une_colonne
 from app.base.tables import (
     ajouter_une_corbeille,
@@ -38,6 +39,7 @@ def creer_les_tables() -> None:
         sa.Column("projectionniste", sa.Text),
         sa.Column("affiche", sa.LargeBinary),
         sa.Column("visa", sa.Text),
+        sa.Column("billetterie", sa.Text),
         sa.CheckConstraint(sa.column("genre").in_(["comedie", "drame"]), name="genre_connu"),
     )
     relier(SEANCES, "salle", SALLES)
@@ -46,6 +48,7 @@ def creer_les_tables() -> None:
     reserver(SEANCES, "recette", droit="seances.recette")
     ajouter_une_corbeille(SEANCES)
     rendre_unique(SEANCES, "visa")
+    numeroter(SEANCES, "billetterie", "AAAA-0000")
     tenir_le_journal(SEANCES, nom="film", personnels=("projectionniste",))
     suivre_un_circuit(SEANCES, libres=("recette", "genre"))
     creer_table_du_client(
@@ -137,6 +140,7 @@ def decrire(adresses: Adresses, table: str = SEANCES) -> dict[str, list[Any]]:
         ("projectionniste", "operateur"),
         ("affiche", "image"),
         ("visa", "numero_de_visa"),
+        ("billetterie", "numero"),
         # Un mot de SQL, et un nom qui en contient un autre.
         ("genre", "order"),
         ("film", "film_projete"),

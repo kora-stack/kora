@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from app.base.corbeille import ouvrir_la_corbeille
-from app.base.modeles import Jetable
+from app.base.modeles import DuClient, Jetable
 from app.base.recherche import sans_accent
 from app.base.tables import NOMMER
 from app.saisie import SaisieRefuseeError
@@ -42,6 +42,10 @@ type Designer = Callable[[AsyncSession, Collection[str]], Awaitable[Mapping[str,
 """« designer » d'un module : les éléments qui portent chaque nom. C'est l'inverse de « nommer »."""
 
 ABSENT = "Cet élément n'existe pas, ou plus. Choisissez-en un autre."
+HOMONYMES = (
+    "{nombre} éléments s'appellent « {nom} », et rien ne dit lequel. "
+    "Donnez-leur des noms différents, ou ajoutez cette ligne à la page."
+)
 NON_VISIBLE = "(non visible)"
 """Montré à la place du nom d'un élément hors de la portée de la personne (app/base/portees.py)."""
 _NOMMER = sa.text("select set_config(:reglage, :valeur, true)").bindparams(reglage=NOMMER)
@@ -60,12 +64,17 @@ class Lien:
         droit: Droit qu'il faut avoir pour en choisir un, comme « clients.lire ».
         designer: « designer » du même fichier, pour importer un fichier Excel qui écrit des noms.
             None si l'autre module n'en a pas.
+        absent: Phrase d'un élément qui ne peut pas être choisi.
+        homonymes: Phrase d'un import qui écrit un nom porté par plusieurs éléments. « {nombre} » et
+            « {nom} » y sont remplacés.
     """
 
     trouver: Trouver
     nommer: Nommer
     droit: str
     designer: Designer | None = None
+    absent: str = ABSENT
+    homonymes: str = HOMONYMES
 
 
 async def nommer(
@@ -109,9 +118,10 @@ async def nommer(
 
 async def designer(
     session: AsyncSession,
-    table: type[Jetable],
+    table: type[DuClient],
     nom: InstrumentedAttribute[str],
     noms: Collection[str],
+    parmi: sa.ColumnElement[bool] | None = None,
 ) -> dict[str, list[UUID]]:
     """Trouve les éléments qui portent des noms écrits par une personne.
 
@@ -123,6 +133,7 @@ async def designer(
         table: Modèle de la table.
         nom: Colonne qui nomme un élément.
         noms: Les noms écrits.
+        parmi: Condition que les éléments remplissent aussi. None : aucune.
 
     Returns:
         Les éléments de chaque nom. Un nom que personne ne porte, ou dont l'élément est dans la
@@ -134,7 +145,11 @@ async def designer(
     mots = sa.select(ecrits.column_valued("mot")).subquery()
     cherches = sa.select(mots.c.mot, sans_accent(mots.c.mot).label("cle")).cte("cherches")
     # Calculée une fois par ligne, et non une fois par ligne et par nom.
-    portes = sa.select(table.id, nom.label("nom"), sans_accent(nom).label("cle")).cte("portes")
+    portes = (
+        sa.select(table.id, nom.label("nom"), sans_accent(nom).label("cle"))
+        .where(sa.true() if parmi is None else parmi)
+        .cte("portes")
+    )
     lus = await session.execute(
         sa.select(cherches.c.mot, portes.c.id, portes.c.nom)
         .join(portes, portes.c.cle == cherches.c.cle)
@@ -182,7 +197,7 @@ async def verifier(
         if not peut(lien.droit):
             refus[champ] = INTERDIT
         elif await lien.trouver(session, id) is None:
-            refus[champ] = ABSENT
+            refus[champ] = lien.absent
     if refus:
         raise SaisieRefuseeError(refus)
 

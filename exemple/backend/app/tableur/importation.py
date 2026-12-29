@@ -21,7 +21,7 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.base.liens import INTERDIT, Designer, Lien
+from app.base.liens import ABSENT, INTERDIT, Designer, Lien
 from app.base.modeles import Modele
 from app.base.unicite import PRIS, champs_uniques, lire_les_prises
 from app.contrats.commun import ControleDImport, RefusDImport
@@ -93,6 +93,7 @@ class Table:
         entrees: Ses colonnes.
         absentes: Titres que l'export écrit et que l'import ne lit pas, comme « Validation ».
         a_la_main: Titres des champs qui ne se remplissent qu'à la page, comme les fichiers joints.
+        donnees: Titres des champs que la base donne seule, comme un numéro.
         sans_colonne: Valeur des champs que le contrat veut toujours, quand le fichier ne les a pas.
     """
 
@@ -103,6 +104,7 @@ class Table:
     entrees: tuple[Entree, ...]
     absentes: frozenset[str]
     a_la_main: frozenset[str]
+    donnees: frozenset[str]
     sans_colonne: Mapping[str, object]
 
 
@@ -253,6 +255,7 @@ class Lot[Saisie: Forme]:
         self._elements: list[_Element[Saisie]] = []
         self._refus: list[RefusDImport] = []
         self._remarques: list[str] = []
+        self._numeros_du_fichier: list[str] = []
         self._noms: dict[Designer, set[str]] = {}
         self._trouves: dict[Designer, Mapping[str, Sequence[UUID]]] = {}
 
@@ -545,7 +548,19 @@ class Lot[Saisie: Forme]:
                 places[cle] = place
             elif remplie and cle in table.a_la_main:
                 self._remarques.append(f"« {titre} » ne s'importe pas : remplissez-la à la page.")
-            elif remplie and cle not in table.absentes | table.a_la_main:
+            elif remplie and cle in table.donnees:
+                self._remarques.append(
+                    f"« {titre} » ne s'importe pas : chaque élément ajouté reçoit le numéro "
+                    "suivant."
+                )
+                if cle == simplifier(self._import.classeur.colonnes[0].titre_complet):
+                    # Il nomme l'élément : c'est lui qui dira si le fichier a déjà été importé.
+                    self._numeros_du_fichier = [
+                        ecrire_la_case(cases[place])
+                        for cases in suite
+                        if not est_vide(cases[place])
+                    ]
+            elif remplie and cle not in table.absentes | table.a_la_main | table.donnees:
                 raison = (
                     "Cette colonne n'est pas attendue. Retirez-la, ou reprenez le titre du modèle."
                     if titre
@@ -630,6 +645,7 @@ class Lot[Saisie: Forme]:
         if doubles := len(noms) - len(set(noms)):
             pluriel = "s répètent" if doubles > 1 else " répète"
             self._remarques.append(f"{doubles} ligne{pluriel} un nom déjà écrit plus haut.")
+        noms = noms or self._numeros_du_fichier
         if self._import.designer is None or not noms:
             return
         deja = await self._import.designer(session, set(noms))
@@ -667,9 +683,10 @@ class Lot[Saisie: Forme]:
                 table,
                 ligne.rang,
                 entree.titre,
-                f"{len(trouves)} éléments s'appellent « {nom} », et rien ne dit lequel. "
-                "Donnez-leur des noms différents, ou ajoutez cette ligne à la page."
+                entree.lien.homonymes.format(nombre=len(trouves), nom=nom)
                 if trouves
+                else f"« {nom} » : {entree.lien.absent}"
+                if entree.lien.absent != ABSENT
                 else f"« {nom} » n'existe pas, ou vous ne pouvez pas le voir. "
                 "Ajoutez-le d'abord, ou corrigez son nom.",
             )
@@ -779,13 +796,14 @@ def _preparer(
     entrees: list[Entree] = []
     absentes = {simplifier(nommante)} - {""}
     a_la_main: set[str] = set()
+    donnees: set[str] = set()
     for colonne in colonnes:
         cle = simplifier(colonne.titre_complet)
         trouve = champs.get(colonne.champ)
         admis = frozenset(genres(trouve.annotation)) if trouve else frozenset[object]()
         lien = liens.get(colonne.champ)
         if trouve is None:
-            absentes.add(cle)
+            (donnees if colonne.donnee else absentes).add(cle)
             continue
         lire = (
             lire_un_texte
@@ -839,6 +857,7 @@ def _preparer(
         tuple(entrees),
         frozenset(absentes),
         frozenset(a_la_main),
+        frozenset(donnees),
         sans_colonne,
     )
 

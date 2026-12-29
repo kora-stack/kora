@@ -118,6 +118,15 @@ def au_lieu(instant: datetime) -> datetime:
     return instant.astimezone(_lieu)
 
 
+def lieu() -> str:
+    """Nomme le fuseau horaire du lieu, tel que PostgreSQL le connaît aussi.
+
+    Returns:
+        « Africa/Abidjan », selon le réglage « application.fuseau ».
+    """
+    return _lieu.key
+
+
 def regler_le_lieu(fuseau: ZoneInfo) -> None:
     """Dit où l'application sert. Appelée une fois, à sa préparation.
 

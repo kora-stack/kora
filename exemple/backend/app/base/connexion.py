@@ -29,12 +29,13 @@ from sqlalchemy.exc import TimeoutError as AttenteError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session, SessionTransaction
 
+from app import horloge
 from app.base import duree, isolation, migrer
 from app.base.evenements import ABONNEMENTS, Abonnement
 from app.base.isolation import IsolationIncompleteError
 from app.base.portees import HorsDePorteeError, refus_du_champ
 from app.base.recherche import RESERVES
-from app.base.tables import COMPTE, HORS_DE_PORTEE, LIMITES, REGLAGE
+from app.base.tables import COMPTE, HORS_DE_PORTEE, JOUR, LIMITES, REGLAGE
 from app.base.unicite import DejaPrisError, refus_de_l_unicite
 from app.base.verrous import VerrouilleError, refus_du_verrou
 from app.saisie import SaisieRefuseeError
@@ -67,7 +68,8 @@ _REGLER = sa.text("select set_config(:reglage, :valeur, true)")
 # ce qu'elle enregistre est ainsi dans la sauvegarde qui précède, ou refusé.
 _COMMENCER = sa.text("""
     select set_config(:reglage, :valeur, true),
-        pg_try_advisory_xact_lock_shared(:fermeture, :cle)
+        pg_try_advisory_xact_lock_shared(:fermeture, :cle),
+        set_config(:jour, :aujourd_hui, true)
 """)
 
 
@@ -128,18 +130,21 @@ class TravailArreteError(Exception):
         occupe: Vrai s'il attendait ce que quelqu'un d'autre était en train de changer ;
             faux si la requête elle-même durait trop.
         requete: La requête arrêtée, sans ses valeurs. Pour le journal.
+        numero: Vrai s'il attendait son tour pour recevoir un numéro (app/base/numeros.py).
     """
 
-    def __init__(self, requete: str, *, occupe: bool) -> None:
+    def __init__(self, requete: str, *, occupe: bool, numero: bool = False) -> None:
         """Décrit l'arrêt.
 
         Args:
             requete: La requête arrêtée, sans ses valeurs.
             occupe: Vrai s'il attendait quelqu'un d'autre.
+            numero: Vrai s'il attendait son tour pour recevoir un numéro.
         """
         super().__init__("travail arrêté par PostgreSQL")
         self.requete = requete
         self.occupe = occupe
+        self.numero = numero
 
 
 class _InjoignableError(SQLAlchemyError):
@@ -204,7 +209,10 @@ def lire_l_arret(erreur: SQLAlchemyError) -> TravailArreteError | None:
     occupe = isinstance(origine, asyncpg.LockNotAvailableError | asyncpg.DeadlockDetectedError)
     if not occupe and not isinstance(origine, asyncpg.QueryCanceledError):
         return None
-    return TravailArreteError(" ".join((erreur.statement or "").split()), occupe=occupe)
+    # PostgreSQL dit quelle fonction il exécutait : la requête, elle, ne parle que de l'ajout.
+    numero = occupe and "kora_numeroter" in (getattr(origine, "context", None) or "")
+    requete = " ".join((erreur.statement or "").split())
+    return TravailArreteError(requete, occupe=occupe, numero=numero)
 
 
 def _refus_dit(
@@ -623,6 +631,7 @@ def attacher(session: AsyncSession, client: UUID, *, meme_ferme: bool = False) -
         "valeur": str(client),
         "fermeture": FERMETURE,
         "cle": cle_de_fermeture(client),
+        "jour": JOUR,
     }
 
     def choisir(_: Session, __: SessionTransaction, connexion: Connection) -> None:
@@ -638,7 +647,11 @@ def attacher(session: AsyncSession, client: UUID, *, meme_ferme: bool = False) -
         """
         if meme_ferme:
             connexion.execute(_REGLER, {"reglage": REGLAGE, "valeur": str(client)})
-        elif not connexion.execute(_COMMENCER, debut).one()[1]:
+        elif not connexion.execute(
+            # Le jour change pendant qu'une session reste ouverte : il est relu à chaque fois.
+            _COMMENCER,
+            debut | {"aujourd_hui": horloge.aujourd_hui().isoformat()},
+        ).one()[1]:
             raise ClientFermeError
         if compte := session.info.get(COMPTE):
             connexion.execute(_REGLER, {"reglage": COMPTE, "valeur": compte})

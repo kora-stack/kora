@@ -60,6 +60,9 @@ ESSAIS = 4
 ABANDON = 10
 """Combien d'éléments refusés de suite font croire que le module refusera tout."""
 
+A_CHOISIR = "personnes-a-choisir"
+"""Adresse, après « /api/ », des personnes de l'application."""
+
 ENTREE = "KORA_DEMO_ENTREE"
 """Variable que pose « kora » quand il tient l'entrée de cet outil. Lancé à la main, il l'ignore."""
 
@@ -437,7 +440,11 @@ def _lire_les_champs(dits: Sequence[dict[str, Any]]) -> tuple[Champ, ...]:
             champ["libelle"],
             champ["type"],
             facultatif=champ.get("facultatif", False),
-            cible=champ.get("precision", "") if champ["type"] == "lien" else "",
+            cible=A_CHOISIR
+            if champ["type"] == "personne"
+            else champ.get("precision", "")
+            if champ["type"] == "lien"
+            else "",
             unite=champ.get("unite", ""),
             unique=champ.get("unique", False),
         )

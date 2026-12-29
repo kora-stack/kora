@@ -68,6 +68,8 @@ class Colonne:
         unite: Pour un nombre, ce qui se lit à côté, comme « kg ». Vide sans elle.
         decimales: Pour un nombre à virgule, ses chiffres après la virgule, au plus. None pour une
             somme d'argent, qui montre ses centimes ou aucun.
+        donnee: Vrai si la base donne seule cette valeur, comme un numéro : l'import dit alors
+            qu'il ne la reprend pas.
     """
 
     titre: str
@@ -75,6 +77,7 @@ class Colonne:
     choix: Mapping[str, str] = field(default_factory=dict[str, str])
     unite: str = ""
     decimales: int | None = None
+    donnee: bool = False
 
     @property
     def titre_complet(self) -> str:

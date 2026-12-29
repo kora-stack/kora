@@ -14,8 +14,8 @@ processus. « controler » se sert du compte de l'application, dans KORA_BASE : 
 ses pouvoirs qui comptent, et il ne change rien. « remettre » lit les anciennes données dans la base
 que désigne KORA_BASE_ESSAI (app/base/remise.py), et la date s'écrit au journal d'audit. Une fois le
 client fermé, il écrit la ligne {"ferme": true} et attend une ligne en retour : c'est le moment de
-sauvegarder la base. Si l'entrée se ferme sans rien dire, il abandonne. Avec KORA_TRACE=1, une
-erreur est suivie de sa trace complète.
+sauvegarder la base. Si l'entrée se ferme sans rien dire, il abandonne. KORA_FUSEAU donne le fuseau
+horaire du lieu aux migrations. Avec KORA_TRACE=1, une erreur est suivie de sa trace complète.
 
 « kora-wrapper » se sert de ces ordres chez le client, et lit la forme JSON :
 {"version": "0001", "en_attente": [{"version": "0002", "titre": "…"}]}, où
@@ -36,11 +36,12 @@ from dataclasses import asdict
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app import horloge
 from app.base import isolation, migrer, remise
 from app.base.connexion import est_une_perte
 from app.base.isolation import IsolationIncompleteError
 from app.diagnostic import expliquer
-from app.reglages import RACINE
+from app.reglages import RACINE, ReglageInvalideError, lire_le_fuseau
 
 
 async def executer(arguments: list[str], environnement: Mapping[str, str]) -> str:
@@ -70,6 +71,11 @@ async def executer(arguments: list[str], environnement: Mapping[str, str]) -> st
         sys.exit(
             "✗ KORA_BASE_PROPRIETAIRE n'est pas réglé ; « kora dev » et « kora test » le font."
         )
+    try:
+        # Une migration qui numérote d'anciennes fiches lit l'année de leur ajout à l'heure du lieu.
+        horloge.regler_le_lieu(lire_le_fuseau(environnement.get("KORA_FUSEAU", "")))
+    except ReglageInvalideError as erreur:
+        sys.exit(f"✗ {erreur}")
     moteur = migrer.ouvrir(adresse)
     try:
         await _joindre(moteur)

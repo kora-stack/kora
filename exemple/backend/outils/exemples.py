@@ -93,7 +93,8 @@ class Champ:
         type: « texte », « argent », « date »… comme pour « kora module add ».
         facultatif: Vrai s'il peut rester vide.
         codes: Pour un choix, les valeurs que le contrat admet.
-        cible: Pour un lien, l'identifiant du module désigné.
+        cible: Pour un lien, l'identifiant du module désigné. Pour une personne, « A_CHOISIR »
+            (outils/demo.py).
         element: Pour des lignes, le nom d'une seule, comme « un billet ». Leur type est « lignes ».
         champs: Pour des lignes, les champs de chacune.
         une_fois: Pour des lignes, le lien qui ne se choisit pas deux fois dans un élément.
@@ -167,7 +168,12 @@ class Tirage:
         debut = self.jour - datetime.timedelta(days=jours // (3**essai))
         rang += essai * self.nombre
         self._somme = 0
-        return {champ.nom: self._valeur(champ, rang, personne, debut, liens) for champ in champs}
+        return {
+            champ.nom: self._valeur(champ, rang, personne, debut, liens)
+            for champ in champs
+            # PostgreSQL le donne : l'API refuserait qu'on le choisisse.
+            if champ.type != "numero"
+        }
 
     def _personne(self) -> str:
         """Invente une personne.
@@ -221,7 +227,7 @@ class Tirage:
         # Tiré même s'il ne sert pas : un champ devenu obligatoire ne décale pas la suite.
         vide = self._hasard.random() < 0.2
         cles = list(liens.get(champ.cible, ()))
-        if champ.facultatif and (vide or (champ.type == "lien" and not cles)):
+        if champ.facultatif and (vide or (champ.cible and not cles)):
             return None
         hasard, dit = self._hasard, simplifier(champ.libelle)
         if champ.unique:
@@ -243,7 +249,7 @@ class Tirage:
                 return hasard.random() < 0.6
             case "choix":
                 return hasard.choice(list(champ.codes))
-            case "lien":
+            case "lien" | "personne":
                 return hasard.choice(cles) if cles else None
             case "texte-long":
                 return "\n".join(hasard.sample(PHRASES, 2))
@@ -297,9 +303,7 @@ class Tirage:
         Returns:
             Les lignes, neuves. Aucune si un lien obligatoire n'a rien à désigner.
         """
-        if any(
-            c.type == "lien" and not c.facultatif and not liens.get(c.cible) for c in champ.champs
-        ):
+        if any(c.cible and not c.facultatif and not liens.get(c.cible) for c in champ.champs):
             return []
         # Une suite à part : ajouter des lignes à un module ne change pas le reste de ses exemples.
         suite = f"{self.module}.{champ.nom}"

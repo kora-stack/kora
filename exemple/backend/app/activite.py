@@ -43,6 +43,7 @@ DU_SOCLE = {
     "etat": "État de l'application",
     "journal": "Journal",
     "liens": "Liens de connexion",
+    "personnes-a-choisir": "Choix d'une personne",
     "recherche-rapide": "Recherche",
     "roles": "Rôles",
     "session": "Connexion",

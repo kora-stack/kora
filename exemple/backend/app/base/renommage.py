@@ -1,8 +1,9 @@
 """Renommer la colonne d'un module, avec tout ce que la base sait d'elle.
 
 « alter table … rename » suffit à PostgreSQL, mais pas à Kora : la contrainte d'une liste de choix,
-le champ réservé, la valeur unique, le journal d'audit et le circuit de validation gardent son nom,
-écrit en toutes lettres. Un champ personnel renommé seul entrerait en clair dans le journal.
+le champ réservé, la valeur unique, le numéro donné tout seul, le journal d'audit et le circuit de
+validation gardent son nom, écrit en toutes lettres. Un champ personnel renommé seul entrerait en
+clair dans le journal.
 
 « kora schema appliquer » écrit la migration qui appelle cette fonction.
 """
@@ -13,6 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 from app.base.audit import renommer_au_journal
+from app.base.numeros import renommer_le_numero
 from app.base.tables import (
     RECHERCHE,
     citer,
@@ -56,9 +58,9 @@ def renommer_une_colonne(table: str, ancien: str, nouveau: str) -> None:
     """Renomme une colonne, et la suit partout où la base garde son nom.
 
     À appeler dans une migration. Les données ne bougent pas : c'est immédiat, même sur une grande
-    table. Suivent aussi la liste de ses valeurs permises, la règle qui la rend unique, sa place
-    dans la recherche, le droit qui la réserve, ce que le journal d'audit en cache, et sa place dans
-    un circuit de validation.
+    table. Suivent aussi la liste de ses valeurs permises, la règle qui la rend unique, sa suite de
+    numéros, sa place dans la recherche, le droit qui la réserve, ce que le journal d'audit en
+    cache, et sa place dans un circuit de validation.
     Un lien et son index n'ont besoin de rien.
 
     Deux choses gardent l'ancien nom. Le droit d'un champ réservé, comme « factures.marge », car
@@ -110,6 +112,8 @@ def renommer_une_colonne(table: str, ancien: str, nouveau: str) -> None:
     if reserve := _arguments(table, f"kora_reserver_{ancien}"):
         ne_plus_reserver(table, ancien)
         reserver(table, nouveau, droit=reserve[0])
+    if numero := _arguments(table, f"kora_numeroter_{ancien}"):
+        renommer_le_numero(table, ancien, nouveau, numero[1])
     renommer_au_journal(table, ancien, nouveau)
     _suivre_dans_le_circuit(table, ancien, nouveau)
 

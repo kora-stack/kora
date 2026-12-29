@@ -270,7 +270,7 @@ class Reglages:
             clamav=environnement.get("KORA_CLAMAV") or None,
             stockage=AccesAuStockage.lire(environnement),
             domaine=environnement.get("KORA_DOMAINE") or None,
-            fuseau=_lire_le_fuseau(environnement.get("KORA_FUSEAU", "")),
+            fuseau=lire_le_fuseau(environnement.get("KORA_FUSEAU", "")),
             boite=boite,
             adresse=environnement.get("KORA_ADRESSE", "").rstrip("/") or None,
             activite=environnement.get("KORA_ACTIVITE") == "1",
@@ -278,7 +278,7 @@ class Reglages:
         )
 
 
-def _lire_le_fuseau(nom: str) -> ZoneInfo:
+def lire_le_fuseau(nom: str) -> ZoneInfo:
     """Trouve un fuseau par son nom.
 
     Args:

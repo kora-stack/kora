@@ -206,6 +206,11 @@ def test_une_valeur_unique_ne_sert_qu_une_fois(libelle: str, type_: str) -> None
     assert len(set(donnees)) == len(donnees)
 
 
+def test_un_numero_donne_tout_seul_ne_s_invente_pas() -> None:
+    champs = [Champ("fiche", "Fiche", "numero"), Champ("panne", "Panne", "texte")]
+    assert list(Tirage("fiches", "une fiche", JOUR).element_numero(1, champs, {})) == ["panne"]
+
+
 def test_un_nombre_ressemble_a_ce_que_dit_son_unite() -> None:
     corps = [float(str(v)) for v in valeurs(Champ("x", "Température", "nombre", unite="°C"))]
     assert all(36 <= valeur <= 39 for valeur in corps)

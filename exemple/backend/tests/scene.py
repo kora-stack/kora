@@ -8,14 +8,15 @@ from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
-from uuid import UUID
+from uuid import UUID, uuid7
+from weakref import WeakKeyDictionary
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from pydantic import BaseModel
 from pyotp.totp import TOTP
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.base.connexion import Base
 from app.comptes import liens, motdepasse
@@ -42,6 +43,10 @@ from tests.donnees import (
 
 EMAIL = "awa@exemple.ci"
 MOT_DE_PASSE = "le chat dort sur le toit"
+
+
+_VISITES: WeakKeyDictionary[TestClient, tuple[Scene, UUID]] = WeakKeyDictionary()
+"""La scène et le client de chaque navigateur ouvert par « Scene.ouvrir »."""
 
 
 class Scene:
@@ -124,6 +129,7 @@ class Scene:
         if ajouter is not None:
             ajouter(api)
         with navigateur(assembler(api, reglages), f"{client}.exemple.ci", "https") as visite:
+            _VISITES[visite] = (self, self.globex if client == "globex" else self.acme)
             yield visite
 
     def faire[T](self, travail: Callable[[Base], Coroutine[Any, Any, T]]) -> T:
@@ -315,6 +321,51 @@ def connecter(visite: TestClient, email: str = EMAIL, mot_de_passe: str = MOT_DE
         La réponse.
     """
     return visite.post("/api/session", json={"email": email, "mot_de_passe": mot_de_passe})
+
+
+def designer_une_personne(visite: TestClient, nom: str) -> str:
+    """Donne une personne de ce nom aux tests d'un module qui la désigne.
+
+    Elle est ajoutée s'il le faut.
+
+    Args:
+        visite: Navigateur d'un administrateur, ouvert par « Scene.ouvrir ».
+        nom: Son nom.
+
+    Returns:
+        Son compte.
+    """
+    demande = {"recherche": nom, "nombre": 100}
+    trouvees = visite.get("/api/personnes-a-choisir", params=demande).json()["elements"]
+    pareilles = (personne["id"] for personne in trouvees if personne["nom"] == nom)
+    if deja := next(pareilles, None):
+        return deja
+    scene, client = _VISITES[visite]
+    # Sans mot de passe : elle ne se connecte pas, et son empreinte ralentirait chaque test.
+    email = f"{uuid7()}@exemple.ci"
+    return str(scene.inscrire(email, nom=nom, client=client, choisi=False).id)
+
+
+def desactiver_une_personne(visite: TestClient, compte: str) -> None:
+    """Désactive un compte, comme le fait la page « Utilisateurs ».
+
+    Args:
+        visite: Navigateur ouvert par « Scene.ouvrir », chez le client de cette personne.
+        compte: Son compte.
+    """
+    scene, client = _VISITES[visite]
+
+    async def agir(base: Base) -> None:
+        """Le note dans la base.
+
+        Args:
+            base: La base ouverte.
+        """
+        async with base.session(client) as session:
+            voulu = update(Compte).where(Compte.id == UUID(compte))
+            await session.execute(voulu.values(actif=False))
+
+    scene.faire(agir)
 
 
 def proteger(visite: TestClient, horloge: Horloge) -> tuple[TOTP, list[str]]:

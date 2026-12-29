@@ -5,6 +5,7 @@ import io
 import re
 import zipfile
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
@@ -389,10 +390,90 @@ def test_un_nom_deja_pris_est_dit_sans_etre_refuse() -> None:
     assert any("2 noms existent déjà dans « Séances »" in dite for dite in controle.remarques)
 
 
+class Fiche(Forme):
+    """Une fiche du garage, telle qu'elle se lit : la base donne son numéro."""
+
+    numero: str
+    panne: str
+
+
+class FicheSaisie(Forme):
+    """Une fiche, telle qu'elle se remplit."""
+
+    panne: str
+
+
+async def chercher_les_fiches(_: AsyncSession, noms: Collection[str]) -> Mapping[str, list[UUID]]:
+    """Trouve la seule fiche enregistrée.
+
+    Args:
+        _: Session de la base, qui ne sert pas.
+        noms: Numéros cherchés.
+
+    Returns:
+        Son identifiant, si elle est demandée.
+    """
+    return {nom: [UUID(int=4)] for nom in noms if nom == "2026-0001"}
+
+
+def test_un_numero_donne_ne_s_importe_pas_et_le_dit() -> None:
+    """La même liste déposée deux fois ferait tout en double : le numéro seul permet de le voir."""
+    attendu = Import(
+        Classeur(
+            "Fiches",
+            Fiche,
+            (Colonne("Fiche", "numero", donnee=True), Colonne("Panne", "panne")),
+        ),
+        FicheSaisie,
+        lambda saisie: saisie,
+        designer=chercher_les_fiches,
+    )
+    entete = ["N°", "Fiche", "Panne"]
+    lignes = [[1, "2026-0001", "Freins"], [2, "G-7", "Pneu"], [3, "G-7", "Phare"]]
+
+    def deposer(*feuille: Sequence[object]) -> ControleDImport:
+        """Dépose un fichier.
+
+        Args:
+            *feuille: Ses titres, puis ses lignes.
+
+        Returns:
+            Le résultat du contrôle.
+        """
+        lot = Lot(attendu)
+        lot.lire(fichier(Fiches=feuille))
+        asyncio.run(lot.chercher(cast("AsyncSession", None), lambda _: True))
+        lot.controler()
+        return lot.dire()
+
+    controle = deposer(entete, *lignes)
+    assert (controle.prets, controle.refus) == (3, [])
+    assert controle.remarques == [
+        "« Fiche » ne s'importe pas : chaque élément ajouté reçoit le numéro suivant.",
+        "1 nom existe déjà dans « Fiches », comme 2026-0001. Ils seront ajoutés une seconde fois.",
+    ]
+    # Vide, ou absente, la colonne ne demande rien.
+    for sans in ([entete, [1, None, "Freins"]], [["Panne"], ["Freins"]]):
+        controle = deposer(*sans)
+        assert (controle.prets, controle.remarques) == (1, [])
+
+
 def test_un_lien_demande_le_droit_de_voir_l_autre_module() -> None:
     controle, _ = controler(fichier(Séances=[ENTETE, SEANCE, SEANCE]), "seances.importer")
     assert fautes(controle) == [("Séances", None, "Film", INTERDIT)]
     assert (controle.prets, controle.a_corriger) == (0, 2)
+
+
+def test_un_lien_dit_lui_meme_pourquoi_un_nom_ne_convient_pas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Une personne de l'application, par exemple, dont le compte est désactivé.
+    liens = {"film": replace(LIENS["film"], absent="Ce film n'est plus à l'affiche.")}
+    monkeypatch.setattr(f"{__name__}.IMPORT", replace(IMPORT, liens=liens))
+    controle, _ = controler(fichier(Séances=[ENTETE, [*SEANCE[:4], "Inconnu", "Non"]]))
+    assert fautes(controle) == [
+        ("Séances", 2, "Film", "« Inconnu » : Ce film n'est plus à l'affiche.")
+    ]
 
 
 def test_un_champ_reserve_ne_s_importe_pas_sans_son_droit() -> None:
@@ -482,6 +563,15 @@ def test_une_colonne_obligatoire_retiree_se_voit_au_demarrage() -> None:
 def test_un_lien_qui_ne_se_cherche_pas_par_nom_se_voit_au_demarrage() -> None:
     with pytest.raises(ValueError, match="« film » est obligatoire"):
         Import(SEANCES, SeanceSaisie, verifier, liens={"film": Lien(rien, rien, "films.lire")})
+
+
+def test_un_lien_dit_avec_ses_mots_que_deux_ont_le_meme_nom() -> None:
+    lien = Lien(rien, rien, "films.lire", chercher_les_films, homonymes="{nombre} fois « {nom} ».")
+    lot = Lot(Import(SEANCES, SeanceSaisie, verifier, liens={"film": lien}))
+    lot.lire(fichier(Séances=[ENTETE, ["Nuit", date(2026, 1, 5), 5, "ordinaire", "Yaaba", "oui"]]))
+    asyncio.run(lot.chercher(cast("AsyncSession", None), lambda droit: droit == "films.lire"))
+    lot.controler()
+    assert [raison for *_, raison in fautes(lot.dire())] == ["2 fois « Yaaba »."]
 
 
 def test_deux_feuilles_du_meme_nom_ne_se_cachent_pas_l_une_l_autre() -> None:

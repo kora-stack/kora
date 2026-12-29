@@ -47,6 +47,10 @@ from tests.scene import Scene, connecter
 from tests.test_circuits import TABLE as DEPENSES
 from tests.test_circuits_routes import DEMANDES, ouvrir_la_clinique, poser
 from tests.test_effacement import effacer, lire, revenir_en_arriere
+from tests.test_numeros import TABLE as FICHES_NUMEROTEES
+from tests.test_numeros import ajouter_le_numero, creer_sans_numero
+from tests.test_numeros import migrer as migrer_les_numeros
+from tests.test_numeros import poser as numeroter_des_fiches
 from tests.test_personnes import (
     CHEF,
     FACTURES,
@@ -316,6 +320,54 @@ def test_un_client_revient_et_l_autre_ne_bouge_pas(
     assert chef.get("/api/essai").status_code == 401
     connecter(chef, CHEF)
     assert noms(chercher(chef, "fatou diop")) == ["F-1", "Fatou Diop"]
+
+
+def test_un_numero_donne_depuis_ne_resert_pas(scene: Scene, essai: Adresses) -> None:
+    """La fiche 2026-0003 a disparu, mais son papier est peut-être chez le client."""
+    for adresses in (scene.adresses, essai):
+        jouer(adresses, creer_sans_numero, ajouter_le_numero())
+    avant = numeroter_des_fiches(scene, 2)
+    sauvegarder(scene, essai)
+    perdu = numeroter_des_fiches(scene)[0]
+    remettre(scene, essai)
+    restes = lire(scene, f"select numero from {FICHES_NUMEROTEES} order by 1")  # noqa: S608
+    assert restes == [(numero,) for numero in avant]
+    assert numeroter_des_fiches(scene)[0] == f"{perdu[:-1]}4"
+
+
+def test_un_numero_de_la_sauvegarde_ne_resert_pas(scene: Scene, essai: Adresses) -> None:
+    """Toute la base est revenue à lundi, puis ce client à mardi : ses fiches sont en avance."""
+    for adresses in (scene.adresses, essai):
+        jouer(adresses, creer_sans_numero, ajouter_le_numero())
+    mardi = numeroter_des_fiches(scene, 3)
+    sauvegarder(scene, essai)
+    chez(
+        scene,
+        scene.acme,
+        f"delete from {FICHES_NUMEROTEES} where numero <> '{mardi[0]}'",  # noqa: S608
+        "update compteurs set dernier = 1",
+    )
+    remettre(scene, essai)
+    restes = lire(scene, f"select numero from {FICHES_NUMEROTEES} order by 1")  # noqa: S608
+    assert restes == [(numero,) for numero in mardi]
+    assert numeroter_des_fiches(scene)[0] == f"{mardi[0][:-1]}4"
+
+
+def test_une_sauvegarde_d_avant_les_numeros_se_remet(scene: Scene, essai: Adresses) -> None:
+    """La mise à jour y a numéroté trois fiches, et deux seulement dans la base qui sert."""
+    for adresses in (scene.adresses, essai):
+        jouer(adresses, creer_sans_numero)
+    ajouter = f"insert into {FICHES_NUMEROTEES} (id, panne) values ('{{}}', 'Freins')"  # noqa: S608
+    fiches = [uuid7() for _ in range(3)]
+    chez(scene, scene.acme, *(ajouter.format(fiche) for fiche in fiches))
+    sauvegarder(scene, essai)
+    chez(scene, scene.acme, f"delete from {FICHES_NUMEROTEES} where id = '{fiches[0]}'")  # noqa: S608
+    for adresses in (scene.adresses, essai):
+        migrer_les_numeros(adresses, ajouter_le_numero())
+    remettre(scene, essai)
+    numeros = [n for (n,) in lire(scene, f"select numero from {FICHES_NUMEROTEES} order by 1")]  # noqa: S608
+    assert [numero[-1] for numero in numeros] == ["1", "2", "3"]
+    assert numeroter_des_fiches(scene)[0][-1] == "4"
 
 
 def test_un_travail_deja_fait_depuis_attend_un_accord(scene: Scene, essai: Adresses) -> None:

@@ -7,11 +7,13 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
+from app import horloge
 from app.base import isolation, migrer
 from app.base.__main__ import executer as commande
 from app.base.isolation import IsolationIncompleteError
@@ -296,6 +298,25 @@ def lancer(adresse: str, *arguments: str) -> str:
         Le texte montré.
     """
     return asyncio.run(commande(list(arguments), {"KORA_BASE_PROPRIETAIRE": adresse}))
+
+
+@pytest.mark.parametrize(
+    ("fuseau", "attendu"), [("Pacific/Auckland", "Pacific/Auckland"), ("", "Africa/Abidjan")]
+)
+def test_les_migrations_connaissent_le_fuseau_du_lieu(
+    base_vide: Adresses, monkeypatch: pytest.MonkeyPatch, fuseau: str, attendu: str
+) -> None:
+    """Une fiche du 1er janvier à 8 h, en Nouvelle-Zélande, est de la nouvelle année."""
+    monkeypatch.setattr("app.horloge._lieu", ZoneInfo("Europe/Paris"))
+    reglages = {"KORA_BASE_PROPRIETAIRE": base_vide.proprietaire, "KORA_FUSEAU": fuseau}
+    asyncio.run(commande(["etat"], reglages))
+    assert horloge.lieu() == attendu
+
+
+def test_un_fuseau_faux_arrete_la_commande(base_vide: Adresses) -> None:
+    reglages = {"KORA_BASE_PROPRIETAIRE": base_vide.proprietaire, "KORA_FUSEAU": "Garage"}
+    with pytest.raises(SystemExit, match="KORA_FUSEAU vaut « Garage »"):
+        asyncio.run(commande(["etat"], reglages))
 
 
 def test_la_commande_dit_ce_qu_elle_fait(base_vide: Adresses) -> None:

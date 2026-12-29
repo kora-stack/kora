@@ -15,6 +15,12 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - `versions.canal` et `versions.source` règlent les versions que reçoit une installation, et où elle les cherche : une adresse en `https://` ou un dossier. `paquet.versions`, dans `kora.yaml`, donne cette adresse aux installations qui n'en ont pas.
 - La page d'administration a une partie « Mises à jour » : la version installée, ce qu'apporte la nouvelle, « Installer », le retour à celle d'avant, le canal, l'adresse et l'historique.
 - L'alerte « Nouvelle version » (`alertes.version`), éteinte au départ, prévient par e-mail quand une version attend depuis 7 jours ou quand celle qui sert a été retirée. Allumée, le serveur cherche chaque nuit, après la sauvegarde, et prévient aussi s'il n'y arrive plus. Il n'installe rien.
+- L'application s'installe sur un téléphone ou un ordinateur : « Installer l'application », dans « Mon compte », ou les gestes pour iPhone, iPad et Mac. Elle a son nom, son icône et sa fenêtre, sans barre d'adresse. Avec plusieurs clients, chacun a son nom et peut avoir son icône. Il faut HTTPS.
+- La page « Application » laisse un client mettre lui-même son icône : un PNG, un JPEG ou un WebP de 2 Mo au plus, contrôlé puis redessiné. Il peut revenir à celle du projet. Il faut le droit `installable.regler`, que seul l'administrateur a au départ.
+- Sur un téléphone, quatre menus sont en bas de l'écran et les autres sous « Plus », selon les droits de la personne. Sur un ordinateur, le menu ne change pas.
+- Sans réseau, une page « Pas de connexion » s'affiche, puis l'application revient seule. Aucune fiche ni réponse de l'API n'est gardée sur l'appareil.
+- `INSTALLABLE` et `MENUS_DU_TELEPHONE`, dans `backend/app/projet.py`, éteignent la fonction et choisissent les quatre menus. Un projet d'avant les écrit à la main s'il en a besoin.
+- Un parcours peut couper le réseau, avec `ecran.sans_connexion()`. Sur un téléphone, `ecran.suivre` ouvre « Plus » si la page y est.
 - `kora-wrapper proxy` met l'application derrière le nginx qui tient déjà les ports 80 et 443. Il demande son nom, cherche et contrôle son certificat, montre le fichier qu'il ajoute, puis vérifie que l'application répond et que les autres sites n'ont pas bougé. Si une étape rate, ou après Ctrl+C, tout revient comme avant. `--montrer` donne la règle sans rien changer, `--domaine` et `--oui` évitent les questions, `--certificat` et `--cle` donnent un certificat rangé ailleurs. Pour un autre serveur web, comme Apache, ou au moindre doute, il donne la règle à poser et n'écrit rien. `kora-wrapper proxy retirer` enlève ce fichier, et rien d'autre.
 - `kora-wrapper proxy` fait de même derrière l'IIS d'un Windows Server : il y ajoute un site à elle, avec un certificat de Windows, et n'en modifie aucun autre. Il dit quels modules de Microsoft manquent (URL Rewrite, Application Request Routing) et où les prendre, sans rien installer. `--empreinte` choisit le certificat. `proxy retirer` enlève le site, et demande s'il faut éteindre le proxy d'IIS quand Kora l'avait allumé.
 - `proxy.logiciel` et `proxy.port` disent derrière quel serveur web est une installation, et sur quel port de `127.0.0.1`. Ils se lisent avec `config get`, et seule la commande `proxy` les change. Une version fabriquée avec un Kora plus ancien ne les connaît pas : lancez `proxy retirer` avant d'y revenir.
@@ -24,6 +30,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- Pour qui voit les alertes du serveur, un vide restait en haut de chaque page quand il n'y avait aucune alerte.
 - `kora build` refusait une application toute neuve, encore sans module : un de ses parcours dans le navigateur y cherchait un lien « Accueil » qui n'apparaît qu'avec un premier module.
 - Les tests des pages ont 20 secondes chacun au lieu de 5 : sur un poste occupé, une longue liste échouait sans rien de cassé.
 - Un test des fichiers joints ne confond plus la demande qu'il suit avec les tâches de fond de l'application, qui se servent aussi de la base.

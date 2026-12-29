@@ -264,7 +264,8 @@ def lire(
         texte: La valeur du scénario, comme « 1 250,50 », « 31/01/2026 », « 14 h 30 » ou
             « oui ».
         exemple: Une bonne valeur du même champ, qui dit son genre.
-        noms: Pour un choix, le code de chaque valeur, par son nom à l'écran.
+        noms: Pour un choix, ou plusieurs à cocher, le code de chaque valeur, par son nom à
+            l'écran.
         unite: Pour un nombre, l'unité que la page montre à côté. Le scénario peut l'écrire ou non :
             « 12,5 kg » et « 12,5 » se lisent pareil.
 
@@ -275,7 +276,7 @@ def lire(
     if texte == "":
         return None
     if noms is not None:
-        return noms.get(texte, texte)
+        return plusieurs_codes(texte, noms) if isinstance(exemple, list) else noms.get(texte, texte)
     if unite:
         texte = texte.removesuffix(unite).rstrip()
     if isinstance(exemple, bool):
@@ -302,6 +303,19 @@ def lire(
         heure = re.fullmatch(r"([01]?[0-9]|2[0-3])(?::([0-5][0-9])|h([0-5][0-9])?)", nombre)
         return texte if heure is None else f"{heure[1]:0>2}:{heure[2] or heure[3] or '00'}"
     return texte
+
+
+def plusieurs_codes(texte: str, noms: Mapping[str, str]) -> list[str]:
+    """Lit plusieurs choix cochés, écrits comme à l'écran.
+
+    Args:
+        texte: Leurs noms, séparés par des virgules, comme « Lait, Arachide ».
+        noms: Le code de chaque choix, par son nom.
+
+    Returns:
+        Leurs codes. Un nom inconnu part tel quel : un scénario peut vouloir montrer un refus.
+    """
+    return [noms.get(nom.strip(), nom.strip()) for nom in texte.split(",")]
 
 
 def remplir(

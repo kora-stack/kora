@@ -91,6 +91,19 @@ def test_un_choix_s_ecrit_par_son_nom_a_l_ecran(texte: str, attendue: object) ->
 
 
 @pytest.mark.parametrize(
+    ("texte", "attendue"),
+    [
+        ("Lait", ["lait"]),
+        ("Lait,  Œuf", ["lait", "oeuf"]),
+        ("Lait, Sel", ["lait", "Sel"]),
+        ("", None),
+    ],
+)
+def test_plusieurs_choix_s_ecrivent_avec_des_virgules(texte: str, attendue: object) -> None:
+    assert lire(texte, ["lait"], {"Lait": "lait", "Œuf": "oeuf"}) == attendue
+
+
+@pytest.mark.parametrize(
     ("fin", "champs"),
     [
         ("", {}),

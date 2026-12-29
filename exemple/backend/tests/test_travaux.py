@@ -11,6 +11,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import projet, services
 from app.base import connexion, migrer
 from app.base.connexion import Base, agir_pour
 from app.forme import Forme
@@ -344,6 +345,32 @@ async def test_un_refus_montre_sa_phrase(documents: Adresses) -> None:
         await ouvriers.tout_faire()
         ligne = await seul(base, acme)
     assert (ligne.etat, ligne.erreur) == (Etat.ECHEC, "La boîte d'envoi ne répond pas.")
+
+
+async def test_un_code_qui_manque_se_dit(
+    documents: Adresses, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(projet, "SERVICES", {"sms": "Clé du service de SMS"}, raising=False)
+    services.regler({})
+    acme = creer_client(documents, "acme")
+
+    async def envoyer(_: AsyncSession, donnees: Nom) -> None:
+        """Demande un code que personne n'a donné.
+
+        Args:
+            _: Session de la base.
+            donnees: Données du travail.
+        """
+        del donnees
+        services.secret("sms")
+
+    quoi = travail(envoyer, essais=1)
+    async with application(documents, quoi) as (base, ouvriers):
+        await lancer(base, acme, quoi, "rappel")
+        await ouvriers.tout_faire()
+        ligne = await seul(base, acme)
+    assert ligne.erreur is not None
+    assert "Clé du service de SMS" in ligne.erreur
 
 
 async def test_un_travail_trop_long_est_arrete(documents: Adresses) -> None:

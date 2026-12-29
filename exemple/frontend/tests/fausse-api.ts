@@ -127,6 +127,13 @@ const cadre = (dans?: string) =>
   dans === undefined ? screen : within(screen.getByRole("group", { name: dans }));
 
 /**
+ * À donner à `getByLabelText` pour ne pas y chercher les cases réunies sous un titre. L'une d'elles peut porter le nom d'un
+ * champ : « Autre » parmi les allergies, et « Autre » à côté, où écrire laquelle. Le nom d'une telle case a un « = »,
+ * comme « allergies=autre ».
+ */
+export const HORS_DES_CASES = { selector: ':not([name*="="])' };
+
+/**
  * Remplit un champ.
  *
  * @param libelle - Texte de son libellé.
@@ -134,17 +141,31 @@ const cadre = (dans?: string) =>
  * @param dans - Titre de la ligne qui le contient, comme « Billet 1 » : chaque ligne a les mêmes champs.
  */
 export function remplir(libelle: string, valeur: string, dans?: string) {
-  fireEvent.change(cadre(dans).getByLabelText(libelle), { target: { value: valeur } });
+  fireEvent.change(cadre(dans).getByLabelText(libelle, HORS_DES_CASES), {
+    target: { value: valeur },
+  });
 }
 
 /**
- * Coche ou décoche une case.
+ * Coche ou décoche une case seule. Pour des cases réunies sous un titre, voir {@link cocherParmi}.
  *
  * @param libelle - Texte de son libellé.
  * @param dans - Comme pour {@link remplir}.
  */
 export function cocher(libelle: string, dans?: string) {
-  fireEvent.click(cadre(dans).getByLabelText(libelle));
+  fireEvent.click(cadre(dans).getByLabelText(libelle, HORS_DES_CASES));
+}
+
+/**
+ * Coche des cases réunies sous un titre.
+ *
+ * @param titre - Leur titre, comme « Allergies ».
+ * @param textes - Le texte de chaque case à cocher.
+ * @param dans - Comme pour {@link remplir}.
+ */
+export function cocherParmi(titre: string, textes: readonly string[], dans?: string) {
+  const cases = within(cadre(dans).getByRole("group", { name: titre }));
+  for (const texte of textes) fireEvent.click(cases.getByLabelText(texte));
 }
 
 /**

@@ -668,6 +668,12 @@ def test_les_mots_d_un_module_viennent_de_sa_fiche(
                     {"libelle": "Téléphone", "nom": "telephone", "type": "texte"},
                     {"libelle": "Poids", "nom": "poids", "type": "nombre", "unite": "kg"},
                     {
+                        "libelle": "Allergies",
+                        "nom": "allergies",
+                        "type": "choix-multiple",
+                        "precision": "Lait,Œuf",
+                    },
+                    {
                         "libelle": "Groupe",
                         "nom": "groupe",
                         "type": "choix",
@@ -689,6 +695,8 @@ def test_les_mots_d_un_module_viennent_de_sa_fiche(
     assert lus.ecrire("groupe", "v_index") == "Index"
     assert lus.ecrire("groupe", "coeur") == "Cœur"
     assert lus.ecrire("groupe", "chef_d_equipe") == "Chef d’équipe"
+    assert lus.ecrire("allergies", ["lait", "oeuf", "retiree"]) == "Lait, Œuf, retiree"
+    assert lus.ecrire("x", ["lait"]) == '["lait"]'
     # La base rend toutes les décimales de la colonne.
     assert lus.ecrire("poids", Decimal("12.500")) == "12,5\u00a0kg"
     assert lus.ecrire("poids", Decimal("1250.000")) == "1\u00a0250\u00a0kg"

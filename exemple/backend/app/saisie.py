@@ -9,6 +9,7 @@ import unicodedata
 from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
+from enum import Enum
 from typing import overload
 
 from app import horloge
@@ -223,6 +224,38 @@ class Controle:
         return self._contact(
             champ, valeur, lire_un_lien, "Écrivez l'adresse d'une page, comme https://exemple.ci."
         )
+
+    def plusieurs[Code: Enum](self, champ: str, valeur: list[Code]) -> list[Code]:
+        """Contrôle plusieurs choix cochés, dont un au moins est obligatoire.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Les choix, dans l'ordre où ils ont été envoyés.
+
+        Returns:
+            Les mêmes, dans l'ordre du contrat et chacun une fois : les mêmes cases donnent ainsi
+            toujours la même valeur, et le journal ne note pas un changement qui n'en est pas un.
+        """
+        ranges = self.plusieurs_facultatif(champ, valeur)
+        if ranges is None:
+            self.refuser(champ, "Cochez au moins un choix.")
+        return ranges or []
+
+    def plusieurs_facultatif[Code: Enum](
+        self, champ: str, valeur: list[Code] | None
+    ) -> list[Code] | None:
+        """Range plusieurs choix cochés, comme les allergies d'un patient. Elle ne refuse rien.
+
+        Args:
+            champ: Nom du champ, comme pour les autres règles.
+            valeur: Les choix, ou None si rien n'est coché.
+
+        Returns:
+            Les mêmes, dans l'ordre du contrat et chacun une fois. None si la liste est vide.
+        """
+        if not valeur:
+            return None
+        return [code for code in type(valeur[0]) if code in valeur]
 
     def _obligatoire(self, champ: str, valeur: str | None) -> str:
         """Refuse un champ resté vide.

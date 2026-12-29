@@ -12,7 +12,9 @@ import {
   montrerNombre,
   montrerHeure,
   montrerMoment,
+  montrerPlusieurs,
   montrerSuivi,
+  plusieurs,
 } from "@/lib/champs";
 import { ecrireLignes } from "@/lib/lignes";
 
@@ -197,6 +199,21 @@ describe("lireSaisie", () => {
     expect(refuses(() => lireSaisie(valeurs, forme))).toEqual({
       "body.billets.0.places": "Entre 1 et 9.",
     });
+  });
+
+  it("lit les cases cochées d'un champ, dans l'ordre de la liste", () => {
+    const allergies = { lait: "Lait", arachide: "Arachide", oeuf: "Œuf" };
+    const forme = { allergies: plusieurs(allergies), autres: plusieurs(allergies, "?") };
+    const cochees = { "allergies=oeuf": "oeuf", "allergies=lait": "lait", "allergies=sel": "sel" };
+    const lue = lireSaisie(cochees, forme);
+    expect(lue).toEqual({ allergies: ["lait", "oeuf"], autres: null });
+    expect(montrerPlusieurs(lue.allergies, allergies)).toBe("Lait, Œuf");
+    expect(refuses(() => lireSaisie({}, forme))).toEqual({
+      "body.allergies": "Cochez au moins un choix.",
+    });
+    const repas = { repas: lignes({ regimes: plusieurs(allergies) }) };
+    const valeurs = { repas: ecrireLignes([""]), "repas.0.regimes=lait": "lait" };
+    expect(lireSaisie(valeurs, repas)).toEqual({ repas: [{ id: null, regimes: ["lait"] }] });
   });
 
   it("refuse tous les mauvais champs à la fois, facultatifs compris", () => {

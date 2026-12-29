@@ -129,6 +129,7 @@ source_modules = [
     "app.secours",
     "app.secret",
     "app.securite",
+    "app.services",
     "app.systeme",
     "app.tableur",
     "app.travaux",

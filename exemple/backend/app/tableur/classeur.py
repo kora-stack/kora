@@ -28,7 +28,8 @@ from xlsxwriter.format import Format  # pyright: ignore[reportMissingTypeStubs]
 from xlsxwriter.worksheet import Worksheet  # pyright: ignore[reportMissingTypeStubs]
 
 from app import horloge
-from app.forme import Forme, champs_caches
+from app.forme import Forme, champs_caches, genres, liste_de_choix
+from app.tableur.cases import ENTRE_DEUX_CHOIX
 
 NUMERO = "N°"
 """Titre de la première colonne. Dans une feuille de lignes, le même numéro dit à qui elles sont."""
@@ -403,7 +404,7 @@ def controler_la_colonne(forme: type[Forme], colonne: Colonne) -> None:
 
     Raises:
         ValueError: Le champ n'existe pas, porte des lignes, ou une valeur de sa liste de choix
-            n'a pas de nom.
+            n'a pas de nom. Ou plusieurs se cochent, et l'un des noms porte ce qui les sépare.
     """
     if colonne.champ not in forme.model_fields:
         raise ValueError(f"« {colonne.champ} » n'est pas un champ de {forme.__name__}")
@@ -411,15 +412,19 @@ def controler_la_colonne(forme: type[Forme], colonne: Colonne) -> None:
         raise ValueError(
             f"« {colonne.champ} » porte des lignes : elles ont leur feuille, avec « Lignes »"
         )
-    annotation: object = forme.model_fields[colonne.champ].annotation
-    for genre in (annotation, *get_args(annotation)):
-        if not (isinstance(genre, type) and issubclass(genre, Enum)):
-            continue
-        for valeur in genre:
+    for genre in genres(forme.model_fields[colonne.champ].annotation):
+        for valeur in liste_de_choix(genre) or ():
             if valeur.value not in colonne.choix:
                 raise ValueError(
                     f"la valeur « {valeur.value} » de « {colonne.champ} » n'a pas de nom : "
                     "ajoutez-la à « choix »"
+                )
+            nom = colonne.choix[valeur.value]
+            if get_origin(genre) is list and ENTRE_DEUX_CHOIX.search(nom):
+                raise ValueError(
+                    f"le choix « {nom} » de « {colonne.champ} » porte une virgule, un "
+                    "point-virgule ou un retour à la ligne : dans une case, ce signe sépare "
+                    "deux choix"
                 )
 
 
@@ -458,9 +463,12 @@ def lire_la_colonne(source: Forme, colonne: Colonne) -> object:
         nommes = getattr(source, porteur, None)
         if isinstance(nommes, Forme) and colonne.champ in type(nommes).model_fields:
             return montrer(getattr(nommes, colonne.champ))
-    valeur = getattr(source, colonne.champ)
+    valeur: object = getattr(source, colonne.champ)
     if isinstance(valeur, Enum):
         return colonne.choix[str(valeur.value)]
+    if colonne.choix and valeur is not None:
+        # Plusieurs choix cochés, dans une seule case : l'import les relit ainsi.
+        return ", ".join(colonne.choix[str(code.value)] for code in cast("list[Enum]", valeur))
     return valeur
 
 

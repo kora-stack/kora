@@ -12,7 +12,7 @@ from uuid import UUID
 from fastapi import FastAPI
 from starlette.types import ASGIApp
 
-from app import alertes, erreurs, horloge, recherche_rapide, systeme
+from app import alertes, erreurs, horloge, recherche_rapide, services, systeme
 from app.activite import Activite, titres_de_l_api, titres_des_pages
 from app.audit import droits as droits_du_journal
 from app.audit import routes as routes_du_journal
@@ -191,6 +191,8 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     branches = registre.MODULES if modules is None else modules
     poste = Poste(reglages)
     horloge.regler_le_lieu(reglages.fuseau)
+    services.regler(reglages.services)
+    services.prevenir(developpement=reglages.developpement)
     base.abonnements = reunir(branches)
     for module in branches:
         declarer(api, module.titre, module.droits)

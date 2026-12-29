@@ -188,8 +188,11 @@ def _lister(entree: Entree) -> tuple[str, ...]:
         entree: La colonne.
 
     Returns:
-        Les choix. Vide si la personne écrit elle-même.
+        Les choix. Vide si la personne écrit elle-même : Excel ne sait pas en prendre deux dans une
+        liste à dérouler.
     """
+    if entree.plusieurs:
+        return ()
     if entree.choix:
         return tuple(entree.choix.values())
     return _OUI_NON if bool in entree.admis else ()
@@ -206,6 +209,10 @@ def _conseiller(entree: Entree) -> str:
     """
     if entree.lien:
         return "Le nom d'un élément qui existe déjà, écrit comme à la page."
+    if entree.plusieurs:
+        return (
+            f"Un ou plusieurs choix, séparés par des virgules : {', '.join(entree.choix.values())}."
+        )
     if choix := _lister(entree):
         return f"Un choix : {', '.join(choix)}."
     if entree.unite and (int in entree.admis or Decimal in entree.admis):

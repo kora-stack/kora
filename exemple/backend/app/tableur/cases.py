@@ -9,10 +9,11 @@ import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from enum import Enum
+from typing import get_origin
 
 from pydantic import NaiveDatetime
 
+from app.forme import liste_de_choix
 from app.saisie import normaliser
 
 OBLIGATOIRE = "Cette case est obligatoire."
@@ -24,6 +25,8 @@ _JOUR_ET_HEURE = "Une date avec son heure est attendue, comme 31/12/2026 20:30."
 _SANS_SECONDES = "Une heure sans les secondes est attendue, comme 14:30."
 _OUI_NON = "Écrivez Oui ou Non."
 _CHOIX_MONTRES = 10
+# Entre deux choix d'une même case. « controler_la_colonne » refuse un nom de choix qui en porte un.
+ENTRE_DEUX_CHOIX = re.compile(r"[,;\n]")
 
 # Le point ou la virgule des milliers, ou celui des décimales : « 1.250 » se lit des deux façons.
 # « 0,125 » ne se lit que d'une : personne n'écrit zéro millier.
@@ -51,11 +54,14 @@ def simplifier(texte: str) -> str:
         texte: Ce qui est écrit.
 
     Returns:
-        Le texte sans accents, majuscules, espaces en trop, ni l'étoile d'une colonne obligatoire.
+        Le texte sans accents, ligatures, majuscules, espaces en trop, ni l'étoile d'une colonne
+        obligatoire.
     """
     lettres = unicodedata.normalize("NFKD", texte)
     sans = "".join(lettre for lettre in lettres if not unicodedata.combining(lettre))
-    return " ".join(sans.replace("’", "'").casefold().split()).rstrip(" *:")
+    # Unicode ne sépare pas « œ » : « L'oeuf » se tape souvent sans lui.
+    simple = sans.replace("’", "'").casefold().replace("œ", "oe").replace("æ", "ae")
+    return " ".join(simple.split()).rstrip(" *:")
 
 
 def est_vide(case: object) -> bool:
@@ -378,6 +384,39 @@ def lire_un_choix(case: object, choix: Mapping[str, str]) -> str:
     raise CaseRefuseeError(f"Ce choix n'existe pas. {dire_les_choix(list(choix.values()))}")
 
 
+def lire_plusieurs(case: object, choix: Mapping[str, str]) -> list[str]:
+    """Lit plusieurs choix d'une liste, écrits dans une seule case : « Lait, Arachide ».
+
+    Args:
+        case: La case. Une virgule, un point-virgule ou un retour à la ligne sépare deux choix.
+        choix: Nom à l'écran de chaque valeur.
+
+    Returns:
+        Les valeurs du contrat, dans l'ordre de la case.
+
+    Raises:
+        CaseRefuseeError: L'un d'eux n'est pas dans la liste, et la raison le nomme. Ou Excel a pris
+            deux choix pour un nombre.
+    """
+    if isinstance(case, float) and not case.is_integer():
+        # « 1,10 » est devenu 1,1 dès la saisie : deviner cocherait un autre choix.
+        raise CaseRefuseeError(
+            "Excel a lu un nombre. Séparez deux choix par un point-virgule, comme « 1 ; 10 »."
+        )
+    lus: list[str] = []
+    for ecrit in ENTRE_DEUX_CHOIX.split(lire_un_texte(case)):
+        if est_vide(ecrit):
+            continue
+        try:
+            lus.append(lire_un_choix(ecrit.strip(), choix))
+        except CaseRefuseeError:
+            raise CaseRefuseeError(
+                f"« {ecrit.strip()} » n'est pas dans la liste."
+                f" {dire_les_choix(list(choix.values()))} Une virgule sépare deux choix."
+            ) from None
+    return lus
+
+
 def dire_les_choix(noms: Sequence[str]) -> str:
     """Donne les premiers choix d'une liste, dans une phrase.
 
@@ -418,8 +457,10 @@ def choisir_la_lecture(
         La fonction, qui lève CaseRefuseeError. None si aucune case ne peut remplir ce champ.
     """
     for genre in admis:
-        if isinstance(genre, type) and issubclass(genre, Enum):
-            return lambda case: genre(lire_un_choix(case, choix))
+        if liste := liste_de_choix(genre):
+            if get_origin(genre) is list:
+                return lambda case: [liste(code) for code in lire_plusieurs(case, choix)]
+            return lambda case: liste(lire_un_choix(case, choix))
     if Decimal in admis and decimales is not None:
         return lire_un_nombre
     return next((lire for genre, lire in LECTURES.items() if genre in admis), None)

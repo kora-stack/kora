@@ -256,6 +256,10 @@ class Tirage:
                 return hasard.random() < 0.6
             case "choix":
                 return hasard.choice(list(champ.codes))
+            case "choix-multiple":
+                combien = hasard.randint(1, min(3, len(champ.codes)))
+                coches = hasard.sample(list(champ.codes), combien)
+                return [code for code in champ.codes if code in coches]
             case "lien" | "personne":
                 return hasard.choice(cles) if cles else None
             case "texte-long":

@@ -17,6 +17,7 @@ import {
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
 import { ErreurApi, nouvelleCle } from "@/lib/api";
+import { nomDeLaCase } from "@/lib/cases";
 import { cn } from "@/lib/utils";
 
 /** Erreur du dernier envoi, que chaque Champ consulte pour trouver la sienne. */
@@ -290,6 +291,22 @@ export function useRefusDesLignes(nom: string) {
 }
 
 /**
+ * Trouve ce que le dernier envoi reproche à une case parmi d'autres.
+ *
+ * L'API dit alors le rang du choix : « body.allergies.0 ». Cela arrive quand la liste a changé
+ * depuis que la page est ouverte.
+ *
+ * @param nom - Nom de la valeur. Pour celle d'une liste, toute sa place : « soins.1.precautions ».
+ * @returns Les erreurs, ou rien si tous les choix conviennent.
+ */
+function useRefusDesCases(nom: string) {
+  return (useContext(Refus)?.probleme?.erreurs ?? []).filter(({ champ }) => {
+    const place = champ.replace(/^body\./, "");
+    return place.startsWith(`${nom}.`) && /^\d+$/.test(place.slice(nom.length + 1));
+  });
+}
+
+/**
  * Donne de quoi garder la saisie. À appeler sous `Formulaire`, par un champ dont le code change
  * lui-même la valeur : le navigateur ne le dit alors à personne.
  *
@@ -524,6 +541,7 @@ export function Choix({
  * une case que la personne ne peut pas changer, et « suite », montrée tant que la case est cochée.
  * @param props.cochees - Valeurs cochées au départ.
  * @param props.aide - Précision sous le titre.
+ * @param props.separees - Vrai pour donner un nom à chaque case : voir {@link PlusieursChoix}.
  * @returns Le groupe.
  * @example
  * ```tsx
@@ -536,6 +554,7 @@ export function Cases({
   options,
   cochees = [],
   aide,
+  separees = false,
 }: {
   nom: string;
   libelle: string;
@@ -546,11 +565,14 @@ export function Cases({
     fermee?: boolean;
     suite?: ReactNode;
   }[];
-  cochees?: string[];
-  aide?: string;
+  cochees?: readonly string[];
+  aide?: string | undefined;
+  separees?: boolean;
 }) {
   const id = useId();
-  const refus = useRefus(nom);
+  const duChamp = useRefus(nom);
+  const [duChoix] = useRefusDesCases(nom);
+  const refus = duChamp ?? duChoix;
   const precisions = [refus && `${id}-refus`, aide && `${id}-aide`].filter(Boolean).join(" ");
   return (
     <fieldset className="flex min-w-0 flex-col gap-2" aria-describedby={precisions || undefined}>
@@ -565,7 +587,7 @@ export function Cases({
           <label className="flex items-start gap-2 text-sm has-disabled:text-muted-foreground">
             <input
               type="checkbox"
-              name={nom}
+              name={separees ? nomDeLaCase(nom, valeur) : nom}
               value={valeur}
               defaultChecked={cochees.includes(valeur)}
               disabled={fermee}
@@ -587,6 +609,47 @@ export function Cases({
         </p>
       )}
     </fieldset>
+  );
+}
+
+/**
+ * Cases d'un {@link Formulaire} où cocher plusieurs choix d'une même liste, comme les allergies d'un
+ * patient. `lireSaisie` les lit avec `plusieurs(LISTE)`.
+ *
+ * @param props - Propriétés du champ.
+ * @param props.nom - Nom de la valeur, celui du contrat de l'API.
+ * @param props.libelle - Titre des cases.
+ * @param props.aide - Précision sous le titre.
+ * @param props.options - Les choix : le code du contrat, puis le texte montré.
+ * @param props.coches - Codes cochés au départ. Absent ou null : aucun.
+ * @returns Les cases.
+ * @example
+ * ```tsx
+ * <PlusieursChoix nom="allergies" libelle="Allergies" options={Object.entries(ALLERGIES)} coches={patient.allergies} />
+ * ```
+ */
+export function PlusieursChoix({
+  nom,
+  libelle,
+  aide,
+  options,
+  coches,
+}: {
+  nom: string;
+  libelle: string;
+  aide?: string;
+  options: (readonly [code: string, texte: string])[];
+  coches?: readonly string[] | null | undefined;
+}) {
+  return (
+    <Cases
+      separees
+      nom={nom}
+      libelle={libelle}
+      aide={aide}
+      options={options.map(([valeur, texte]) => ({ valeur, texte }))}
+      cochees={coches ?? []}
+    />
   );
 }
 

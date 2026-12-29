@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import horloge
 from app.base.connexion import Base, BaseIndisponibleError, ClientFermeError, agir_pour
 from app.base.portees import sans_limite
+from app.services import ServiceNonRegleError, masquer
 from app.travaux.tables import Etat, LigneDeTravail
 from app.travaux.travail import Travail, TravailMalDeclareError, TravailRefuseError
 
@@ -396,7 +397,11 @@ class Ouvriers:
         except BaseIndisponibleError:
             raise
         except TravailRefuseError as refus:
-            raison, definitif = str(refus), refus.definitif
+            # La phrase va à la page « Travaux ». Elle peut citer ce qu'un service a répondu.
+            raison, definitif = masquer(str(refus)), refus.definitif
+        except ServiceNonRegleError as manque:
+            # Recommencer sert : quelqu'un peut donner le code entre deux essais.
+            raison = str(manque)
         except Exception as erreur:
             if isinstance(erreur, TimeoutError) and delai.expired():
                 raison = TROP_LONG

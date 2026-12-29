@@ -99,6 +99,15 @@ def test_un_echec_dit_ce_qui_est_a_l_ecran(ecran: Ecran, monkeypatch: pytest.Mon
     ecran.remplir({"Client": "Koné"})
     # Rien n'est à choisir dans la liste pour vider un lien facultatif.
     ecran.remplir({"Client": ""})
+    # Une case peut porter le nom d'un champ : elle se coche par le titre de son groupe.
+    ecran.page.evaluate("""document.querySelector("main").innerHTML =
+        "<fieldset><legend>Allergies</legend>\
+        <label><input type=checkbox name='allergies=lait'>Lait</label>\
+        <label><input type=checkbox name='allergies=autre'>Autre</label></fieldset>\
+        <label for=a>Autre</label><input id=a name=autre>" """)
+    ecran.remplir({"Allergies": "Autre", "Autre": "Noix de cajou"})
+    assert ecran.page.locator("#a").input_value() == "Noix de cajou"
+    assert ecran.page.locator("input:checked").get_attribute("name") == "allergies=autre"
     ecran.page.evaluate("""document.querySelector("main").innerHTML =
         "<dl><div><dt>Quantité :</dt> <dd>12</dd></div></dl>" """)
     ecran.lire({"Quantité": "12"})

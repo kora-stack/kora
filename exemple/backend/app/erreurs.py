@@ -37,6 +37,7 @@ from app.contrats.commun import ErreurDeChamp, Probleme
 from app.diagnostic import Endroit, expliquer
 from app.reglages import RACINE, Reglages
 from app.saisie import SaisieRefuseeError
+from app.services import ServiceNonRegleError
 
 journal = logging.getLogger("app")
 
@@ -211,6 +212,7 @@ def installer(api: FastAPI, reglages: Reglages) -> None:
     api.add_exception_handler(SuiteRefuseeError, _suite_refusee)
     api.add_exception_handler(BaseIndisponibleError, _base_indisponible)
     api.add_exception_handler(TravailArreteError, _travail_arrete)
+    api.add_exception_handler(ServiceNonRegleError, _service_non_regle)
     api.add_exception_handler(HorsDePorteeError, _hors_de_portee)
     api.add_exception_handler(VerrouilleError, _verrouille)
     api.add_exception_handler(DejaPrisError, _deja_pris)
@@ -324,6 +326,19 @@ async def _base_indisponible(_: Request, __: Exception) -> Response:
         ),
         {"retry-after": str(int(ATTENTE))},
     )
+
+
+async def _service_non_regle(_: Request, erreur: Exception) -> Response:
+    """Répond quand il manque le code d'un service extérieur, comme celui des SMS.
+
+    Args:
+        _: La demande reçue.
+        erreur: Le manque, dont le message est une phrase prête à montrer.
+
+    Returns:
+        Une réponse 503 : la même demande réussira une fois le code donné.
+    """
+    return repondre(Probleme(type="about:blank", title=_titre(503), status=503, detail=str(erreur)))
 
 
 async def _hors_de_portee(_: Request, erreur: Exception) -> Response:

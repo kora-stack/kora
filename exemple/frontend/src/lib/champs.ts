@@ -6,6 +6,7 @@
  */
 import type { ErreurDeChamp, Suivi } from "@/contrats/commun";
 import { ErreurApi } from "@/lib/api";
+import { nomDeLaCase } from "@/lib/cases";
 import {
   estEfface,
   estInvisible,
@@ -76,8 +77,26 @@ class Borne<Genre extends Chiffres> {
   }
 }
 
+/** Des cases où cocher plusieurs choix. {@link plusieurs} en fait. */
+class Plusieurs<Liste extends Noms, Vide extends boolean> {
+  readonly liste: Liste;
+  readonly vide: Vide;
+
+  /**
+   * Garde ce que l'on attend des cases.
+   *
+   * @param liste - Les choix, et leur nom à l'écran.
+   * @param vide - Vrai si l'on peut ne rien cocher.
+   */
+  constructor(liste: Liste, vide: Vide) {
+    this.liste = liste;
+    this.vide = vide;
+  }
+}
+
 /** Ce que l'on attend d'un champ simple : son genre, ou la liste où il se choisit. */
-type Simple = keyof Genres | Borne<Chiffres> | Noms | readonly [Noms, "?"];
+type Simple =
+  keyof Genres | Borne<Chiffres> | Plusieurs<Noms, boolean> | Noms | readonly [Noms, "?"];
 
 /** Les champs de chaque ligne d'un `ChampLignes`. {@link lignes} en fait. */
 class Lignes<Forme extends Record<string, Simple>> {
@@ -102,11 +121,13 @@ type Lu<Champ extends Attendu> =
     ? ({ id: string | null } & { -readonly [Nom in keyof Forme]: Lu<Forme[Nom]> })[]
     : Champ extends Borne<infer Genre>
       ? Genres[Genre]
-      : Champ extends keyof Genres
-        ? Genres[Champ]
-        : Champ extends readonly [infer Liste, "?"]
-          ? keyof Liste | null
-          : keyof Champ;
+      : Champ extends Plusieurs<infer Liste, infer Vide>
+        ? (keyof Liste)[] | (Vide extends true ? null : never)
+        : Champ extends keyof Genres
+          ? Genres[Champ]
+          : Champ extends readonly [infer Liste, "?"]
+            ? keyof Liste | null
+            : keyof Champ;
 
 /** Une valeur lue, ou la raison de la refuser. */
 type Lecture = { valeur: string | number | boolean | string[] | null } | { raison: string };
@@ -143,6 +164,27 @@ export function lignes<const Forme extends Record<string, Simple>>(forme: Forme)
  */
 export function borne<const Genre extends Chiffres>(genre: Genre, limites: Limites): Borne<Genre> {
   return new Borne(genre, limites);
+}
+
+/**
+ * Dit à {@link lireSaisie} que plusieurs choix d'un champ peuvent être cochés. `PlusieursChoix` les
+ * montre.
+ *
+ * @typeParam Liste - Les choix.
+ * @typeParam Vide - « ? » si l'on peut ne rien cocher.
+ * @param liste - Les choix, et leur nom à l'écran.
+ * @param vide - « ? » si l'on peut ne rien cocher : le champ vaut alors null.
+ * @returns Le genre du champ.
+ * @example
+ * ```ts
+ * lireSaisie(valeurs, { allergies: plusieurs(ALLERGIES, "?"), jours: plusieurs(JOURS) });
+ * ```
+ */
+export function plusieurs<const Liste extends Noms, Vide extends "?" | undefined = undefined>(
+  liste: Liste,
+  vide?: Vide,
+): Plusieurs<Liste, Vide extends "?" ? true : false> {
+  return new Plusieurs(liste, (vide === "?") as Vide extends "?" ? true : false);
 }
 
 /**
@@ -212,13 +254,15 @@ function lireLaForme(
     const lecture =
       attendu instanceof Borne
         ? lireEntreBornes(texte, attendu)
-        : typeof attendu !== "string"
-          ? lireChoix(texte, attendu)
-          : attendu === "lien" || attendu === "lien?"
-            ? lireLien(texte, valeurs[nomDuLien(champ)] ?? "", attendu)
-            : attendu === "fichiers"
-              ? lireLesFichiers(champ, valeurs)
-              : lireChamp(texte, attendu);
+        : attendu instanceof Plusieurs
+          ? lireLesCases(champ, valeurs, attendu)
+          : typeof attendu !== "string"
+            ? lireChoix(texte, attendu)
+            : attendu === "lien" || attendu === "lien?"
+              ? lireLien(texte, valeurs[nomDuLien(champ)] ?? "", attendu)
+              : attendu === "fichiers"
+                ? lireLesFichiers(champ, valeurs)
+                : lireChamp(texte, attendu);
     if ("raison" in lecture) erreurs.push({ champ: `body.${champ}`, message: lecture.raison });
     else lues[nom] = lecture.valeur;
   }
@@ -273,6 +317,26 @@ function comparer(premier: string, second: string): number {
 function montrerBorne(nombre = ""): string {
   const [entier = "", decimales] = nombre.split(".");
   return grouper(entier) + (decimales === undefined ? "" : `,${decimales}`);
+}
+
+/**
+ * Lit les cases cochées d'un champ, dans l'ordre de la liste.
+ *
+ * @param champ - Son nom.
+ * @param valeurs - Ce que contient le formulaire. Une case qui n'est pas cochée n'y est pas.
+ * @param attendu - Les choix.
+ * @returns Les codes cochés, ou la raison de refuser.
+ */
+function lireLesCases(
+  champ: string,
+  valeurs: Record<string, string>,
+  attendu: Plusieurs<Noms, boolean>,
+): Lecture {
+  const coches = Object.keys(attendu.liste).filter(
+    (code) => valeurs[nomDeLaCase(champ, code)] !== undefined,
+  );
+  if (coches.length > 0) return { valeur: coches };
+  return attendu.vide ? { valeur: null } : { raison: "Cochez au moins un choix." };
 }
 
 /**
@@ -485,6 +549,21 @@ export function montrerNombre(nombre: string, unite = ""): string {
  */
 export function suivre(unite: string): string {
   return unite && `\u00a0${unite.replaceAll(" ", "\u00a0")}`;
+}
+
+/**
+ * Écrit plusieurs choix cochés comme on les lit.
+ *
+ * @typeParam Code - Les codes du contrat.
+ * @param valeurs - Les choix, tels que l'API les donne.
+ * @param noms - Leur nom à l'écran : `choix.ts` d'un module les donne.
+ * @returns Par exemple « Lait, Arachide ».
+ */
+export function montrerPlusieurs<Code extends string>(
+  valeurs: readonly Code[],
+  noms: Readonly<Record<Code, string>>,
+): string {
+  return valeurs.map((code) => noms[code]).join(", ");
 }
 
 /**

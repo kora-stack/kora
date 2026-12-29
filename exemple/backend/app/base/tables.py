@@ -18,6 +18,7 @@ Example:
 
 import hashlib
 import re
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
@@ -835,6 +836,34 @@ def ne_plus_suivre(table: str) -> None:
     op.execute(f"drop trigger kora_suivre on {citer(table)}")
     for colonne in ("modifie_par", "modifie_le", "ajoute_par", "ajoute_le"):
         op.drop_column(table, colonne)
+
+
+def plusieurs_parmi(colonne: str, codes: Sequence[str]) -> str:
+    """Écrit la règle d'un champ où plusieurs choix se cochent, comme les allergies d'un patient.
+
+    À donner à « sa.CheckConstraint » ou à « op.create_check_constraint ». La base refuse alors un
+    choix inconnu, une liste de listes, et une liste vide : rien de coché s'écrit null, d'une seule
+    façon. L'ordre, et l'absence de doublon, viennent de l'API : la règle ne les contrôle pas.
+
+    Args:
+        colonne: Nom de la colonne, une liste de textes : « sa.ARRAY(sa.Text) ».
+        codes: Tous les choix possibles.
+
+    Returns:
+        La règle, en SQL.
+
+    Example:
+        Dans la table des patients::
+
+            sa.Column("allergies", sa.ARRAY(sa.Text)),
+            sa.CheckConstraint(
+                plusieurs_parmi("allergies", ["lait", "arachide"]), name="allergies_connu"
+            ),
+    """
+    connus = ", ".join(texte_sql(code) for code in codes)
+    nom = citer(colonne)
+    # Une liste vide n'a pas de dimension : « array_ndims » y vaut null, qui laisserait passer.
+    return f"{nom} <@ array[{connus}] and cardinality({nom}) > 0 and array_ndims({nom}) = 1"
 
 
 def citer(nom: str) -> str:

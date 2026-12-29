@@ -221,7 +221,8 @@ class Ecran:
             saisie: La valeur de chaque champ, par son nom à l'écran, sans « (facultatif) ».
                 Une date s'écrit « 31/01/2026 ». Un nombre se donne avec son unité, comme dans
                 la liste : « 12,5 kg » remplit le champ « Poids (kg) », nommé « Poids ».
-                Une case à cocher vaut « oui » ou « non ». Une liste vaut le texte du choix. Un
+                Une case à cocher vaut « oui » ou « non ». Une liste vaut le texte du choix, et
+                des cases réunies sous un titre, les textes à cocher : « Lait, Arachide ». Un
                 lien vaut le nom de l'élément, qui existe déjà. Des fichiers valent leurs
                 noms, « page 1.pdf, page 2.pdf » : leur contenu est inventé.
             dans: Titre de la ligne qui les contient, comme « Billet 1 » : chaque ligne d'un
@@ -234,13 +235,21 @@ class Ecran:
         cadre = self.page.get_by_role("group", name=dans, exact=True) if dans else self.page
         for nom, valeur in saisie.items():
             # Une liste ou une fenêtre peut porter le même nom qu'un champ.
-            champs = cadre.locator("input, select, textarea")
+            # Une case parmi d'autres aussi : son nom dans la page a un « = », « allergies=autre ».
+            champs = cadre.locator('input:not([name*="="]), select, textarea')
             seul, unite = _separer_l_unite(valeur)
             en_unite = champs.and_(self._nomme(f"{nom} ({unite})"))
             champ = champs.and_(self._nomme(nom))
             if unite:
                 champ = champ.or_(en_unite)
-            if not self._parait(champ.first):
+            # Des cases réunies sous un titre, que le navigateur nomme par ce titre.
+            groupe = cadre.get_by_role("group", name=nom, exact=True).or_(
+                cadre.get_by_role("group", name=f"{nom} (facultatif)", exact=True)
+            )
+            if self._parait(champ.or_(groupe).first) and not champ.count():
+                _cocher_parmi(groupe.first, valeur)
+                continue
+            if not champ.count():
                 noms = ", ".join(f"« {texte} »" for texte in self._libelles()) or "aucun"
                 raise AssertionError(f"« {nom} » : aucun champ de ce nom. À l'écran : {noms}")
             if champ.count() > 1:
@@ -439,6 +448,28 @@ def _ecrire(champ: Locator, valeur: str) -> None:
             )
         case _:
             champ.fill(valeur)
+
+
+def _cocher_parmi(groupe: Locator, valeur: str) -> None:
+    """Coche des cases réunies sous un titre, et décoche les autres.
+
+    Args:
+        groupe: Les cases.
+        valeur: Les textes à cocher, séparés par des virgules. Vide : aucune.
+
+    Raises:
+        AssertionError: Un texte n'est celui d'aucune case.
+    """
+    __tracebackhide__ = True
+    voulus = [texte.strip() for texte in valeur.split(",") if texte.strip()]
+    cases = groupe.get_by_role("checkbox")
+    textes = [" ".join(t.split()) for t in groupe.locator("label").all_inner_texts()]
+    for voulu in voulus:
+        if voulu not in textes:
+            liste = ", ".join(f"« {texte} »" for texte in textes)
+            raise AssertionError(f"« {voulu} » n'est pas à cocher. Les cases sont : {liste}")
+    for rang, texte in enumerate(textes):
+        cases.nth(rang).set_checked(texte in voulus)
 
 
 def _separer_l_unite(valeur: str) -> tuple[str, str]:

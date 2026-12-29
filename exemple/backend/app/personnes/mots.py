@@ -59,6 +59,7 @@ class Mots:
 
         Returns:
             Le texte : « 04/05/1990 », « 5 000,50 », « 12,5 kg », ou le nom d'un choix.
+            Plusieurs choix se suivent : « Lait, Arachide ».
         """
         match valeur:
             case bool():
@@ -79,6 +80,11 @@ class Mots:
                 return f"{nombre}\u00a0{unite}" if unite else nombre
             case str():
                 return self.choix.get(colonne, {}).get(valeur, valeur)
+            case list() if colonne in self.choix:
+                noms = self.choix[colonne]
+                return ", ".join(
+                    noms.get(str(code), str(code)) for code in cast("list[Any]", valeur)
+                )
             case dict() | list():
                 return json.dumps(valeur, ensure_ascii=False, default=str)
             case bytes():
@@ -126,7 +132,7 @@ def mots_de(table: str) -> Mots:
                     code: v for v in str(c.get("precision", "")).split(",") for code in _codes(v)
                 }
                 for c in champs
-                if c["type"] == "choix"
+                if c["type"] in {"choix", "choix-multiple"}
             },
             unites={str(c["nom"]): str(c["unite"]) for c in champs if c.get("unite")},
             nombres=frozenset(str(c["nom"]) for c in champs if c["type"] == "nombre"),

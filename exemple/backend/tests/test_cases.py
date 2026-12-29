@@ -167,12 +167,46 @@ def test_deux_choix_qui_se_ressemblent_gardent_leur_nom_exact() -> None:
         lecture("COTE")
 
 
+@pytest.mark.parametrize(
+    ("case", "attendus"),
+    [
+        ("Grande salle", [Salle.GRANDE]),
+        ("plein air d'ete ; Grande salle", [Salle.ETE, Salle.GRANDE]),
+        ("Grande salle\nPlein air d'été,", [Salle.GRANDE, Salle.ETE]),
+    ],
+)
+def test_plusieurs_choix_tiennent_dans_une_case(case: str, attendus: list[Salle]) -> None:
+    lecture = choisir_la_lecture({list[Salle], type(None)}, NOMS)
+    assert lecture is not None
+    assert lecture(case) == attendus
+
+
+def test_plusieurs_choix_disent_lequel_n_existe_pas() -> None:
+    lecture = choisir_la_lecture({list[Salle]}, NOMS)
+    assert lecture is not None
+    with pytest.raises(
+        CaseRefuseeError, match=r"« Petite » n'est pas dans la liste\..*Une virgule"
+    ):
+        lecture("Grande salle, Petite")
+
+
+def test_deux_choix_qu_excel_prend_pour_un_nombre() -> None:
+    lecture = choisir_la_lecture({list[Salle]}, {"grande_salle": "1", "ete": "10"})
+    assert lecture is not None
+    assert lecture(10.0) == [Salle.ETE]
+    assert lecture("1 ; 10") == [Salle.GRANDE, Salle.ETE]
+    # « 1,10 » tapé dans Excel en français : le fichier ne garde que 1,1.
+    with pytest.raises(CaseRefuseeError, match=r"a lu un nombre.*« 1 ; 10 »"):
+        lecture(1.1)
+
+
 def test_un_type_qu_aucune_case_ne_remplit() -> None:
     assert choisir_la_lecture({bytes}, {}) is None
 
 
 def test_un_titre_se_reconnait_malgre_ses_accents() -> None:
     assert simplifier(" Durée  de la SÉANCE * ") == simplifier("duree de la seance")
+    assert simplifier("L’ŒUF") == simplifier("l'oeuf")
 
 
 @pytest.mark.parametrize(("case", "vide"), [("", True), ("  ", True), (0.0, False), (False, False)])

@@ -568,6 +568,19 @@ def _avec_leurs_codes(api: FastAPI, module: ModuleAExemples) -> list[Champ]:
             return deplier(decrite["components"]["schemas"][renvoi.rpartition("/")[2]])
         return schema
 
+    def lire_les_codes(schema: Mapping[str, Any]) -> Sequence[str]:
+        """Lit les valeurs d'un choix, ou de plusieurs à cocher.
+
+        Args:
+            schema: Description du champ.
+
+        Returns:
+            Les codes, dans l'ordre du contrat.
+        """
+        seul = deplier(schema)
+        # Une liste de choix décrit chacun d'eux dans « items ».
+        return deplier(seul.get("items", seul)).get("enum", ())
+
     corps = decrite["paths"][f"/api/{module.identifiant}"]["post"]["requestBody"]["content"]
 
     def completer(champs: Sequence[Champ], schema: Mapping[str, Any]) -> list[Champ]:
@@ -582,8 +595,8 @@ def _avec_leurs_codes(api: FastAPI, module: ModuleAExemples) -> list[Champ]:
         """
         proprietes = deplier(schema).get("properties", {})
         return [
-            replace(champ, codes=tuple(deplier(proprietes[champ.nom]).get("enum", ())))
-            if champ.type == "choix"
+            replace(champ, codes=tuple(lire_les_codes(proprietes[champ.nom])))
+            if champ.type in {"choix", "choix-multiple"}
             else replace(champ, champs=completer(champ.champs, proprietes[champ.nom]["items"]))
             if champ.type == "lignes"
             else champ

@@ -102,6 +102,25 @@ def ecrire(*seances: Seance) -> dict[str, list[list[Any]]]:
     return relire(SEANCES.ecrire(seances))
 
 
+def test_plusieurs_choix_s_ecrivent_dans_une_case() -> None:
+    class Cycle(Forme):
+        """Plusieurs séances à la suite."""
+
+        genres: list[Genre] | None
+
+    noms = {"avant_premiere": "Avant-première", "ordinaire": "Ordinaire"}
+    cycles = Classeur("Cycles", Cycle, (Colonne("Genres", "genres", noms),))
+    deux = Cycle(genres=[Genre.avant_premiere, Genre.ordinaire])
+    feuille = relire(cycles.ecrire([deux, Cycle(genres=None)]))["Cycles"]
+    assert feuille[1:] == [[1, "Avant-première, Ordinaire"], [2, ""]]
+    with pytest.raises(ValueError, match="« ordinaire » de « genres » n'a pas de nom"):
+        Classeur("Cycles", Cycle, (Colonne("Genres", "genres", {"avant_premiere": "Avant"}),))
+    # L'import couperait ce nom en deux.
+    for nom in ("Ordinaire, en salle", "Ordinaire ; en salle", "Ordinaire\nen salle"):
+        with pytest.raises(ValueError, match="sépare deux choix"):
+            Classeur("Cycles", Cycle, (Colonne("Genres", "genres", noms | {"ordinaire": nom}),))
+
+
 def test_chaque_valeur_garde_son_genre() -> None:
     feuilles = ecrire(
         Seance(

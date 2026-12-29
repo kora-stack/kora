@@ -67,6 +67,15 @@ def test_une_somme_un_nombre_et_un_choix_conviennent_au_contrat() -> None:
     assert set(valeurs(Champ("x", "Année", "entier"))) <= set(range(2021, 2027))
 
 
+def test_plusieurs_choix_viennent_de_la_liste_dans_son_ordre() -> None:
+    tires = cast(
+        "list[list[str]]", valeurs(Champ("x", "Allergies", "choix-multiple", codes=("c", "a", "b")))
+    )
+    assert {len(tire) for tire in tires} == {1, 2, 3}
+    assert all(tire == [code for code in ("c", "a", "b") if code in tire] for tire in tires)
+    assert None in valeurs(Champ("x", "Allergies", "choix-multiple", True, ("a", "b")))
+
+
 def test_les_dates_se_tiennent() -> None:
     champs = [
         Champ("jour", "Date", "date"),

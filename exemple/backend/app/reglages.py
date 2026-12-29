@@ -16,6 +16,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from app import services
 from app.courriel.boite import Boite, BoiteInvalideError
 from app.projet import CLIENT_PAR_DEFAUT, RESOLUTION, Resolution
 
@@ -174,6 +175,8 @@ class Reglages:
             (app/activite.py).
         direct: Clé qui signe l'accès à ce que le wrapper envoie aux pages (app/direct.py), ou None
             s'il n'envoie rien. Elle ne s'affiche pas avec les autres réglages.
+        services: Code secret de chaque service extérieur réglé (app/services.py). Ils ne
+            s'affichent pas avec les autres réglages.
 
     Example:
         Dans un test, les réglages se donnent directement::
@@ -201,6 +204,7 @@ class Reglages:
     adresse: str | None = None
     activite: bool = False
     direct: bytes | None = field(default=None, repr=False)
+    services: Mapping[str, str] = field(default_factory=dict[str, str], repr=False)
 
     @classmethod
     def lire(cls, environnement: Mapping[str, str]) -> Reglages:
@@ -212,7 +216,8 @@ class Reglages:
                 défaut), KORA_BASE, KORA_DONNEES, KORA_FICHIERS_PAR_CLIENT (en octets, 0 pour
                 aucune limite), KORA_ANTIVIRUS, KORA_CLAMAV, KORA_DOMAINE, KORA_ADRESSE,
                 KORA_COURRIEL, KORA_FUSEAU, KORA_DIRECT (en base64), KORA_ACTIVITE, KORA_DEV et
-                KORA_TRACE (« 1 » pour activer), et celles d'« AccesAuStockage.lire ».
+                KORA_TRACE (« 1 » pour activer), et celles d'« AccesAuStockage.lire » et de
+                « services.lire ».
 
         Returns:
             Les réglages, contrôlés.
@@ -221,7 +226,8 @@ class Reglages:
             ReglageInvalideError: KORA_PORT manque ou n'est pas un port, KORA_SECRET manque
                 ou se devine, KORA_FICHIERS_PAR_CLIENT n'est pas un nombre,
                 KORA_ANTIVIRUS n'est pas une valeur connue, KORA_FUSEAU n'existe pas,
-                KORA_COURRIEL ne décrit pas une boîte, ou KORA_STOCKAGE est mal réglé ou donné hors
+                KORA_COURRIEL ne décrit pas une boîte, SERVICES est mal rempli dans
+                app/projet.py, ou KORA_STOCKAGE est mal réglé ou donné hors
                 de « kora dev ».
         """
         # Pas de port par défaut : il pourrait déjà servir à un autre logiciel.
@@ -253,6 +259,10 @@ class Reglages:
                 f"KORA_ANTIVIRUS vaut « {antivirus} ». Valeurs admises : exige, systeme, aucun."
             )
         try:
+            codes = services.lire(environnement)
+        except ValueError as erreur:
+            raise ReglageInvalideError(str(erreur)) from None
+        try:
             boite = Boite.lire(environnement)
         except BoiteInvalideError as erreur:
             raise ReglageInvalideError(str(erreur)) from None
@@ -275,6 +285,7 @@ class Reglages:
             adresse=environnement.get("KORA_ADRESSE", "").rstrip("/") or None,
             activite=environnement.get("KORA_ACTIVITE") == "1",
             direct=base64.b64decode(environnement.get("KORA_DIRECT", "")) or None,
+            services=codes,
         )
 
 

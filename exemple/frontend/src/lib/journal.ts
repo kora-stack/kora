@@ -97,7 +97,7 @@ function montrer(
   noms: Readonly<Record<string, string>>,
 ): string {
   if (valeur === undefined || valeur === "") return VIDE;
-  if (typeof montre === "object") return montre[valeur] ?? valeur;
+  if (typeof montre === "object") return montrerLesChoix(valeur, montre);
   switch (montre) {
     case "argent":
       return montrerArgent(valeur);
@@ -123,6 +123,18 @@ function montrer(
     default:
       return valeur;
   }
+}
+
+/**
+ * Écrit un choix, ou plusieurs cochés, comme on les lit.
+ *
+ * @param valeur - Le code, comme « envoyee », ou plusieurs : « ["lait", "arachide"] ».
+ * @param noms - Le nom de chaque code.
+ * @returns Les noms. Un code retiré de la liste depuis se lit tel quel.
+ */
+function montrerLesChoix(valeur: string, noms: Readonly<Record<string, string>>): string {
+  if (!valeur.startsWith("[")) return noms[valeur] ?? valeur;
+  return (JSON.parse(valeur) as string[]).map((code) => noms[code] ?? code).join(", ");
 }
 
 /**

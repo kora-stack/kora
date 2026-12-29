@@ -527,6 +527,59 @@ def test_le_modele_dit_l_unite_et_ne_la_demande_pas() -> None:
     assert "Un nombre entier, comme 12, en min. N'écrivez pas l'unité." in aide
 
 
+class Cycle(Forme):
+    """Plusieurs séances à la suite, telles qu'elles se lisent et se remplissent."""
+
+    nom: str
+    genres: list[Genre]
+    publics: list[Genre] | None
+
+
+def test_plusieurs_choix_se_lisent_dans_une_case() -> None:
+    noms = {"avant_premiere": "Avant-première", "ordinaire": "Ordinaire"}
+    colonnes = (
+        Colonne("Nom", "nom"),
+        Colonne("Genres", "genres", noms),
+        Colonne("Publics", "publics", noms),
+    )
+    gardes: list[Cycle] = []
+
+    def garder(saisie: Cycle) -> Cycle:
+        """Retient une saisie.
+
+        Args:
+            saisie: La saisie, de la forme du contrat.
+
+        Returns:
+            La même.
+        """
+        gardes.append(saisie)
+        return saisie
+
+    attendu = Import(Classeur("Cycles", Cycle, colonnes), Cycle, garder)
+    modele = ouvrir(ecrire_le_modele(attendu))
+    # Excel ne sait pas cocher deux choix : la feuille n'a donc pas de liste à dérouler.
+    assert "Choix" not in modele
+    aide = str(modele[AIDE])
+    assert "Un ou plusieurs choix, séparés par des virgules : Avant-première, Ordinaire." in aide
+    lot = Lot(attendu)
+    lignes = [
+        ["Nom", "Genres", "Publics"],
+        ["Été", "ordinaire, Avant-première", None],
+        ["Hiver", "Ordinaire, Muet", None],
+        ["Printemps", None, None],
+    ]
+    lot.lire(fichier(Cycles=lignes))
+    lot.controler()
+    dit = lot.dire()
+    assert (dit.prets, dit.a_corriger) == (1, 2)
+    assert gardes[0].genres == [Genre.ordinaire, Genre.avant_premiere]
+    assert gardes[0].publics is None
+    refus = {(refus.ligne, refus.colonne): refus.raison for refus in dit.refus}
+    assert refus[3, "Genres"].startswith("« Muet » n'est pas dans la liste.")
+    assert refus[4, "Genres"] == "Cette case est obligatoire."
+
+
 def test_le_modele_se_remplit_et_s_importe() -> None:
     with tous_les_champs():
         contenu = ecrire_le_modele(IMPORT)

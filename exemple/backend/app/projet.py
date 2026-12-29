@@ -42,3 +42,10 @@ leur serveur. La clé dit pour quoi faire : « img-src » pour des images,
 
 Par exemple, pour un fond de carte :
 {"img-src": ["https://tile.openstreetmap.org"]}. Relancez ensuite « kora dev »."""
+
+SERVICES: Mapping[str, str] = {}
+"""Services extérieurs que l'application appelle avec un code secret : un envoi de SMS, un paiement
+par téléphone. Le nom, puis ce que le client doit donner, qu'il lira sur son serveur.
+
+Par exemple : {"sms": "Clé du service de SMS"}. Le code se lit avec « services.secret("sms") », et
+n'est jamais écrit ici. Voir app/services.py."""

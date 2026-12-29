@@ -6,6 +6,7 @@ from collections.abc import Generator
 from contextvars import ContextVar
 from datetime import date, datetime, time
 from decimal import Decimal
+from enum import Enum
 from functools import cache
 from types import UnionType
 from typing import Annotated, Any, Union, cast, get_args, get_origin
@@ -228,6 +229,20 @@ def _suit(motif: re.Pattern[str], valeur: object) -> bool:
         Vrai si elle le suit.
     """
     return isinstance(valeur, str) and motif.fullmatch(valeur) is not None
+
+
+def liste_de_choix(genre: object) -> type[Enum] | None:
+    """Trouve la liste où se choisit une valeur, ou plusieurs à la fois.
+
+    Args:
+        genre: L'un des types que rend « genres », comme « Statut » ou « list[Allergie] ».
+
+    Returns:
+        La liste, comme « Allergie ». None si la valeur ne se choisit pas.
+    """
+    if get_origin(genre) is list:
+        genre = get_args(genre)[0]
+    return genre if isinstance(genre, type) and issubclass(genre, Enum) else None
 
 
 def genres(annotation: object) -> set[object]:

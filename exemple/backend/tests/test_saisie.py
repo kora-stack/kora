@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
+from enum import StrEnum
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -15,6 +16,14 @@ from app.saisie import Controle, SaisieRefuseeError
 INTERDIT = "Ce texte contient un caractère interdit."
 TROP_GRAND = "Ce nombre est trop grand."
 CENTIMES = "2 chiffres au plus après la virgule."
+
+
+class Allergie(StrEnum):
+    """Les allergies qu'un contrat propose."""
+
+    LAIT = "lait"
+    ARACHIDE = "arachide"
+    POLLEN = "pollen"
 
 
 @pytest.mark.parametrize(
@@ -120,6 +129,26 @@ def test_une_somme_n_est_jamais_arrondie(saisi: str, raison: str) -> None:
     with pytest.raises(SaisieRefuseeError) as refus:
         controle.finir()
     assert refus.value.refus == {"montant": raison}
+
+
+def test_plusieurs_choix_se_rangent_dans_l_ordre_du_contrat() -> None:
+    controle = Controle()
+    envoyes = [Allergie.POLLEN, Allergie.LAIT, Allergie.POLLEN]
+    ranges = [Allergie.LAIT, Allergie.POLLEN]
+    assert controle.plusieurs("allergies", envoyes) == ranges
+    assert controle.plusieurs_facultatif("allergies", envoyes) == ranges
+    # Rien de coché s'écrit d'une seule façon.
+    assert controle.plusieurs_facultatif("allergies", list[Allergie]()) is None
+    assert controle.plusieurs_facultatif("allergies", None) is None
+    controle.finir()
+
+
+def test_plusieurs_choix_obligatoires_en_demandent_un() -> None:
+    controle = Controle()
+    controle.plusieurs("allergies", list[Allergie]())
+    with pytest.raises(SaisieRefuseeError) as refus:
+        controle.finir()
+    assert refus.value.refus == {"allergies": "Cochez au moins un choix."}
 
 
 def test_une_somme_facultative_peut_manquer() -> None:

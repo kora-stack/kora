@@ -24,6 +24,7 @@ from app.base.connexion import (
     TravailArreteError,
 )
 from app.base.isolation import IsolationIncompleteError
+from app.base.tables import plusieurs_parmi
 from app.comptes.acces import publique
 from app.principal import creer_api
 from app.reglages import Reglages
@@ -233,6 +234,32 @@ async def test_une_contrainte_refusee_remonte_telle_quelle(factures: Adresses) -
         with pytest.raises(IntegrityError, match="numero"):
             await facturer(base, acme, "1", "1")
         assert base.prete
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("ecrit", "admis"),
+    [
+        ("{lait}", True),
+        ("{lait,arachide}", True),
+        ("{}", False),
+        ("{inconnu}", False),
+        ("{lait,null}", False),
+        # Une liste de listes : l'API ne saurait pas la lire.
+        ("{{lait},{arachide}}", False),
+    ],
+)
+async def test_plusieurs_choix_ne_s_ecrivent_que_d_une_facon(
+    base_a_jour: Adresses, ecrit: str, admis: bool
+) -> None:
+    regle = plusieurs_parmi("allergies", ["lait", "arachide"])
+    # En texte d'abord, comme dans un script : le pilote attendrait sinon une liste.
+    ligne = "select cast(cast(:ecrit as text) as text[]) as allergies"
+    demande = f"select {regle} from ({ligne}) as t"  # noqa: S608
+    async with ouverte(base_a_jour.application) as base:
+        client = await client_par_defaut(base)
+        async with base.session(client) as session:
+            assert await session.scalar(sa.text(demande), {"ecrit": ecrit}) is admis
 
 
 @pytest.mark.anyio

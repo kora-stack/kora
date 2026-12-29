@@ -65,6 +65,7 @@ const FACTURES: TableDuJournal = {
     seance: ["Séance", "date-heure"],
     vue: ["Vue le", "moment"],
     payee: ["Payée", "oui-non"],
+    moyens: ["Moyens", { carte: "Carte", especes: "Espèces" }],
     technique: null,
   },
 };
@@ -254,6 +255,14 @@ describe("detailler", () => {
       "Statut : brouillon, puis (vide)",
       expect.stringMatching(/^Montant : 10.*, puis 20/) as string,
       "Payée : (vide), puis non",
+    ]);
+  });
+
+  it("écrit le nom de chaque choix coché", () => {
+    const avant = { moyens: '["especes"]' };
+    const apres = { moyens: '["especes", "carte", "retire"]' };
+    expect(detailler({ ...LIGNE, avant, apres }, FACTURES)).toEqual([
+      ["Moyens", "Espèces, puis Espèces, Carte, retire"],
     ]);
   });
 

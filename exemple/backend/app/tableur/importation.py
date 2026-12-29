@@ -15,7 +15,7 @@ Example:
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import islice
-from typing import Any
+from typing import Any, get_origin
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -79,6 +79,11 @@ class Entree:
     lien: Lien | None
     unite: str = ""
     decimales: int | None = None
+
+    @property
+    def plusieurs(self) -> bool:
+        """Dit si une case porte plusieurs choix, séparés par des virgules."""
+        return bool(self.choix) and any(get_origin(genre) is list for genre in self.admis)
 
 
 @dataclass(frozen=True, slots=True)

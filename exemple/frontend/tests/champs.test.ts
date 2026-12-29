@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { ErreurApi } from "@/lib/api";
 import {
+  borne,
+  lignes,
   lireSaisie,
   montrerArgent,
   montrerDate,
@@ -12,6 +14,7 @@ import {
   montrerMoment,
   montrerSuivi,
 } from "@/lib/champs";
+import { ecrireLignes } from "@/lib/lignes";
 
 import { SANS_SUIVI } from "./fausse-api";
 
@@ -150,6 +153,51 @@ describe("lireSaisie", () => {
       ).toEqual(["body.quantite"]);
     },
   );
+
+  it.each([
+    ["entier", { min: "0", max: "50" }, ["0", "12", "50"], ["-1", "51"], "Entre 0 et 50."],
+    ["entier", { max: "-10" }, ["-10", "-400"], ["-9", "0"], "-10 au plus."],
+    [
+      "nombre",
+      { min: "36.5", max: "42" },
+      ["36,5", "42.0"],
+      ["36,49", "42,1"],
+      "Entre 36,5 et 42.",
+    ],
+    ["nombre", { min: "-0.5" }, ["-0,5", "0", "-0,25"], ["-0,6", "-1"], "-0,5 au moins."],
+    ["argent", { min: "1250.50" }, ["1250,5"], ["1250,49"], "1\u202f250,50 au moins."],
+    // Un nombre de JavaScript confondrait les deux.
+    ["nombre", { max: "9007199254740992" }, [], ["9007199254740993"], /au plus\.$/],
+  ] as const)(
+    "garde un champ « %s » entre ses bornes %j",
+    (genre, bornes, admis, refusees, dit) => {
+      const lire = (texte: string) =>
+        lireSaisie({ remise: texte }, { remise: borne(genre, bornes) });
+      for (const texte of admis) expect(lire(texte)).toBeDefined();
+      for (const texte of refusees) {
+        expect(refuses(() => lire(texte))["body.remise"]).toEqual(
+          typeof dit === "string" ? dit : expect.stringMatching(dit),
+        );
+      }
+    },
+  );
+
+  it("dit d'abord qu'un champ borné est vide ou mal écrit", () => {
+    const forme = { remise: borne("entier", { min: "0" }), rabais: borne("argent?", { min: "0" }) };
+    expect(lireSaisie({ remise: "5", rabais: "" }, forme)).toEqual({ remise: 5, rabais: null });
+    expect(refuses(() => lireSaisie({ remise: "", rabais: "x" }, forme))).toEqual({
+      "body.remise": "Ce champ est obligatoire.",
+      "body.rabais": "Écrivez une somme comme 1250,50 : 2 chiffres au plus après la virgule.",
+    });
+  });
+
+  it("garde aussi les bornes d'une ligne", () => {
+    const forme = { billets: lignes({ places: borne("entier", { min: "1", max: "9" }) }) };
+    const valeurs = { billets: ecrireLignes([""]), "billets.0.places": "10" };
+    expect(refuses(() => lireSaisie(valeurs, forme))).toEqual({
+      "body.billets.0.places": "Entre 1 et 9.",
+    });
+  });
 
   it("refuse tous les mauvais champs à la fois, facultatifs compris", () => {
     expect(

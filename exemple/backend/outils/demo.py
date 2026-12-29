@@ -447,6 +447,8 @@ def _lire_les_champs(dits: Sequence[dict[str, Any]]) -> tuple[Champ, ...]:
             else "",
             unite=champ.get("unite", ""),
             unique=champ.get("unique", False),
+            minimum=champ.get("min", ""),
+            maximum=champ.get("max", ""),
         )
         for champ in dits
     )

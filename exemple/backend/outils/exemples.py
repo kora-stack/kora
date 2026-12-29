@@ -12,6 +12,7 @@ import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 LIGNES_AU_PLUS = 3
 """Lignes qu'un élément inventé reçoit, au plus : comme les billets d'une réservation."""
@@ -100,6 +101,8 @@ class Champ:
         une_fois: Pour des lignes, le lien qui ne se choisit pas deux fois dans un élément.
         unite: Pour un nombre, ce qui se lit à côté, comme « kg ». Vide sans elle.
         unique: Vrai si deux éléments n'ont jamais la même valeur.
+        minimum: Pour un nombre, le plus petit admis, comme « 36.5 ». Vide sans lui.
+        maximum: Pour un nombre, le plus grand admis. Vide sans lui.
     """
 
     nom: str
@@ -113,6 +116,8 @@ class Champ:
     une_fois: str = ""
     unite: str = ""
     unique: bool = False
+    minimum: str = ""
+    maximum: str = ""
 
 
 @dataclass
@@ -230,6 +235,8 @@ class Tirage:
         if champ.facultatif and (vide or (champ.cible and not cles)):
             return None
         hasard, dit = self._hasard, simplifier(champ.libelle)
+        if champ.minimum or champ.maximum:
+            return self._entre_les_bornes(champ, dit, rang)
         if champ.unique:
             return self._unique(champ, dit, rang, personne, debut)
         match champ.type:
@@ -288,6 +295,45 @@ class Tirage:
                 # Un numéro ou un courriel le porte déjà ; une ville ou un nom, non.
                 propre = re.search(rf"(?<!\d)0*{rang}(?!\d)", texte.replace(" ", ""))
                 return texte if propre else f"{texte[:190]} {rang}"
+
+    def _entre_les_bornes(self, champ: Champ, dit: str, rang: int) -> object:
+        """Choisit un nombre que le minimum et le maximum de son champ admettent.
+
+        Args:
+            champ: Le champ, qui a l'un des deux ou les deux.
+            dit: Son libellé simplifié.
+            rang: Numéro de l'élément. Un champ unique le suit.
+
+        Returns:
+            Le nombre, en JSON : celui que le libellé suggère s'il est admis, sinon un autre.
+        """
+        bornes = [Decimal(borne) for borne in (champ.minimum, champ.maximum) if borne]
+        # Autant de décimales que les bornes : 0,25 ne se compte pas en dixièmes.
+        decimales = max(
+            champ.type == "nombre", *(max(0, -int(b.as_tuple().exponent)) for b in bornes)
+        )
+        bas = int(bornes[0].scaleb(decimales)) if champ.minimum else None
+        haut = int(bornes[-1].scaleb(decimales)) if champ.maximum else None
+        # Large de cent, ou de cent mille pour une somme : de quoi tirer au sort sans l'autre borne.
+        large = (100_000 if champ.type == "argent" else 100) * 10**decimales
+        if champ.unique and bas is not None:
+            # Avec un maximum, la suite reprend au début plutôt que de le dépasser.
+            pas = bas + (rang - 1 if haut is None else (rang - 1) % (haut - bas + 1))
+        elif champ.unique and haut is not None:
+            pas = haut - rang + 1
+        else:
+            suggere = {
+                "entier": lambda: str(self._entier(dit, champ.unite)),
+                "nombre": lambda: self._nombre(dit, champ.unite),
+            }.get(champ.type, lambda: str(self._argent(dit)))
+            pas = int(Decimal(suggere()).scaleb(decimales))
+            if (bas is not None and pas < bas) or (haut is not None and pas > haut):
+                debut = bas if bas is not None else (haut or 0) - large
+                pas = self._hasard.randint(debut, haut if haut is not None else debut + large)
+        if champ.type == "entier":
+            return pas
+        nombre = Decimal(pas).scaleb(-decimales)
+        return f"{nombre:.2f}" if champ.type == "argent" else f"{nombre:f}"
 
     def _lignes(
         self, champ: Champ, rang: int, debut: datetime.date, liens: Mapping[str, Sequence[str]]

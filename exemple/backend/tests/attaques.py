@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
+from decimal import Decimal
 from itertools import count
 from typing import Any, cast
 from urllib.parse import quote
@@ -76,6 +77,10 @@ s'envoient, comme « x-fichiers: /api/factures/fichiers/scan »."""
 UNIQUE = "x-unique"
 """Mot qu'un contrat ajoute à un champ où deux éléments n'ont jamais la même valeur : « x-unique:
 true ». Chaque exemple en reçoit alors une autre, sinon le second serait refusé."""
+
+MINIMUM, MAXIMUM = "x-minimum", "x-maximum"
+"""Mots qu'un contrat ajoute à un nombre qui a des bornes, comme « x-minimum: "36.5" ». Le code du
+module les contrôle : un exemple en dehors serait refusé avant d'atteindre ce qu'il attaque."""
 
 GENRE = "genre de"
 """Devant l'adresse d'un envoi, le genre de fichier que son champ accepte."""
@@ -173,6 +178,8 @@ def exemple(contrat: str, forme: Any, dans: tuple[int, ...] = ()) -> Any:  # noq
     for cle in ("examples", "enum"):
         if forme.get(cle):
             return forme[cle][0]
+    if MINIMUM in forme or MAXIMUM in forme:
+        return _entre_ses_bornes(forme, next(NUMEROS) if forme.get(UNIQUE) else 0)
     if forme.get(UNIQUE):
         return _differente(forme, next(NUMEROS))
     if "allOf" in forme:
@@ -200,6 +207,29 @@ def exemple(contrat: str, forme: Any, dans: tuple[int, ...] = ()) -> Any:  # noq
             return _objet(contrat, forme, dans)
         case _:
             return _texte(forme)
+
+
+def _entre_ses_bornes(forme: Mapping[str, Any], numero: int) -> int | str:
+    """Fabrique un nombre que les bornes d'un champ admettent.
+
+    Args:
+        forme: La forme d'un nombre, avec « x-minimum », « x-maximum », ou les deux.
+        numero: Change à chaque exemple d'un champ unique. Zéro pour un autre.
+
+    Returns:
+        Le nombre, tel que JSON l'écrit : un nombre à virgule est un texte.
+    """
+    if MINIMUM not in forme:
+        nombre = Decimal(forme[MAXIMUM]) - numero
+    elif MAXIMUM not in forme:
+        nombre = Decimal(forme[MINIMUM]) + numero
+    else:
+        bas, haut = Decimal(forme[MINIMUM]), Decimal(forme[MAXIMUM])
+        # Un champ unique laisse au moins cent valeurs. Cet écart en donne autant, sans exiger plus
+        # de décimales que le champ n'en garde.
+        ecart = Decimal(1).scaleb(((haut - bas) / 99).adjusted())
+        nombre = bas + ecart * (numero % (int((haut - bas) / ecart) + 1))
+    return int(nombre) if "integer" in forme.get("type", ()) else f"{nombre:f}"
 
 
 def _differente(forme: Mapping[str, Any], numero: int) -> int | str:

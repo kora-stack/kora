@@ -6,6 +6,7 @@ La liste vient des contrats : une route ajoutée est attaquée sans rien écrire
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import replace
+from decimal import Decimal
 from itertools import chain
 from pathlib import Path
 from typing import Any, cast
@@ -133,6 +134,29 @@ def test_un_champ_unique_a_chaque_fois_un_autre_exemple(forme: dict[str, Any]) -
     assert len(set(exemples)) == len(exemples)
     for valeur in exemples:
         assert valider("commun.yaml", forme, valeur) is None
+
+
+@pytest.mark.parametrize(
+    ("genre", "bornes"),
+    [
+        ({"type": "integer"}, {"x-minimum": "1900", "x-maximum": "2100"}),
+        ({"type": ["integer", "null"]}, {"x-maximum": "-10"}),
+        ({"type": "integer"}, {"x-minimum": "0", "x-maximum": "99"}),
+        ({"type": "string", "format": "decimal"}, {"x-minimum": "36.5", "x-maximum": "46.5"}),
+        ({"type": ["string", "null"], "format": "decimal"}, {"x-minimum": "20"}),
+    ],
+)
+def test_un_exemple_reste_entre_les_bornes_du_contrat(
+    genre: dict[str, Any], bornes: dict[str, str]
+) -> None:
+    """Une borne est une note : seul le code du module la contrôle, et il refuserait l'exemple."""
+    seuls = [exemple("commun.yaml", genre | bornes)]
+    uniques = [exemple("commun.yaml", genre | bornes | {"x-unique": True}) for _ in range(60)]
+    assert len(set(uniques)) == len(uniques)
+    for valeur in seuls + uniques:
+        assert valider("commun.yaml", genre, valeur) is None
+        assert Decimal(bornes.get("x-minimum", "-Infinity")) <= Decimal(valeur)
+        assert Decimal(valeur) <= Decimal(bornes.get("x-maximum", "Infinity"))
 
 
 def test_une_forme_qui_se_contient_a_un_exemple(monkeypatch: pytest.MonkeyPatch) -> None:

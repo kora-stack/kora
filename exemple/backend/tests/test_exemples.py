@@ -206,6 +206,56 @@ def test_une_valeur_unique_ne_sert_qu_une_fois(libelle: str, type_: str) -> None
     assert len(set(donnees)) == len(donnees)
 
 
+@pytest.mark.parametrize(
+    ("genre", "minimum", "maximum"),
+    [
+        ("entier", "0", "50"),
+        ("entier", "1900", "2100"),
+        ("entier", "", "-10"),
+        ("nombre", "36.5", "42"),
+        ("nombre", "0.25", "0.75"),
+        ("argent", "1000", ""),
+        ("argent", "0", "99.99"),
+    ],
+)
+def test_un_nombre_reste_entre_ses_bornes(genre: str, minimum: str, maximum: str) -> None:
+    """L'API refuserait un exemple hors des bornes, et « kora demo » s'arrêterait."""
+    champ = Champ("x", "Mesure", genre, minimum=minimum, maximum=maximum)
+    tires = [Decimal(str(v)) for v in valeurs(champ)]
+    assert len(set(tires)) > 5
+    assert not minimum or min(tires) >= Decimal(minimum)
+    assert not maximum or max(tires) <= Decimal(maximum)
+
+
+def test_un_nombre_unique_reste_entre_ses_bornes() -> None:
+    champ = Champ("x", "Casier", "entier", unique=True, minimum="100", maximum="299")
+    casiers = valeurs(champ)
+    assert len(set(casiers)) == len(casiers)
+    assert all(100 <= int(str(casier)) <= 299 for casier in casiers)
+
+
+@pytest.mark.parametrize(("minimum", "maximum"), [("1", ""), ("", "-1")])
+def test_un_nombre_unique_a_une_seule_borne_ne_s_epuise_pas(minimum: str, maximum: str) -> None:
+    """« kora demo --nombre 200 » s'arrêtait à 101 : la borne absente était inventée."""
+    champ = Champ("x", "Carte", "entier", unique=True, minimum=minimum, maximum=maximum)
+    tirage = Tirage("membres", "un membre", JOUR)
+    cartes = [tirage.element_numero(rang, [champ], {})["x"] for rang in range(1, 301)]
+    assert len(set(cartes)) == 300
+    assert all((int(str(carte)) > 0) == bool(minimum) for carte in cartes)
+
+
+@pytest.mark.parametrize(
+    ("libelle", "genre", "minimum", "maximum"),
+    [("Prix", "argent", "", "1000000"), ("Prix", "argent", "0.01", "")],
+)
+def test_une_borne_large_laisse_un_exemple_credible(
+    libelle: str, genre: str, minimum: str, maximum: str
+) -> None:
+    """La borne que le champ n'a pas ne doit pas écarter ce que son libellé suggère."""
+    libre = valeurs(Champ("x", libelle, genre))
+    assert valeurs(Champ("x", libelle, genre, minimum=minimum, maximum=maximum)) == libre
+
+
 def test_un_numero_donne_tout_seul_ne_s_invente_pas() -> None:
     champs = [Champ("fiche", "Fiche", "numero"), Champ("panne", "Panne", "texte")]
     assert list(Tirage("fiches", "une fiche", JOUR).element_numero(1, champs, {})) == ["panne"]

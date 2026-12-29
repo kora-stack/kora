@@ -177,6 +177,39 @@ def test_un_nombre_trop_precis_ou_trop_grand_est_refuse(
     assert refus.value.refus == {"poids": raison}
 
 
+@pytest.mark.parametrize(
+    ("minimum", "maximum", "admis", "refuses", "raison"),
+    [
+        (0, 50, (0, 12, 50, None), (-1, 51), "Entre 0 et 50."),
+        (18, None, (18, 900), (17, -18), "18 au moins."),
+        (None, -10, (-10, -400), (-9, 0), "-10 au plus."),
+        ("36.5", 42, ("36.5", "42.0"), ("36.4", "42.1"), "Entre 36,5 et 42."),
+        (0, "1250.50", ("0.00", "1250.50"), ("-0.01", "1250.51"), "Entre 0 et 1\u202f250,50."),
+        ("-0.5", None, ("-0.5", 0), ("-0.6", -1), "-0,5 au moins."),
+        (-1250000, None, (-1250000,), (-1250001,), "-1\u202f250\u202f000 au moins."),
+    ],
+)
+def test_un_nombre_reste_entre_ses_bornes(
+    minimum: int | str | None,
+    maximum: int | str | None,
+    admis: tuple[int | str | None, ...],
+    refuses: tuple[int | str, ...],
+    raison: str,
+) -> None:
+    controle = Controle()
+    for valeur in admis:
+        nombre = Decimal(valeur) if isinstance(valeur, str) else valeur
+        controle.borner("remise", nombre, minimum=minimum, maximum=maximum)
+    controle.finir()
+    for valeur in refuses:
+        nombre = Decimal(valeur) if isinstance(valeur, str) else valeur
+        controle = Controle()
+        controle.borner("remise", nombre, minimum=minimum, maximum=maximum)
+        with pytest.raises(SaisieRefuseeError) as refus:
+            controle.finir()
+        assert refus.value.refus == {"remise": raison}
+
+
 def test_une_heure_qui_n_existe_pas_ce_jour_la_est_refusee(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(horloge, "_lieu", ZoneInfo("Europe/Paris"))
     controle = Controle()

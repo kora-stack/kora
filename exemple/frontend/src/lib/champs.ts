@@ -50,8 +50,34 @@ interface Genres {
 /** Valeurs d'un choix, et leur nom à l'écran : `choix.ts` d'un module en contient. */
 type Noms = Readonly<Record<string, string>>;
 
+/** Les genres de champs qui sont des nombres. */
+type Chiffres = Extract<keyof Genres, `${"entier" | "nombre" | "argent"}${"" | "?"}`>;
+
+/** Le plus petit et le plus grand nombre admis, écrits comme l'API les donne : « 36.5 ». */
+interface Limites {
+  readonly min?: string;
+  readonly max?: string;
+}
+
+/** Un nombre qui a un minimum ou un maximum. {@link borne} en fait. */
+class Borne<Genre extends Chiffres> {
+  readonly genre: Genre;
+  readonly limites: Limites;
+
+  /**
+   * Garde ce que l'on attend du nombre.
+   *
+   * @param genre - Son genre.
+   * @param limites - Le plus petit et le plus grand admis.
+   */
+  constructor(genre: Genre, limites: Limites) {
+    this.genre = genre;
+    this.limites = limites;
+  }
+}
+
 /** Ce que l'on attend d'un champ simple : son genre, ou la liste où il se choisit. */
-type Simple = keyof Genres | Noms | readonly [Noms, "?"];
+type Simple = keyof Genres | Borne<Chiffres> | Noms | readonly [Noms, "?"];
 
 /** Les champs de chaque ligne d'un `ChampLignes`. {@link lignes} en fait. */
 class Lignes<Forme extends Record<string, Simple>> {
@@ -74,11 +100,13 @@ type Attendu = Simple | Lignes<Record<string, Simple>>;
 type Lu<Champ extends Attendu> =
   Champ extends Lignes<infer Forme>
     ? ({ id: string | null } & { -readonly [Nom in keyof Forme]: Lu<Forme[Nom]> })[]
-    : Champ extends keyof Genres
-      ? Genres[Champ]
-      : Champ extends readonly [infer Liste, "?"]
-        ? keyof Liste | null
-        : keyof Champ;
+    : Champ extends Borne<infer Genre>
+      ? Genres[Genre]
+      : Champ extends keyof Genres
+        ? Genres[Champ]
+        : Champ extends readonly [infer Liste, "?"]
+          ? keyof Liste | null
+          : keyof Champ;
 
 /** Une valeur lue, ou la raison de la refuser. */
 type Lecture = { valeur: string | number | boolean | string[] | null } | { raison: string };
@@ -96,6 +124,25 @@ type Lecture = { valeur: string | number | boolean | string[] | null } | { raiso
  */
 export function lignes<const Forme extends Record<string, Simple>>(forme: Forme): Lignes<Forme> {
   return new Lignes(forme);
+}
+
+/**
+ * Donne un minimum et un maximum à un nombre que lit {@link lireSaisie}.
+ *
+ * L'API les contrôle aussi, avec la même phrase : ici, la personne l'apprend avant d'envoyer.
+ *
+ * @typeParam Genre - Le genre du nombre.
+ * @param genre - « entier », « nombre » ou « argent », avec « ? » s'il peut rester vide.
+ * @param limites - Le plus petit et le plus grand admis, en texte : un nombre de JavaScript
+ * arrondirait. L'un des deux peut manquer.
+ * @returns Le genre du champ.
+ * @example
+ * ```ts
+ * lireSaisie(valeurs, { remise: borne("entier", { min: "0", max: "50" }) });
+ * ```
+ */
+export function borne<const Genre extends Chiffres>(genre: Genre, limites: Limites): Borne<Genre> {
+  return new Borne(genre, limites);
 }
 
 /**
@@ -163,17 +210,69 @@ function lireLaForme(
     }
     const texte = valeurs[champ] ?? "";
     const lecture =
-      typeof attendu !== "string"
-        ? lireChoix(texte, attendu)
-        : attendu === "lien" || attendu === "lien?"
-          ? lireLien(texte, valeurs[nomDuLien(champ)] ?? "", attendu)
-          : attendu === "fichiers"
-            ? lireLesFichiers(champ, valeurs)
-            : lireChamp(texte, attendu);
+      attendu instanceof Borne
+        ? lireEntreBornes(texte, attendu)
+        : typeof attendu !== "string"
+          ? lireChoix(texte, attendu)
+          : attendu === "lien" || attendu === "lien?"
+            ? lireLien(texte, valeurs[nomDuLien(champ)] ?? "", attendu)
+            : attendu === "fichiers"
+              ? lireLesFichiers(champ, valeurs)
+              : lireChamp(texte, attendu);
     if ("raison" in lecture) erreurs.push({ champ: `body.${champ}`, message: lecture.raison });
     else lues[nom] = lecture.valeur;
   }
   return lues;
+}
+
+/**
+ * Lit un nombre, puis contrôle son minimum et son maximum.
+ *
+ * @param texte - Ce que la personne a rempli.
+ * @param attendu - Le genre du nombre et ses bornes.
+ * @returns La valeur, ou la raison de la refuser.
+ */
+function lireEntreBornes(texte: string, { genre, limites }: Borne<Chiffres>): Lecture {
+  const lecture = lireChamp(texte, genre);
+  if ("raison" in lecture || lecture.valeur === null) return lecture;
+  const { min, max } = limites;
+  const nombre = String(lecture.valeur);
+  if (
+    (min === undefined || comparer(nombre, min) >= 0) &&
+    (max === undefined || comparer(nombre, max) <= 0)
+  ) {
+    return lecture;
+  }
+  if (min === undefined) return { raison: `${montrerBorne(max)} au plus.` };
+  if (max === undefined) return { raison: `${montrerBorne(min)} au moins.` };
+  return { raison: `Entre ${montrerBorne(min)} et ${montrerBorne(max)}.` };
+}
+
+/**
+ * Compare deux nombres écrits en texte, sans les arrondir.
+ *
+ * @param premier - Un nombre, comme « -36.5 ».
+ * @param second - Un autre.
+ * @returns Un nombre négatif si le premier est le plus petit, zéro s'ils sont égaux.
+ */
+function comparer(premier: string, second: string): number {
+  const places = Math.max(...[premier, second].map((n) => n.split(".")[1]?.length ?? 0));
+  const [a, b] = [premier, second].map((n) => {
+    const [entier = "", decimales = ""] = n.split(".");
+    return BigInt(entier + decimales.padEnd(places, "0"));
+  }) as [bigint, bigint];
+  return a < b ? -1 : Number(a > b);
+}
+
+/**
+ * Écrit une borne comme on la lit.
+ *
+ * @param nombre - La borne, comme « 1250.50 ».
+ * @returns Par exemple « 1 250,50 ».
+ */
+function montrerBorne(nombre = ""): string {
+  const [entier = "", decimales] = nombre.split(".");
+  return grouper(entier) + (decimales === undefined ? "" : `,${decimales}`);
 }
 
 /**

@@ -305,6 +305,41 @@ class Controle:
             self.refuser(champ, f"{chiffres} au plus après la virgule.")
         return arrondie
 
+    def borner(
+        self,
+        champ: str,
+        valeur: Decimal | int | None,
+        *,
+        minimum: int | str | None = None,
+        maximum: int | str | None = None,
+    ) -> None:
+        """Refuse un nombre trop petit ou trop grand, comme une remise de 60 %.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Le nombre, ou None si le champ est facultatif et vide : il convient alors.
+            minimum: Le plus petit admis. Un nombre à virgule s'écrit en texte, « "36.5" » : Python
+                en ferait un nombre inexact. None : pas de minimum.
+            maximum: Le plus grand admis, écrit pareil. None : pas de maximum.
+
+        Example:
+            Une remise va de 0 à 50 %::
+
+                controle.borner("remise", propre.remise, minimum=0, maximum=50)
+        """
+        if valeur is None:
+            return
+        trop_petit = minimum is not None and valeur < Decimal(minimum)
+        if not trop_petit and (maximum is None or valeur <= Decimal(maximum)):
+            return
+        if maximum is None:
+            phrase = f"{_lisible(minimum)} au moins."
+        elif minimum is None:
+            phrase = f"{_lisible(maximum)} au plus."
+        else:
+            phrase = f"Entre {_lisible(minimum)} et {_lisible(maximum)}."
+        self.refuser(champ, phrase)
+
     @overload
     def date_heure(self, champ: str, valeur: datetime) -> datetime: ...
     @overload
@@ -339,3 +374,19 @@ class Controle:
         """
         if self._refus:
             raise SaisieRefuseeError(self._refus)
+
+
+def _lisible(nombre: int | str | None) -> str:
+    """Écrit un nombre comme la page le montre.
+
+    Args:
+        nombre: Le nombre, tel que « borner » le reçoit.
+
+    Returns:
+        Par exemple « 1 250,50 », avec une espace qui ne passe pas à la ligne.
+    """
+    entier, _, decimales = str(nombre).partition(".")
+    # Le signe se garde à part : « -0 », lu comme un nombre, le perdrait.
+    signe = "-" * entier.startswith("-")
+    groupe = signe + f"{abs(int(entier)):,}".replace(",", "\u202f")
+    return f"{groupe},{decimales}" if decimales else groupe

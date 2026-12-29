@@ -26,6 +26,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - `kora build` refusait une application toute neuve, encore sans module : un de ses parcours dans le navigateur y cherchait un lien « Accueil » qui n'apparaît qu'avec un premier module.
 - Les tests des pages ont 20 secondes chacun au lieu de 5 : sur un poste occupé, une longue liste échouait sans rien de cassé.
 - Un test des fichiers joints ne confond plus la demande qu'il suit avec les tâches de fond de l'application, qui se servent aussi de la base.
+- Un travail de fond, comme l'envoi d'un rappel de rendez-vous, pouvait attendre une minute de plus et perdre un de ses essais quand deux ouvriers se croisaient sur la même ligne. Il se fait maintenant tout de suite.
 
 ## Alpha.3, en préparation
 

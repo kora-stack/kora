@@ -6,6 +6,15 @@
  */
 import type { ErreurDeChamp, Suivi } from "@/contrats/commun";
 import { ErreurApi } from "@/lib/api";
+import {
+  estEfface,
+  estInvisible,
+  estTropLong,
+  lireEmail,
+  lireTelephone,
+  lireWeb,
+  LONGUEURS,
+} from "@/lib/contacts";
 import { lireFichiers, nomDeLEnvoi, PAS_PARTI } from "@/lib/fichiers";
 import { nomDuLien, retenirNom } from "@/lib/liens";
 import { lireLignes } from "@/lib/lignes";
@@ -26,6 +35,12 @@ interface Genres {
   "heure?": string | null;
   "date-heure": string;
   "date-heure?": string | null;
+  telephone: string;
+  "telephone?": string | null;
+  email: string;
+  "email?": string | null;
+  web: string;
+  "web?": string | null;
   "oui-non": boolean;
   lien: string;
   "lien?": string | null;
@@ -219,6 +234,19 @@ function lireLesFichiers(champ: string, valeurs: Record<string, string>): Lectur
 }
 
 /**
+ * Range une valeur lue, s'il y en a une.
+ *
+ * @param valeur - Ce qu'une règle de `lib/contacts` a gardé, ou `null` si elle refuse.
+ * @returns La lecture, ou `undefined` : il reste alors à dire pourquoi.
+ */
+function garde(valeur: string | null): Lecture | undefined {
+  return valeur === null ? undefined : { valeur };
+}
+
+/** Genre d'un téléphone, d'une adresse e-mail ou d'un lien, obligatoire ou non. */
+const CONTACT = /^(telephone|email|web)\??$/;
+
+/**
  * Lit un champ.
  *
  * @param texte - Ce que la personne a rempli.
@@ -231,8 +259,16 @@ function lireChamp(
 ): Lecture {
   // Le navigateur n'envoie rien d'une case vide.
   if (genre === "oui-non") return { valeur: texte !== "" };
-  if (texte.trim() === "") {
+  const contact = CONTACT.exec(genre)?.[1] as keyof typeof LONGUEURS | undefined;
+  if (contact === undefined ? texte.trim() === "" : estInvisible(texte)) {
     return genre.endsWith("?") ? { valeur: null } : { raison: "Ce champ est obligatoire." };
+  }
+  if (contact !== undefined) {
+    if (estEfface(texte)) return { valeur: texte };
+    // Dit ici, et non coupé par la case : la fin d'un lien collé partirait sans que rien le montre.
+    if (estTropLong(texte, contact)) {
+      return { raison: `${String(LONGUEURS[contact])} caractères au plus.` };
+    }
   }
   // « 1 250 » : les espaces séparent les milliers. Celui de montrerArgent en est un.
   const nombre = texte.replaceAll(/\s/g, "");
@@ -272,6 +308,25 @@ function lireChamp(
         return { raison: "Écrivez une date et son heure, comme 2026-12-31T20:30." };
       }
       return { valeur: nombre.slice(0, 16) };
+    case "telephone":
+    case "telephone?":
+      return (
+        garde(lireTelephone(texte)) ?? {
+          raison: "Écrivez un numéro de téléphone, comme +225 07 00 00 00 00.",
+        }
+      );
+    case "email":
+    case "email?":
+      return (
+        garde(lireEmail(texte)) ?? { raison: "Écrivez une adresse e-mail, comme awa@exemple.ci." }
+      );
+    case "web":
+    case "web?":
+      return (
+        garde(lireWeb(texte)) ?? {
+          raison: "Écrivez l'adresse d'une page, comme https://exemple.ci.",
+        }
+      );
     default:
       return { valeur: texte };
   }

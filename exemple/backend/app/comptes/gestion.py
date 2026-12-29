@@ -16,7 +16,7 @@ from app import horloge
 from app.comptes import cles, double, liens, limites, sessions
 from app.comptes.modeles import Compte, RoleDuCompte, normaliser_email
 from app.comptes.trace import tracer
-from app.courriel.boite import est_un_email
+from app.contacts import est_un_email
 from app.droits.modeles import ADMINISTRATEUR, ROLES, Role, VersionDesDroits
 from app.droits.politique import Roles
 

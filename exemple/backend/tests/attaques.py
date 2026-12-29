@@ -216,10 +216,17 @@ def _differente(forme: Mapping[str, Any], numero: int) -> int | str:
         bas = max(1, forme.get("minimum", 1))
         return bas + numero % (forme.get("maximum", bas + numero) - bas + 1)
     jour = (date(2026, 1, 31) + timedelta(days=numero)).isoformat()
-    ecrits = {"date": jour, "date-time-local": f"{jour}T08:00", "decimal": f"{numero}.5"}
+    ecrits = {
+        "date": jour,
+        "date-time-local": f"{jour}T08:00",
+        "decimal": f"{numero}.5",
+        "telephone": f"07{numero:08}",
+        "email": f"awa{numero}@exemple.ci",
+        "web": f"https://exemple.ci/{numero}",
+    }
     # Les zéros devant remplissent une longueur minimale.
     simple = str(numero).zfill(forme.get("minLength", 1))
-    return ecrits.get(forme.get("format", ""), simple)
+    return ecrits.get(_genre(forme), simple)
 
 
 def _objet(contrat: str, forme: Mapping[str, Any], dans: tuple[int, ...]) -> Any:  # noqa: ANN401
@@ -295,8 +302,22 @@ def _texte(forme: Mapping[str, Any]) -> str:
         "decimal": "1.50",
         "email": "awa@exemple.ci",
         "uri": "https://exemple.ci/",
+        "telephone": "+225 07 00 00 00 00",
+        "web": "https://exemple.ci/",
     }
-    return ecrits.get(forme.get("format", ""), "a" * max(1, forme.get("minLength", 1)))
+    return ecrits.get(_genre(forme), "a" * max(1, forme.get("minLength", 1)))
+
+
+def _genre(forme: Mapping[str, Any]) -> str:
+    """Dit quel texte une forme attend.
+
+    Args:
+        forme: La forme d'un champ.
+
+    Returns:
+        Sa note « x-genre », comme « telephone », ou son format. Vide si tout texte convient.
+    """
+    return forme.get("x-genre", forme.get("format", ""))
 
 
 def ordinaire(operation: Operation, connues: Mapping[str, str] | None = None) -> Demande:

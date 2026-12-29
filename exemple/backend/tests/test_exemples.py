@@ -228,3 +228,19 @@ def test_une_heure_est_celle_d_un_lieu_ouvert() -> None:
         jour, _, heure = str(valeur).partition("T")
         assert JOUR - datetime.timedelta(days=90) <= datetime.date.fromisoformat(jour) <= JOUR
         assert re.fullmatch(r"[0-9]{2}:[0-9]{2}", heure)
+
+
+@pytest.mark.parametrize(
+    ("genre", "forme"),
+    [
+        ("telephone", r"00 00 00 00 \d\d"),
+        ("email", r"[a-z.]+\d+@exemple\.test"),
+        ("web", r"https://exemple\.test/f/\d+"),
+    ],
+)
+def test_un_contact_suit_son_type_plutot_que_son_libelle(genre: str, forme: str) -> None:
+    """« Contact » ne dit rien : le type, lui, dit ce que l'API acceptera."""
+    for unique in (False, True):
+        tirees = [str(v) for v in valeurs(Champ("x", "Contact", genre, unique=unique))]
+        assert all(re.fullmatch(forme, valeur) for valeur in tirees), tirees
+        assert not unique or len(set(tirees)) == len(tirees)

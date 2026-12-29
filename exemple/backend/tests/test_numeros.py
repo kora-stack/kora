@@ -125,6 +125,16 @@ def retirer_le_numero() -> None:
     op.drop_column(TABLE, "numero")
 
 
+def oublier_les_modules() -> None:
+    """Retire la suite de chaque module du projet : les compteurs ne partent qu'après elles."""
+    suites = sa.text(
+        "select format('drop trigger %I on %s', tgname, tgrelid::regclass) from pg_trigger"
+        " where tgfoid = 'public.kora_numeroter'::regproc"
+    )
+    for retrait in op.get_bind().scalars(suites).all():
+        op.execute(retrait)
+
+
 def migrer(adresses: Adresses, *gestes: Callable[[], None]) -> None:
     """Joue une migration comme « app/migrations/env.py » : elle voit tous les clients.
 
@@ -419,7 +429,7 @@ def test_les_compteurs_et_un_numero_arrivent_ensemble(scene: Scene, horloge: Hor
     """Un projet mis à jour, puis complété avant d'être relancé : tout passe d'un seul coup."""
     horloge.heure = datetime(2026, 3, 12, 9, tzinfo=UTC)
     fiche = f"insert into {TABLE} (tenant_id, id, panne) values ('{scene.acme}', '{uuid7()}', 'x')"  # noqa: S608
-    migrer(scene.adresses, retirer_les_compteurs, creer_sans_numero)
+    migrer(scene.adresses, oublier_les_modules, retirer_les_compteurs, creer_sans_numero)
     migrer(scene.adresses, lambda: op.execute(fiche))
     migrer(scene.adresses, creer_les_compteurs, ajouter_le_numero())
     assert poser(scene) == ["2026-0002"]

@@ -33,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import horloge
 from app.base.connexion import REGLAGE
-from app.courriel.boite import est_un_email
+from app.contacts import est_un_email
 from app.courriel.expedition import (
     EntreeRefuseeError,
     demander_un_jeton,

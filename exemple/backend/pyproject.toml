@@ -104,6 +104,7 @@ source_modules = [
     "app.circuits",
     "app.comptes",
     "app.compression",
+    "app.contacts",
     "app.contrats",
     "app.courriel",
     "app.demarrage",

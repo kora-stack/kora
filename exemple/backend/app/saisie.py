@@ -6,11 +6,13 @@ d'un module s'en sert, et ses tests n'ont besoin de rien.
 """
 
 import unicodedata
+from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
 from typing import overload
 
 from app import horloge
+from app.contacts import est_efface, lire_un_email, lire_un_lien, lire_un_telephone
 
 CHIFFRES = 14
 """Chiffres d'un nombre à virgule, décimales comprises : ceux que la base garde."""
@@ -140,6 +142,124 @@ class Controle:
         # La tabulation vient d'un texte collé. Le reste est contrôlé comme sur une ligne.
         une_ligne = self.texte_facultatif(champ, lignes.replace("\n", " ").replace("\t", " "))
         return None if une_ligne is None else lignes
+
+    def telephone(self, champ: str, valeur: str) -> str:
+        """Contrôle un numéro de téléphone obligatoire.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi.
+
+        Returns:
+            Le numéro, écrit comme la personne l'a écrit.
+        """
+        return self._obligatoire(champ, self.telephone_facultatif(champ, valeur))
+
+    def telephone_facultatif(self, champ: str, valeur: str | None) -> str | None:
+        """Contrôle un numéro de téléphone qui peut manquer.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi.
+
+        Returns:
+            La même chose, ou None s'il n'y a rien de visible.
+        """
+        return self._contact(
+            champ,
+            valeur,
+            lire_un_telephone,
+            "Écrivez un numéro de téléphone, comme +225 07 00 00 00 00.",
+        )
+
+    def email(self, champ: str, valeur: str) -> str:
+        """Contrôle une adresse e-mail obligatoire.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi.
+
+        Returns:
+            L'adresse.
+        """
+        return self._obligatoire(champ, self.email_facultatif(champ, valeur))
+
+    def email_facultatif(self, champ: str, valeur: str | None) -> str | None:
+        """Contrôle une adresse e-mail qui peut manquer.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi.
+
+        Returns:
+            La même chose, ou None s'il n'y a rien de visible.
+        """
+        return self._contact(
+            champ, valeur, lire_un_email, "Écrivez une adresse e-mail, comme awa@exemple.ci."
+        )
+
+    def web(self, champ: str, valeur: str) -> str:
+        """Contrôle l'adresse d'une page web obligatoire.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi.
+
+        Returns:
+            L'adresse, avec « https:// » devant s'il manquait.
+        """
+        return self._obligatoire(champ, self.web_facultatif(champ, valeur))
+
+    def web_facultatif(self, champ: str, valeur: str | None) -> str | None:
+        """Contrôle l'adresse d'une page web qui peut manquer.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi.
+
+        Returns:
+            La même chose, ou None s'il n'y a rien de visible.
+        """
+        return self._contact(
+            champ, valeur, lire_un_lien, "Écrivez l'adresse d'une page, comme https://exemple.ci."
+        )
+
+    def _obligatoire(self, champ: str, valeur: str | None) -> str:
+        """Refuse un champ resté vide.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Sa valeur, ou None s'il est vide.
+
+        Returns:
+            La valeur, ou un texte vide.
+        """
+        if valeur is None:
+            self.refuser(champ, "Ce champ est obligatoire.")
+        return valeur or ""
+
+    def _contact(
+        self, champ: str, valeur: str | None, lire: Callable[[str], str | None], phrase: str
+    ) -> str | None:
+        """Lit un téléphone, une adresse ou un lien.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi.
+            lire: Sa règle (app/contacts.py), qui rend None pour ce qui ne convient pas.
+            phrase: Ce qu'il faut écrire, pour la personne.
+
+        Returns:
+            Ce que la règle garde, None si rien n'est visible, ou un texte vide s'il est refusé.
+            « Effacé » passe : c'est la valeur d'une personne effacée.
+        """
+        genres = {unicodedata.category(caractere) for caractere in valeur or ""}
+        if not genres - {"Cc", "Cf", "Zs", "Zl", "Zp"}:
+            return None
+        lu = valeur if est_efface(valeur or "") else lire(valeur or "")
+        if lu is None:
+            self.refuser(champ, phrase)
+        return lu or ""
 
     @overload
     def argent(self, champ: str, valeur: Decimal) -> Decimal: ...

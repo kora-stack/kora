@@ -20,11 +20,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import projet
 from app.base.connexion import Base
+from app.contacts import est_un_email
 from app.courriel import boite as module_de_la_boite
 from app.courriel import expedition, poste
 from app.courriel import message as module_du_message
 from app.courriel.__main__ import executer
-from app.courriel.boite import AccesMicrosoft, Boite, BoiteInvalideError, est_un_email
+from app.courriel.boite import AccesMicrosoft, Boite, BoiteInvalideError
 from app.courriel.expedition import EntreeRefuseeError, Jeton, demander_un_jeton, expedier
 from app.courriel.message import Bouton, Message, rediger
 from app.courriel.poste import (

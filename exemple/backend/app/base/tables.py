@@ -583,7 +583,7 @@ def index_unique(table: str, colonne: str) -> str:
     return f"{nom[:40]}_{hashlib.sha256(nom.encode()).hexdigest()[:12]}_unique"
 
 
-def rendre_unique(table: str, colonne: str) -> None:
+def rendre_unique(table: str, colonne: str, *, chiffres: bool = False) -> None:
     """Interdit que deux éléments d'un client aient la même valeur, comme le code d'un livre.
 
     À appeler dans une migration, après « ajouter_une_corbeille » : un élément supprimé libère sa
@@ -594,6 +594,8 @@ def rendre_unique(table: str, colonne: str) -> None:
     Args:
         table: Nom de la table, qui a une corbeille.
         colonne: Nom de la colonne : un texte court, un nombre ou une date.
+        chiffres: Vrai pour un téléphone : « 07 00 00 00 00 » et « 07.00.00.00.00 » sont alors le
+            même. Donnez la même chose à « unique ».
 
     Raises:
         RuntimeError: Des éléments déjà enregistrés ont la même valeur. Rien n'est changé :
@@ -611,6 +613,8 @@ def rendre_unique(table: str, colonne: str) -> None:
     """
     genre = op.get_bind().scalar(_GENRE, {"table": citer(table), "colonne": colonne})
     compare = f"lower({citer(colonne)})" if genre in _TEXTES else citer(colonne)
+    if chiffres:
+        compare = f"regexp_replace({citer(colonne)}, '[ .()+-]', '', 'g')"
     nom = citer(table)
     # PostgreSQL refuserait aussi, sans dire combien. Une migration voit tous les clients
     # (app/migrations/env.py).

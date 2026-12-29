@@ -12,6 +12,8 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from app.contacts import est_un_email
+
 TLS_DIRECT = 465
 """Port où la connexion est chiffrée dès le premier octet. Sur les autres, elle le devient ensuite,
 par « STARTTLS »."""
@@ -22,25 +24,6 @@ _ICI = ("127.0.0.1", "::1", "localhost")
 
 class BoiteInvalideError(Exception):
     """La boîte d'envoi est mal réglée. Le message peut être montré : il ne cite aucune valeur."""
-
-
-def est_un_email(texte: str) -> bool:
-    """Écarte une faute de frappe évidente. Seul un envoi prouverait que l'adresse existe.
-
-    Args:
-        texte: Adresse sans espace autour.
-
-    Returns:
-        Vrai pour « awa@exemple.ci » comme pour « awa@serveur ».
-    """
-    nom, _, domaine = texte.rpartition("@")
-    return (
-        bool(nom and domaine)
-        and "@" not in nom
-        and len(texte) <= 254
-        and texte.isprintable()
-        and re.search(r"[\s<>,;\"]", texte) is None
-    )
 
 
 class AccesMicrosoft(BaseModel):

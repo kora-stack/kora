@@ -5,7 +5,8 @@ enregistrent à la même seconde ne passent pas toutes les deux. Ce fichier tran
 une phrase, que la page montre sous le champ.
 
 Un élément supprimé libère sa valeur. Majuscules et minuscules ne comptent pas : « BL-12 » et
-« bl-12 » sont le même code. Deux clients de l'application peuvent avoir le même, chacun chez soi.
+« bl-12 » sont le même code. D'un téléphone, seuls les chiffres comptent. Deux clients de
+l'application peuvent avoir le même, chacun chez soi.
 
 Example:
     La migration crée la règle, et le modèle nomme le champ::
@@ -29,6 +30,9 @@ from app.base.tables import index_unique
 
 _LIBELLE = "kora.unique"
 """Clé où une colonne garde le nom de son champ."""
+
+_CHIFFRES = "kora.chiffres"
+"""Clé où une colonne dit que seuls ses chiffres comptent."""
 
 _DOUBLON = "23505"
 """Code de PostgreSQL pour une valeur déjà prise."""
@@ -77,13 +81,15 @@ class Occupation:
     prise: bool
 
 
-def unique(libelle: str) -> dict[str, str]:
+def unique(libelle: str, *, chiffres: bool = False) -> dict[str, object]:
     """Dit qu'une colonne ne reçoit jamais deux fois la même valeur, pour « info ».
 
     Ne crée pas la règle : c'est « rendre_unique », dans une migration (app/base/tables.py).
 
     Args:
         libelle: Nom du champ à l'écran, pour le dire à la personne.
+        chiffres: Vrai pour un téléphone, comme dans « rendre_unique » : seuls ses chiffres
+            comptent.
 
     Returns:
         Ce que « mapped_column » garde avec la colonne.
@@ -93,7 +99,7 @@ def unique(libelle: str) -> dict[str, str]:
 
             code: Mapped[str] = mapped_column(info=unique("Code"))
     """
-    return {_LIBELLE: libelle}
+    return {_LIBELLE: libelle, _CHIFFRES: chiffres}
 
 
 def champs_uniques(modele: type[Modele]) -> list[str]:
@@ -156,8 +162,9 @@ async def lire_les_prises(
     # Le rang, et non la valeur : PostgreSQL rend « 12.50 » pour « 12.5 ».
     rangees = donnees.table_valued(sa.column("valeur", colonne.type), with_ordinality="rang")
     essai = rangees.render_derived()
-    cle = _comparer(essai.c.valeur)
-    prise = sa.exists().where(_comparer(colonne) == cle)
+    chiffres = colonne.info.get(_CHIFFRES, False)
+    cle = _comparer(essai.c.valeur, chiffres=chiffres)
+    prise = sa.exists().where(_comparer(colonne, chiffres=chiffres) == cle)
     async with sans_limite(session):
         lues = await session.execute(
             sa.select(essai.c.rang, sa.cast(cle, sa.Text).label("cle"), prise.label("prise"))
@@ -165,13 +172,18 @@ async def lire_les_prises(
         return {ecrites[rang - 1]: Occupation(lue, deja) for rang, lue, deja in lues}
 
 
-def _comparer(valeur: sa.ColumnElement[Any]) -> sa.ColumnElement[Any]:
+def _comparer(valeur: sa.ColumnElement[Any], *, chiffres: bool) -> sa.ColumnElement[Any]:
     """Écrit ce que la règle compare, comme « rendre_unique » dans l'index.
 
     Args:
         valeur: Une colonne, ou une valeur de son type.
+        chiffres: Vrai si seuls ses chiffres comptent.
 
     Returns:
-        Son texte en minuscules, ou la valeur elle-même si ce n'est pas un texte.
+        Ses chiffres, son texte en minuscules, ou la valeur elle-même si ce n'est pas un texte.
     """
+    if chiffres:
+        # Écrits dans la requête, comme dans l'index : PostgreSQL ne le reconnaîtrait pas autrement.
+        # Seuls les signes d'un numéro partent : « Effacé 0a1b… » reste différent d'un autre.
+        return sa.func.regexp_replace(valeur, *map(sa.literal_column, ("'[ .()+-]'", "''", "'g'")))
     return sa.func.lower(valeur) if isinstance(valeur.type, sa.String) else valeur

@@ -11,7 +11,8 @@ from collections.abc import Mapping
 from uuid import uuid7
 
 from app import horloge, projet
-from app.courriel.boite import Boite, BoiteInvalideError, est_un_email
+from app.contacts import est_un_email
+from app.courriel.boite import Boite, BoiteInvalideError
 from app.courriel.expedition import demander_un_jeton, expedier
 from app.courriel.message import Message, rediger
 from app.travaux.travail import TravailRefuseError

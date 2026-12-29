@@ -58,6 +58,7 @@ class Livre(Jetable, Modele):
         code: Son code, que deux livres n'ont jamais.
         rayon: Un nombre, unique lui aussi.
         vitrine: La vitrine qui le montre : un seul livre par vitrine.
+        depot: Téléphone de qui l'a déposé : un seul livre par personne.
     """
 
     __tablename__ = TABLE
@@ -66,6 +67,7 @@ class Livre(Jetable, Modele):
     code: Mapped[str | None] = mapped_column(info=unique("Code"))
     rayon: Mapped[int | None] = mapped_column(sa.BigInteger, info=unique("Rayon"))
     vitrine: Mapped[UUID | None] = mapped_column(info=unique("Vitrine"))
+    depot: Mapped[str | None] = mapped_column(info=unique("Dépôt", chiffres=True))
 
 
 class LivreSaisi(Forme):
@@ -75,6 +77,7 @@ class LivreSaisi(Forme):
     code: str | None = None
     rayon: int | None = Field(default=None, le=9007199254740991)
     vitrine: UUID | None = None
+    depot: str | None = None
 
 
 class LivreLu(LivreSaisi):
@@ -105,6 +108,7 @@ def rendre(ligne: Livre) -> LivreLu:
         code=ligne.code,
         rayon=ligne.rayon,
         vitrine=ligne.vitrine,
+        depot=ligne.depot,
     )
 
 
@@ -223,6 +227,7 @@ IMPORT = Import(
             Colonne("Code", "code"),
             Colonne("Rayon", "rayon"),
             Colonne("Vitrine", "vitrine"),
+            Colonne("Dépôt", "depot"),
         ),
     ),
     LivreSaisi,
@@ -290,6 +295,7 @@ def creer_la_table() -> None:
         sa.Column("code", sa.Text),
         sa.Column("rayon", sa.BigInteger),
         sa.Column("vitrine", sa.Uuid),
+        sa.Column("depot", sa.Text),
         sa.Column("version", sa.Integer, nullable=False, server_default="1"),
     )
     suivre_les_changements(TABLE)
@@ -300,6 +306,7 @@ def creer_les_regles() -> None:
     """Rend le code, le rayon et la vitrine uniques."""
     for colonne in ("code", "rayon", "vitrine"):
         rendre_unique(TABLE, colonne)
+    rendre_unique(TABLE, "depot", chiffres=True)
 
 
 @pytest.fixture
@@ -347,7 +354,7 @@ def classeur(*lignes: tuple[object, ...]) -> bytes:
     contenu = io.BytesIO()
     with cast("Any", Workbook(contenu, {"in_memory": True})) as fichier:
         feuille = fichier.add_worksheet("Livres")
-        for rang, ligne in enumerate([("Titre", "Code", "Rayon", "Vitrine"), *lignes]):
+        for rang, ligne in enumerate([("Titre", "Code", "Rayon", "Vitrine", "Dépôt"), *lignes]):
             feuille.write_row(rang, 0, ligne)
     return contenu.getvalue()
 
@@ -485,6 +492,17 @@ def test_un_lien_unique_se_compare_par_ce_qu_il_designe(awa: TestClient) -> None
     assert refus_du_controle(awa, *lignes) == [(2, "Vitrine"), (3, "Vitrine")]
 
 
+def test_un_telephone_se_compare_par_ses_chiffres(awa: TestClient) -> None:
+    """Points, espaces ou rien : c'est le même numéro, à la page comme dans un fichier."""
+    poser(awa, None, depot="+225 07 00 00 00 00")
+    double = {"titre": "Autre", "depot": "(+225) 07.00.00.00.00"}
+    reponse = awa.post(ADRESSE, json=double)
+    assert (reponse.status_code, reponse.json()["erreurs"][0]["champ"]) == (409, "body.depot")
+    lignes = (("Un", "", "", "", "22507 00000000"), ("Deux", "", "", "", "07 00 00 00 01"))
+    assert refus_du_controle(awa, *lignes) == [(2, "Dépôt")]
+    assert awa.post(ADRESSE, json=double | {"depot": "07 00 00 00 01"}).status_code == 200
+
+
 def test_l_import_compare_ce_qui_sera_enregistre(awa: TestClient) -> None:
     """Le module peut changer la valeur : c'est la sienne qui compte, et non celle du fichier."""
     poser(awa, "7")
@@ -509,7 +527,7 @@ def test_l_import_ne_compte_pas_la_corbeille(awa: TestClient) -> None:
 
 def test_le_modele_dit_ses_champs_uniques() -> None:
     """Dans l'ordre de la table."""
-    assert champs_uniques(Livre) == ["code", "rayon", "vitrine"]
+    assert champs_uniques(Livre) == ["code", "rayon", "vitrine", "depot"]
 
 
 @pytest.mark.anyio

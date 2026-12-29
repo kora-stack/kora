@@ -413,11 +413,16 @@ class Tirage:
             Le texte. Un libellé inconnu y est repris, avec le numéro de l'élément.
         """
         hasard = self._hasard
-        genre = next((genre for motif, genre in LIBELLES if re.search(motif, dit)), "")
+        # Le type d'abord : un champ « Contact » de type « telephone » reçoit un numéro.
+        genre = {"telephone": "telephone", "email": "courriel", "web": "web"}.get(
+            champ.type
+        ) or next((genre for motif, genre in LIBELLES if re.search(motif, dit)), "")
         match genre:
             case "courriel":
                 nom = re.sub(r"[^a-z]+", ".", simplifier(personne)).strip(".")
                 return f"{nom}{rang}@exemple.test"
+            case "web":
+                return f"https://exemple.test/{_initiales(self.element).lower()}/{rang}"
             case "telephone":
                 # « 00 » : aucun opérateur ne donne ces numéros.
                 return f"00 00 00 {rang // 100:02d} {rang % 100:02d}"

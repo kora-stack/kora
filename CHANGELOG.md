@@ -109,6 +109,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Chacun peut entrer avec une clé d'accès : son empreinte, son visage ou le code de son appareil, sans adresse, ni mot de passe, ni code du téléphone. Elle se crée dans « Mon compte », jusqu'à 20 par personne, et remplace aussi le mot de passe redemandé avant un geste grave. Il faut une page en HTTPS, ouverte par un nom. « Téléphone perdu » et `kora-wrapper compte depanner` retirent les clés de la personne (migration `0021`, bibliothèque `fido2`).
 - Le manuel a une page de recettes, essayées dans de vrais projets : un seul à la fois, un stock, un plafond par an, une liste filtrée, un total par mois, un élément pour chacun chaque mois, une page sans compte, un espace pour chacun. `kora docs recettes`.
 - Le manuel a une page de messages prêts à copier pour un assistant de code, de la première idée à la livraison. `kora docs messages`.
+- Deux types de champ : `heure`, à la minute, et `date-heure`, un jour avec son heure. Dans `schema.dbml`, `time` et `timestamp`, qui étaient refusés ; `datetime` et `timestamptz` se lisent aussi. La base les garde sans fuseau : c'est l'heure du lieu, selon `application.fuseau`. Ils vont dans les formulaires, les listes, les lignes, l'impression, le journal, l'import et l'export Excel. `horloge.depuis_le_lieu` en donne le moment exact, pour un rappel. Un projet déjà créé les reçoit avec `kora upgrade`.
 
 ### Changé
 

@@ -683,33 +683,35 @@ def test_ouvrir_un_fichier_ne_retient_pas_la_base(
 ) -> None:
     id = envoyer(awa).json()["id"]
     facture = enregistrer(awa, id).json()["id"]
-    prises, pendant = 0, list[int]()
+    # Qui a pris chaque connexion : les tâches de fond de l'application, comme
+    # la copie des droits, se servent aussi de la base, quand elles veulent.
+    prises = dict[object, asyncio.Task[Any] | None]()
+    demandes, pendant = set[asyncio.Task[Any] | None](), list[tuple[bool, int]]()
 
-    def compter(nombre: int) -> Callable[..., None]:
-        """Suit les connexions prises à la base.
+    def prendre(_: object, connexion: object, *__: object) -> None:
+        """Note qui prend une connexion.
 
         Args:
-            nombre: Ce que l'événement ajoute.
-
-        Returns:
-            La fonction à appeler à chaque événement.
+            _: Celle du pilote, inutile ici.
+            connexion: Celle de la réserve.
+            *__: Le reste de l'événement, inutile ici.
         """
+        prises[connexion] = asyncio.current_task()
+        demandes.add(prises[connexion])
 
-        def noter(*_: object) -> None:
-            """Compte une connexion.
+    def remettre(_: object, connexion: object) -> None:
+        """Oublie une connexion rendue, souvent par une autre tâche que celle qui l'a prise.
 
-            Args:
-                *_: La connexion, inutile ici.
-            """
-            nonlocal prises
-            prises += nombre
-
-        return noter
+        Args:
+            _: Celle du pilote, inutile ici.
+            connexion: Celle de la réserve.
+        """
+        prises.pop(connexion, None)
 
     rendre = Disque.rendre
 
     async def regarder(*recus: Any) -> Reponse | None:  # noqa: ANN401
-        """Note les connexions prises, puis rend le fichier.
+        """Note si la demande s'est servie de la base, et ce qu'elle retient, puis rend le fichier.
 
         Args:
             *recus: Ce que reçoit « Disque.rendre ».
@@ -717,19 +719,19 @@ def test_ouvrir_un_fichier_ne_retient_pas_la_base(
         Returns:
             Sa réponse.
         """
-        pendant.append(prises)
+        demande = asyncio.current_task()
+        pendant.append((demande in demandes, list(prises.values()).count(demande)))
         return await rendre(*recus)
 
-    prise, rendue = compter(1), compter(-1)
     monkeypatch.setattr(Disque, "rendre", regarder)
-    event.listen(Pool, "checkout", prise)
-    event.listen(Pool, "checkin", rendue)
+    event.listen(Pool, "checkout", prendre)
+    event.listen(Pool, "checkin", remettre)
     try:
         assert awa.get(f"{ADRESSE}/{facture}/fichiers/scan/{id}").status_code == 200
     finally:
-        event.remove(Pool, "checkout", prise)
-        event.remove(Pool, "checkin", rendue)
-    assert pendant == [0]
+        event.remove(Pool, "checkout", prendre)
+        event.remove(Pool, "checkin", remettre)
+    assert pendant == [(True, 0)]
 
 
 def test_plusieurs_pages_dans_l_ordre(awa: TestClient) -> None:

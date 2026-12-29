@@ -161,15 +161,31 @@ async def seul(base: Base, client: UUID) -> LigneDeTravail:
     return ligne
 
 
-async def attendre(condition: Callable[[], Awaitable[bool]]) -> None:
+async def attendre(
+    condition: Callable[[], Awaitable[bool]],
+    reste: Callable[[], Awaitable[object]] | None = None,
+) -> None:
     """Attend que les ouvriers aient fait quelque chose.
 
+    Une minute au plus : un poste occupé reste parfois longtemps sans rien faire. Un vrai blocage,
+    lui, ne se défait pas en attendant, car l'heure du test n'avance pas seule.
+
     Args:
-        condition: Ce qui doit devenir vrai, en 20 secondes au plus.
+        condition: Ce qui doit devenir vrai.
+        reste: Ce qu'il faut montrer si le temps passe. Sans lui, « TimeoutError » ne dit pas ce
+            qui bloquait.
+
+    Raises:
+        TimeoutError: Rien n'a changé à temps, et « reste » manque.
     """
-    async with asyncio.timeout(20):
-        while not await condition():  # noqa: ASYNC110
-            await asyncio.sleep(0.02)
+    try:
+        async with asyncio.timeout(60):
+            while not await condition():  # noqa: ASYNC110
+                await asyncio.sleep(0.02)
+    except TimeoutError:
+        if reste is None:
+            raise
+        pytest.fail(f"rien n'a changé en une minute ; il reste {await reste()}")
 
 
 async def test_un_travail_se_fait_une_fois(documents: Adresses) -> None:
@@ -1007,24 +1023,43 @@ async def test_les_reveils_ne_s_entassent_pas(documents: Adresses, horloge: Horl
             """
             return len(await ecrits(base, acme)) == 20
 
-        await attendre(finis)
+        async def en_attente() -> list[tuple[object, ...]]:
+            """Donne les travaux pas encore faits.
+
+            Returns:
+                L'état de chacun, ses essais, son début et sa dernière erreur.
+            """
+            return [
+                (ligne.etat, ligne.essais, ligne.commence_le, ligne.erreur)
+                for ligne in await file(base, acme)
+                if ligne.etat != Etat.FINI
+            ]
+
+        await attendre(finis, en_attente)
         # Chaque essai a laissé un réveil, une minute plus tard. Plus rien à faire : ils partent.
         horloge.avancer(REPRISE)
 
+        async def restants() -> int | None:
+            """Compte les réveils échus.
+
+            Returns:
+                Leur nombre.
+            """
+            async with base.session(acme) as session:
+                return await session.scalar(
+                    sa.text("select count(*) from public.kora_reveils(:le)"), {"le": horloge.heure}
+                )
+
         async def oublies() -> bool:
-            """Dit s'il reste des réveils.
+            """Dit s'il ne reste aucun réveil.
 
             Returns:
                 Vrai quand il n'y en a plus.
             """
             ouvriers.reveiller()
-            async with base.session(acme) as session:
-                restants = await session.scalar(
-                    sa.text("select count(*) from public.kora_reveils(:le)"), {"le": horloge.heure}
-                )
-            return restants == 0
+            return await restants() == 0
 
-        await attendre(oublies)
+        await attendre(oublies, restants)
         await ouvriers.arreter()
 
 

@@ -12,6 +12,15 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - `kora release promote 1.4.0-beta.1 --to stable` donne un essai à un canal plus stable sans le refabriquer : seuls le numéro et la signature changent, et la copie est relue en entier avant d'être publiée.
 - `kora release retirer 1.4.1 --raison "…"` écarte une version ratée : ses paquets sont effacés, son numéro reste pris, et les essais qui ont les mêmes fichiers partent avec elle. `kora release lister` montre ce qui est publié et ce que reçoit chaque canal.
 
+- `kora-wrapper update` installe sur un serveur la version que l'organisation a publiée : il montre ce qui change, demande l'accord, contrôle la signature avec la clé de l'installation, puis lance le nouveau paquet. `--voir` dit seulement s'il y a du nouveau, `--retour` remet la version d'avant si la base n'a pas changé, `--source /media/usb` lit une clé USB, et `--oui` sert aux scripts. Une liste de versions plus ancienne que la dernière vue est refusée.
+- `versions.canal` et `versions.source` règlent les versions que reçoit une installation, et où elle les cherche : une adresse en `https://` ou un dossier. `paquet.versions`, dans `kora.yaml`, donne cette adresse aux installations qui n'en ont pas.
+- `kora-wrapper doctor` prévient d'une version retirée, et dit si une plus récente attend. `status` montre la version installée, son canal et la dernière recherche.
+
+### Corrigé
+
+- `kora build` refusait une application toute neuve, encore sans module : un de ses parcours dans le navigateur y cherchait un lien « Accueil » qui n'apparaît qu'avec un premier module.
+- Les tests des pages ont 20 secondes chacun au lieu de 5 : sur un poste occupé, une longue liste échouait sans rien de cassé.
+
 ## Alpha.3, en préparation
 
 ### Ajouté

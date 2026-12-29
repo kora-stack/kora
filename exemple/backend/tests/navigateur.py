@@ -303,7 +303,8 @@ class Ecran:
         for nom, valeur in valeurs.items():
             titre = self.page.locator("dt").get_by_text(f"{nom} :", exact=True)
             lus = self.page.locator("dl > *").filter(has=titre, visible=True).locator("dd")
-            exact = re.compile(rf"^\s*{re.escape(valeur)}\s*$")
+            # « 14 h 30 » : les espaces de l'écran sont insécables.
+            exact = re.compile(rf"^\s*{r'\s'.join(map(re.escape, valeur.split()))}\s*$")
             if not self._parait(lus.filter(has_text=exact).first):
                 vus = ", ".join(f"« {texte} »" for texte in lus.all_inner_texts()) or "rien"
                 raise AssertionError(f"« {nom} » : « {valeur} » attendu, la liste montre {vus}")
@@ -414,8 +415,27 @@ def _ecrire(champ: Locator, valeur: str) -> None:
         case "date":
             # Le navigateur écrit une date comme le pays le veut, et la reçoit en année-mois-jour.
             champ.fill(re.sub(r"^(\d\d)/(\d\d)/(\d{4})$", r"\3-\2-\1", valeur))
+        case "time":
+            champ.fill(_en_heure(valeur))
+        case "datetime-local":
+            jour, _, heure = valeur.partition(" à ")
+            champ.fill(
+                re.sub(r"^(\d\d)/(\d\d)/(\d{4})$", r"\3-\2-\1", jour) + f"T{_en_heure(heure)}"
+            )
         case _:
             champ.fill(valeur)
+
+
+def _en_heure(ecrite: str) -> str:
+    """Change une heure de l'écran en celle que reçoit le navigateur.
+
+    Args:
+        ecrite: L'heure, comme « 8 h 05 ».
+
+    Returns:
+        La même, comme « 08:05 ».
+    """
+    return re.sub(r"^(\d{1,2})\s*h\s*(\d\d)$", lambda lu: f"{lu[1]:0>2}:{lu[2]}", ecrite)
 
 
 def _joindre(champ: Locator, noms: Sequence[str]) -> None:

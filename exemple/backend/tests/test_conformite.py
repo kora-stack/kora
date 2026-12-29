@@ -52,6 +52,8 @@ components:
       properties:
         montant: { type: string, format: decimal }
         ouverte: { type: string, format: date-time }
+        ouvre: { type: string, format: time-local }
+        seance: { type: string, format: date-time-local }
         voisine: { $ref: "#/components/schemas/Fiche" }
 """
 
@@ -123,6 +125,8 @@ def devant(reponse: Response, module: str = "app.essai") -> TestClient:
 @pytest.mark.usefixtures("contrats")
 def test_une_reponse_promise_passe() -> None:
     assert devant(JSONResponse(BONNE | {"voisine": BONNE})).get("/api/fiches/1").is_success
+    locales = {"ouvre": "08:00", "seance": "2026-01-31T08:00"}
+    assert devant(JSONResponse(BONNE | locales)).get("/api/fiches/1").is_success
     assert devant(Response(status_code=204)).delete("/api/fiches/1").is_success
     refus = Probleme(type="about:blank", title="Absent", status=404, detail="Plus là.")
     assert devant(repondre(refus)).get("/api/fiches/1").status_code == 404
@@ -142,6 +146,10 @@ def test_une_reponse_promise_passe() -> None:
         (JSONResponse(BONNE | {"montant": "douze"}), "is not a 'decimal'"),
         (JSONResponse(BONNE | {"montant": "NaN"}), "is not a 'decimal'"),
         (JSONResponse(BONNE | {"ouverte": "2026-01-31T08:00:00"}), "is not a 'date-time'"),
+        (JSONResponse(BONNE | {"ouvre": "08:00:00"}), "is not a 'time-local'"),
+        (JSONResponse(BONNE | {"ouvre": "25:00"}), "is not a 'time-local'"),
+        (JSONResponse(BONNE | {"seance": "2026-01-31 08:00"}), "is not a 'date-time-local'"),
+        (JSONResponse(BONNE | {"seance": "2026-02-30T08:00"}), "is not a 'date-time-local'"),
         (JSONResponse(BONNE | {"voisine": {}}), r"à « \$.voisine »"),
         (JSONResponse(BONNE, status_code=202), "les réponses prévues sont 200, default"),
         (PlainTextResponse("Erreur", status_code=500), "son type est « text/plain »"),

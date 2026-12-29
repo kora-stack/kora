@@ -4,7 +4,7 @@ import contextlib
 import re
 from collections.abc import Generator
 from contextvars import ContextVar
-from datetime import date
+from datetime import date, datetime, time
 from decimal import Decimal
 from functools import cache
 from types import UnionType
@@ -12,6 +12,7 @@ from typing import Annotated, Any, Union, cast, get_args, get_origin
 
 from pydantic import (
     BaseModel,
+    NaiveDatetime,
     SerializerFunctionWrapHandler,
     ValidationInfo,
     field_validator,
@@ -22,6 +23,12 @@ from pydantic_core import PydanticCustomError
 # Seuls les chiffres 0 à 9 : « \d » accepterait ceux des autres écritures.
 SOMME = re.compile(r"-?[0-9]+(\.[0-9]+)?")
 JOUR = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# À la minute, et sans fuseau : c'est l'heure du lieu. Un programme écrit souvent « :00 » à la fin.
+HEURE = re.compile(r"[0-9]{2}:[0-9]{2}(:00)?")
+JOUR_ET_HEURE = re.compile(rf"{JOUR.pattern}T{HEURE.pattern}")
+
+_ECRITURES = {time: "HH:MM", NaiveDatetime: "AAAA-MM-JJTHH:MM"}
+"""Pour chaque genre d'heure, son écriture dans le JSON. L'API la rend sans les secondes."""
 
 DROIT_DU_CHAMP = "x-droit"
 """Ce qui réserve un champ, dans un contrat : le droit qu'il faut pour le voir."""
@@ -69,7 +76,8 @@ class Forme(BaseModel):
     somme écrite comme un nombre JSON, déjà arrondie par sa lecture. Ce que l'API
     enregistrerait ne serait alors pas ce qui a été envoyé.
 
-    Le code Python donne ses propres valeurs (`Decimal`, `date`), qui passent telles quelles.
+    Le code Python donne ses propres valeurs (`Decimal`, `date`, `time`), qui passent telles
+    quelles.
 
     Un champ que le contrat réserve à un droit (« x-droit ») est vide dans la réponse à qui ne l'a
     pas. C'est fait ici, en écrivant le JSON : aucune route ne peut l'oublier.
@@ -78,7 +86,7 @@ class Forme(BaseModel):
     # Sans type de retour : Pydantic en ferait la forme annoncée de toutes les réponses.
     @model_serializer(mode="wrap", when_used="json")
     def _cacher_les_champs_reserves(self, ecrire: SerializerFunctionWrapHandler):  # noqa: ANN202
-        """Écrit l'objet, sans les valeurs que la personne ne peut pas voir.
+        """Écrit l'objet, sans les valeurs que la personne ne peut pas voir ni les secondes.
 
         Args:
             ecrire: L'écriture ordinaire.
@@ -87,6 +95,9 @@ class Forme(BaseModel):
             L'objet, prêt pour le JSON.
         """
         rendu: dict[str, Any] = ecrire(self)
+        for nom, longueur in _heures(type(self)):
+            if isinstance(heure := rendu.get(nom), str):
+                rendu[nom] = heure[:longueur]
         ouverts = _OUVERTS.get()
         if ouverts is not None:
             for nom, droit in champs_reserves(type(self)):
@@ -97,7 +108,7 @@ class Forme(BaseModel):
     @field_validator("*", mode="before")
     @classmethod
     def _exiger_l_ecriture_du_contrat(cls, valeur: object, champ: ValidationInfo) -> object:
-        """Contrôle l'écriture d'une somme, d'une date, d'un entier ou d'un oui-non.
+        """Contrôle l'écriture d'une somme, d'une date, d'une heure, d'un entier ou d'un oui-non.
 
         Args:
             valeur: Ce qui a été reçu.
@@ -115,6 +126,10 @@ class Forme(BaseModel):
         refus = None
         if Decimal in admis and not isinstance(valeur, Decimal):
             refus = None if _suit(SOMME, valeur) else "decimal_parsing"
+        elif time in admis and not isinstance(valeur, time):
+            refus = None if _suit(HEURE, valeur) else "time_parsing"
+        elif NaiveDatetime in admis and not isinstance(valeur, datetime):
+            refus = None if _suit(JOUR_ET_HEURE, valeur) else "datetime_parsing"
         elif date in admis and not isinstance(valeur, date):
             refus = None if _suit(JOUR, valeur) else "date_parsing"
         elif int in admis and isinstance(valeur, bool | str):
@@ -125,6 +140,26 @@ class Forme(BaseModel):
             # Le genre choisit la phrase, dans app/erreurs.py.
             raise PydanticCustomError(refus, "Écriture refusée par le contrat.")
         return valeur
+
+
+@cache
+def _heures(forme: type[Forme]) -> tuple[tuple[str, int], ...]:
+    """Donne les champs d'une forme qui portent une heure du lieu.
+
+    Args:
+        forme: La forme, tirée d'un contrat.
+
+    Returns:
+        Le nom de chacun dans le code et dans le JSON, s'ils diffèrent, avec la longueur de ce
+        qu'il écrit.
+    """
+    return tuple(
+        (ecrit, len(ecriture))
+        for nom, champ in forme.model_fields.items()
+        for genre, ecriture in _ECRITURES.items()
+        if genre in genres(champ.annotation)
+        for ecrit in {nom, champ.alias or nom}
+    )
 
 
 @cache

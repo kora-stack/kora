@@ -6,15 +6,16 @@ Les fichiers sont relus ici par un autre logiciel que celui qui les écrit.
 import io
 import zipfile
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime, time
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
 import pytest
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, NaiveDatetime
 
 from app.forme import Forme, ouvrir_les_champs, tous_les_champs
+from app.tableur.cases import choisir_la_lecture
 from app.tableur.classeur import Classeur, Colonne, Lignes
 from tests.tableur import relire
 
@@ -282,3 +283,35 @@ def test_un_groupe_de_lignes_reserve_n_a_pas_de_feuille() -> None:
         assert list(relire(classeur.ecrire(seances))) == ["Séances"]
         ouvrir_les_champs(frozenset({"seances.billets"}))
         assert len(relire(classeur.ecrire(seances))["Billets"]) == 2
+
+
+class Consultation(Forme):
+    """Une consultation : ses heures sont celles du lieu."""
+
+    debut: NaiveDatetime
+    duree: time | None = None
+
+
+def test_une_heure_reste_une_heure_dans_excel() -> None:
+    classeur = Classeur(
+        "Consultations", Consultation, (Colonne("Début", "debut"), Colonne("Durée", "duree"))
+    )
+    debuts = [
+        datetime(2026, 3, 12, 20, 30),  # noqa: DTZ001
+        # Excel ne distingue pas minuit d'une date seule : l'heure s'écrit alors en lettres.
+        datetime(2026, 3, 12),  # noqa: DTZ001
+        datetime(1857, 4, 15, 8, 5),  # noqa: DTZ001
+    ]
+    consultations = [Consultation(debut=debut, duree=time(0, 45)) for debut in debuts]
+    lignes = relire(classeur.ecrire(consultations))["Consultations"][1:]
+    assert [ligne[2] for ligne in lignes] == [time(0, 45)] * 3
+    lus = [ligne[1] for ligne in lignes]
+    assert lus[0] == debuts[0]
+    assert [str(lu).replace("\u00a0", " ") for lu in lus[1:]] == [
+        "12/03/2026 à 0 h 00",
+        "15/04/1857 à 8 h 05",
+    ]
+    # Ce qui s'exporte se relit.
+    lire = choisir_la_lecture({NaiveDatetime}, {})
+    assert lire is not None
+    assert [lire(lu) for lu in lus] == debuts

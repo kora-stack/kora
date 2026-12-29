@@ -10,7 +10,7 @@ import re
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from functools import cache
 from pathlib import Path
@@ -63,6 +63,8 @@ class Mots:
                 return valeur.strftime("%d/%m/%Y %H:%M") + (" UTC" if valeur.tzinfo else "")
             case date():
                 return valeur.strftime("%d/%m/%Y")
+            case time():
+                return valeur.strftime("%H:%M:%S" if valeur.second else "%H:%M")
             case int() | Decimal():
                 # L'espace est insécable : un nombre ne se coupe pas en fin de ligne.
                 return f"{valeur:,}".replace(",", "\u00a0").replace(".", ",")

@@ -245,11 +245,16 @@ def choisir[T](mot: str, connus: Mapping[str, T], *, conseil: str = "") -> T:
     return connus[mot]
 
 
+JOUR_ET_HEURE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}"
+"""Une date avec son heure, telle que l'API la reçoit."""
+
+
 def lire(texte: str, exemple: object, noms: Mapping[str, str] | None = None) -> object:
     """Lit une valeur écrite comme à l'écran, et la rend comme la page l'envoie.
 
     Args:
-        texte: La valeur du scénario, comme « 1 250,50 », « 31/01/2026 » ou « oui ».
+        texte: La valeur du scénario, comme « 1 250,50 », « 31/01/2026 », « 14 h 30 » ou
+            « oui ».
         exemple: Une bonne valeur du même champ, qui dit son genre.
         noms: Pour un choix, le code de chaque valeur, par son nom à l'écran.
 
@@ -276,6 +281,13 @@ def lire(texte: str, exemple: object, noms: Mapping[str, str] | None = None) -> 
             return datetime.strptime(texte, "%d/%m/%Y").date().isoformat()  # noqa: DTZ007
         except ValueError:
             return texte
+    if re.fullmatch(JOUR_ET_HEURE, str(exemple)):
+        jour, _, heure = re.sub(r"\s+(à\s+)?", " ", texte, count=1).partition(" ")
+        ecrit = f"{lire(jour, '2026-01-31')}T{lire(heure, '08:00')}"
+        return ecrit if re.fullmatch(JOUR_ET_HEURE, ecrit) else texte
+    if re.fullmatch(r"[0-9]{2}:[0-9]{2}", str(exemple)):
+        heure = re.fullmatch(r"([01]?[0-9]|2[0-3])(?::([0-5][0-9])|h([0-5][0-9])?)", nombre)
+        return texte if heure is None else f"{heure[1]:0>2}:{heure[2] or heure[3] or '00'}"
     return texte
 
 

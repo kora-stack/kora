@@ -60,6 +60,8 @@ const FACTURES: TableDuJournal = {
     montant: ["Montant", "argent"],
     nombre: ["Nombre", "entier"],
     jour: ["Jour", "date"],
+    ouvre: ["Ouvre à", "heure"],
+    seance: ["Séance", "date-heure"],
     vue: ["Vue le", "moment"],
     payee: ["Payée", "oui-non"],
     technique: null,
@@ -187,6 +189,8 @@ describe("detailler", () => {
       montant: "1234567.50",
       nombre: "1200",
       jour: "2026-01-31",
+      ouvre: "14:30:00",
+      seance: "2026-03-12T20:30:00",
       vue: "2026-01-31T10:00:00Z",
       payee: "true",
       technique: "x",
@@ -204,6 +208,8 @@ describe("detailler", () => {
       "Montant",
       "Nombre",
       "Jour",
+      "Ouvre à",
+      "Séance",
       "Vue le",
       "Payée",
       "parti",
@@ -211,6 +217,9 @@ describe("detailler", () => {
     expect(lus).toMatchObject({ Client: "Clinique", Statut: "Envoyée", Payée: "oui" });
     expect(lus.Montant?.replace(/\s/g, " ")).toContain("1 234 567,50");
     expect(lus.Jour).toBe("31/01/2026");
+    // La base écrit aussi les secondes : personne ne les a saisies, elles ne se montrent pas.
+    expect(lus["Ouvre à"]).toBe("14\u00a0h\u00a030");
+    expect(lus.Séance).toBe("12/03/2026 à 20\u00a0h\u00a030");
     // Une colonne que le module n'a plus garde son nom : rien ne se perd.
     expect(lus.parti).toBe("gardé");
   });

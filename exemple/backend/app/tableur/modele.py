@@ -5,11 +5,12 @@ Un fichier déjà fait convient aussi, s'il porte les mêmes titres.
 """
 
 import io
-from collections.abc import Iterable
-from datetime import date
+from collections.abc import Iterable, Mapping
+from datetime import date, time
 from decimal import Decimal
 from typing import Any, cast
 
+from pydantic import NaiveDatetime
 from xlsxwriter import Workbook  # pyright: ignore[reportMissingTypeStubs]
 from xlsxwriter.worksheet import Worksheet  # pyright: ignore[reportMissingTypeStubs]
 
@@ -20,7 +21,14 @@ from app.tableur.importation import LIGNES_MAXIMALES, Entree, Import, Table
 _LARGEUR = 18
 _LARGEURS_DE_L_AIDE = (22, 26, 14, 70)
 _OUI_NON = ("Oui", "Non")
-_FORMATS = {date: "dd/mm/yyyy", int: "0", Decimal: "#,##0.00", str: "@"}
+_FORMATS: Mapping[object, str] = {
+    date: "dd/mm/yyyy",
+    NaiveDatetime: "dd/mm/yyyy hh:mm",
+    time: "hh:mm",
+    int: "0",
+    Decimal: "#,##0.00",
+    str: "@",
+}
 
 
 def ecrire_le_modele[Saisie: Forme](attendu: Import[Saisie]) -> bytes:
@@ -196,9 +204,11 @@ def _conseiller(entree: Entree) -> str:
         return "Le nom d'un élément qui existe déjà, écrit comme à la page."
     if choix := _lister(entree):
         return f"Un choix : {', '.join(choix)}."
-    conseils: Iterable[tuple[type, str]] = (
+    conseils: Iterable[tuple[object, str]] = (
         (int, "Un nombre entier, comme 12."),
         (Decimal, "Un nombre, sans unité, comme 1250,50."),
         (date, "Une date, comme 31/12/2026."),
+        (NaiveDatetime, "Une date avec son heure, comme 31/12/2026 20:30."),
+        (time, "Une heure, comme 14:30."),
     )
     return next((conseil for genre, conseil in conseils if genre in entree.admis), "Un texte.")

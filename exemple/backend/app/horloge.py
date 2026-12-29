@@ -52,6 +52,60 @@ def moment(jour: date, heure: int, minute: int = 0) -> datetime:
     return datetime.combine(jour, time(heure, minute), _lieu).astimezone(UTC)
 
 
+def depuis_le_lieu(heure: datetime) -> datetime:
+    """Donne le moment exact d'une date avec son heure, telle qu'une personne l'a saisie.
+
+    Un champ « date-heure » garde ce qu'une horloge du lieu montre, sans fuseau : « 12/03/2026 à
+    20 h 30 ». Pour la comparer à maintenant, ou lancer un travail une heure avant, il faut le
+    moment.
+
+    Args:
+        heure: La date et l'heure, sans fuseau.
+
+    Returns:
+        Le moment, en UTC, selon le réglage « application.fuseau ». Une heure vécue deux fois, la
+        nuit où les horloges reculent, vaut la première.
+
+    Raises:
+        OverflowError: Le moment sort du calendrier, en l'an 1 ou en 9999. Une valeur passée par
+            « Controle.date_heure » n'y est jamais.
+
+    Example:
+        Savoir si une séance a commencé::
+
+            commencee = horloge.depuis_le_lieu(seance.debut) <= horloge.maintenant()
+    """
+    return heure.replace(tzinfo=_lieu, fold=0).astimezone(UTC)
+
+
+def existe_au_lieu(heure: datetime) -> bool:
+    """Dit si une horloge du lieu montre cette heure, ce jour-là.
+
+    À Paris, le 29 mars 2026, elle passe de 2 h à 3 h : 2 h 30 n'existe pas.
+
+    Args:
+        heure: La date et l'heure, sans fuseau.
+
+    Returns:
+        Faux si les horloges avancent et sautent cette heure.
+    """
+    avant, apres = (heure.replace(tzinfo=_lieu, fold=pli).utcoffset() for pli in (0, 1))
+    # Dans le trou, le premier décalage est celui d'avant : il est plus petit que le suivant.
+    return avant is None or apres is None or avant >= apres
+
+
+def ecrire_l_heure(heure: time | datetime) -> str:
+    """Écrit une heure comme les pages la montrent.
+
+    Args:
+        heure: L'heure, seule ou avec sa date.
+
+    Returns:
+        Par exemple « 14 h 30 ». Ses espaces sont insécables : elle ne se coupe pas en fin de ligne.
+    """
+    return f"{heure.hour}\u00a0h\u00a0{heure.minute:02}"
+
+
 def au_lieu(instant: datetime) -> datetime:
     """Donne un moment comme une horloge du lieu le montre.
 

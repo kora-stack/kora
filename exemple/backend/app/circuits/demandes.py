@@ -10,7 +10,7 @@ Elles agissent pour la personne de la session (« agir_pour »). Les droits d'un
 import contextlib
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Literal, cast
 from uuid import UUID
@@ -19,6 +19,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import horloge
 from app.base.evenements import Evenement, Geste
 from app.base.modeles import Jetable
 from app.base.tables import COMPTE
@@ -296,7 +297,7 @@ def ecrire_le_nom(valeur: object) -> str:
     """Écrit le nom d'un élément comme le font les pages, pour la liste et le journal.
 
     Args:
-        valeur: Ce qui le nomme : un texte, une date, une somme ou un nombre.
+        valeur: Ce qui le nomme : un texte, une date, une heure, une somme ou un nombre.
 
     Returns:
         Le texte à montrer.
@@ -307,6 +308,10 @@ def ecrire_le_nom(valeur: object) -> str:
             ecrire_le_nom(date(2026, 1, 31))  # « 31/01/2026 »
     """
     match valeur:
+        case datetime():
+            return f"{ecrire_le_nom(valeur.date())} à {horloge.ecrire_l_heure(valeur)}"
+        case time():
+            return horloge.ecrire_l_heure(valeur)
         case date():
             return "/".join(reversed(valeur.isoformat().split("-")))
         case int() | Decimal():

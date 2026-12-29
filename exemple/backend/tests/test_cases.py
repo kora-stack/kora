@@ -5,6 +5,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 import pytest
+from pydantic import NaiveDatetime
 
 from app.tableur.cases import CaseRefuseeError, choisir_la_lecture, est_vide, simplifier
 
@@ -64,6 +65,18 @@ def lire(genre: object, case: object) -> object:
         (date, "31/12/2026", date(2026, 12, 31)),
         (date, "3/4/2026", date(2026, 4, 3)),
         (date, "2026-12-31", date(2026, 12, 31)),
+        (time, time(14, 30), time(14, 30)),
+        (time, time(14, 29, 59, 942000), time(14, 30)),
+        (time, timedelta(hours=14, minutes=30), time(14, 30)),
+        (time, "14:30", time(14, 30)),
+        (time, "14h30", time(14, 30)),
+        (time, "8 h", time(8)),
+        (time, "14\u00a0h\u00a030", time(14, 30)),
+        (NaiveDatetime, datetime(2026, 3, 12, 20, 30), datetime(2026, 3, 12, 20, 30)),  # noqa: DTZ001
+        (NaiveDatetime, "12/03/2026 20:30", datetime(2026, 3, 12, 20, 30)),  # noqa: DTZ001
+        (NaiveDatetime, "12/03/2026 à 20 h 30", datetime(2026, 3, 12, 20, 30)),  # noqa: DTZ001
+        (NaiveDatetime, "12/03/2026 à 0 h 00", datetime(2026, 3, 12)),  # noqa: DTZ001
+        (NaiveDatetime, "2026-03-12T20:30", datetime(2026, 3, 12, 20, 30)),  # noqa: DTZ001
         (bool, "OUI", True),
         (bool, "non", False),
         (bool, True, True),
@@ -98,6 +111,19 @@ def test_lit_ce_qui_se_comprend(genre: object, case: object, valeur: object) -> 
         (date, 46000.0, "31/12/2026"),
         (date, "31/02/2026", "calendrier"),
         (date, "31/12/26", "31/12/2026"),
+        (time, "25:00", "n'existe pas"),
+        (time, "midi", "14:30"),
+        (time, 0.5, "14:30"),
+        (time, time(14, 30, 15), "sans les secondes"),
+        (time, timedelta(hours=30), "14:30"),
+        (time, datetime(2026, 1, 5, 20, 30), "sans date"),  # noqa: DTZ001
+        (NaiveDatetime, date(2026, 3, 12), "heure manque"),
+        (NaiveDatetime, "12/03/2026", "heure manque"),
+        (NaiveDatetime, "31/02/2026 20:30", "calendrier"),
+        (NaiveDatetime, "12/03/2026 25:00", "n'existe pas"),
+        (NaiveDatetime, "demain", "31/12/2026 20:30"),
+        (NaiveDatetime, datetime(2026, 3, 12, 20, 30, 15), "sans les secondes"),  # noqa: DTZ001
+        (NaiveDatetime, datetime.max, "sans les secondes"),  # noqa: DTZ901
         (date, datetime(2026, 1, 5, 20, 30), "sans heure"),  # noqa: DTZ001
         (bool, "peut-être", "Oui ou Non"),
         (bool, 1.0, "Oui ou Non"),

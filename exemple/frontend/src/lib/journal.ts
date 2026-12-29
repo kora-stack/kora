@@ -4,7 +4,14 @@
  * La base garde des colonnes et des codes : « montant », « envoyee ». Une personne lit « Montant »
  * et « Envoyée ». Chaque module donne ces mots dans son fichier journal.ts.
  */
-import { montrerArgent, montrerDate, montrerEntier, montrerMoment } from "@/lib/champs";
+import {
+  montrerArgent,
+  montrerDate,
+  montrerDateHeure,
+  montrerEntier,
+  montrerHeure,
+  montrerMoment,
+} from "@/lib/champs";
 import type { LigneDuJournal } from "@/contrats/journal";
 
 /** Comment une valeur se montre : son genre, ou le nom de chaque valeur d'une liste. */
@@ -14,6 +21,8 @@ export type Montre =
   | "argent"
   | "argent-ou-texte"
   | "date"
+  | "heure"
+  | "date-heure"
   | "moment"
   | "oui-non"
   | "lien"
@@ -93,6 +102,10 @@ function montrer(
       return montrerEntier(Number(valeur));
     case "date":
       return montrerDate(valeur);
+    case "heure":
+      return montrerHeure(valeur);
+    case "date-heure":
+      return montrerDateHeure(valeur);
     case "moment":
       return montrerMoment(valeur);
     case "oui-non":

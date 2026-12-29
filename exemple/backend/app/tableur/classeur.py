@@ -18,7 +18,7 @@ Example:
 import io
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, time
 from decimal import Decimal
 from enum import Enum
 from typing import Any, cast, get_args, get_origin
@@ -27,6 +27,7 @@ from xlsxwriter import Workbook  # pyright: ignore[reportMissingTypeStubs]
 from xlsxwriter.format import Format  # pyright: ignore[reportMissingTypeStubs]
 from xlsxwriter.worksheet import Worksheet  # pyright: ignore[reportMissingTypeStubs]
 
+from app import horloge
 from app.forme import Forme, champs_caches
 
 NUMERO = "N°"
@@ -220,6 +221,10 @@ class _Feuille:
         self._protege: Format = classeur.add_format({"quote_prefix": True})
         self._numero: Format = classeur.add_format({"align": "left"})
         self._jour: Format = classeur.add_format({"num_format": "dd/mm/yyyy", "align": "left"})
+        self._jour_et_heure: Format = classeur.add_format(
+            {"num_format": "dd/mm/yyyy hh:mm", "align": "left"}
+        )
+        self._heure: Format = classeur.add_format({"num_format": "hh:mm", "align": "left"})
         self._entier: Format = classeur.add_format({"num_format": "#,##0", **_A_DROITE})
         self._somme: Format = classeur.add_format({"num_format": "#,##0.00", **_A_DROITE})
         self._largeurs = [len(titre) for titre in titres]
@@ -287,6 +292,17 @@ class _Feuille:
                 # Excel ne garde que quinze chiffres, et une somme du contrat en a quatorze au plus.
                 self._feuille.write_number(rang, colonne, float(valeur), somme or self._entier)
                 longueur = len(f"{valeur:_.2f}")
+            case datetime() if valeur.date() >= _PREMIER_JOUR and valeur.time() != time():
+                self._feuille.write_datetime(rang, colonne, valeur, self._jour_et_heure)
+                longueur = 16
+            case datetime():
+                # Minuit : Excel n'y verrait qu'une date, et l'import dirait que l'heure manque.
+                texte = _en_texte(valeur)
+                self._feuille.write_string(rang, colonne, texte)
+                longueur = len(texte)
+            case time():
+                self._feuille.write_datetime(rang, colonne, cast("Any", valeur), self._heure)
+                longueur = 5
             case date() if valeur >= _PREMIER_JOUR:
                 self._feuille.write_datetime(rang, colonne, cast("Any", valeur), self._jour)
                 longueur = 10
@@ -307,6 +323,8 @@ def _en_texte(valeur: object) -> str:
     Returns:
         Le texte, qui finit par « (coupé) » s'il ne tenait pas.
     """
+    if isinstance(valeur, datetime):
+        return f"{_en_texte(valeur.date())} à {horloge.ecrire_l_heure(valeur)}"
     if isinstance(valeur, date):
         # « %Y » n'écrit pas toujours quatre chiffres.
         return f"{valeur:%d/%m}/{valeur.year:04}"

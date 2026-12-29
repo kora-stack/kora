@@ -6,6 +6,7 @@ import time
 from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
+from datetime import time as heure
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
@@ -176,6 +177,8 @@ def imprimer(
         (Decimal("1E+3"), "1 000"),
         (date(2026, 1, 5), "05/01/2026"),
         (date(1, 1, 5), "05/01/0001"),
+        (heure(8, 5), "8 h 05"),
+        (datetime(2026, 3, 12, 20, 30), "12/03/2026 à 20 h 30"),  # noqa: DTZ001
         (" Awa\0 Koné ", "Awa Koné"),
     ],
 )

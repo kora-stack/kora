@@ -6,8 +6,11 @@ d'un module s'en sert, et ses tests n'ont besoin de rien.
 """
 
 import unicodedata
+from datetime import date, datetime
 from decimal import Decimal
 from typing import overload
+
+from app import horloge
 
 CENTIME = Decimal("0.01")
 LIMITE = Decimal(10) ** 12
@@ -164,6 +167,32 @@ class Controle:
         if arrondie != valeur:
             self.refuser(champ, "2 chiffres au plus après la virgule.")
         return arrondie
+
+    @overload
+    def date_heure(self, champ: str, valeur: datetime) -> datetime: ...
+    @overload
+    def date_heure(self, champ: str, valeur: datetime | None) -> datetime | None: ...
+    def date_heure(self, champ: str, valeur: datetime | None) -> datetime | None:
+        """Contrôle une date avec son heure : une horloge du lieu doit pouvoir la montrer.
+
+        Là où l'heure change au printemps, une heure manque cette nuit-là. Le premier et le
+        dernier jour du calendrier, en l'an 1 et en 9999, sont refusés : rien ne se calcule à partir
+        d'eux.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi, sans fuseau, ou None si le champ est facultatif.
+
+        Returns:
+            La même valeur.
+        """
+        if valeur is not None and valeur.date() in (date.min, date.max):
+            # Une addition ou un changement de fuseau sortirait du calendrier, et la base écrit le
+            # tout premier instant « -infinity ».
+            self.refuser(champ, "Cette date est trop loin : vérifiez l'année.")
+        elif valeur is not None and not horloge.existe_au_lieu(valeur):
+            self.refuser(champ, "Cette heure n'existe pas : cette nuit-là, les horloges avancent.")
+        return valeur
 
     def finir(self) -> None:
         """Termine le contrôle.

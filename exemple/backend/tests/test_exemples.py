@@ -179,3 +179,12 @@ def test_une_marge_est_plus_petite_que_son_montant() -> None:
     for rang in range(1, 41):
         element = tirage.element_numero(rang, champs, {})
         assert 0 < Decimal(str(element["marge"])) < Decimal(str(element["montant"])) / 2
+
+
+def test_une_heure_est_celle_d_un_lieu_ouvert() -> None:
+    heures = [str(v) for v in valeurs(Champ("x", "Heure", "heure"))]
+    assert all(re.fullmatch(r"(0[89]|1[0-8]):(00|15|30|45)", heure) for heure in heures)
+    for valeur in valeurs(Champ("x", "Rendez-vous", "date-heure")):
+        jour, _, heure = str(valeur).partition("T")
+        assert JOUR - datetime.timedelta(days=90) <= datetime.date.fromisoformat(jour) <= JOUR
+        assert re.fullmatch(r"[0-9]{2}:[0-9]{2}", heure)

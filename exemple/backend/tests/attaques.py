@@ -263,6 +263,8 @@ def _texte(forme: Mapping[str, Any]) -> str:
         "date": "2026-01-31",
         "time": "08:00:00Z",
         "date-time": "2026-01-31T08:00:00Z",
+        "time-local": "08:00",
+        "date-time-local": "2026-01-31T08:00",
         "decimal": "1.50",
         "email": "awa@exemple.ci",
         "uri": "https://exemple.ci/",

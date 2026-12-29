@@ -1,7 +1,7 @@
 """Route /api/etat et conformité au contrat."""
 
 import re
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, cast
 
@@ -9,7 +9,7 @@ import pytest
 import yaml
 from fastapi import Body, FastAPI
 from fastapi.testclient import TestClient
-from pydantic import Field
+from pydantic import Field, NaiveDatetime
 
 from app.contrats.systeme import Etat, EtatDeLaBase
 from app.principal import creer_api
@@ -91,6 +91,9 @@ def _reecrire(forme: dict[str, object]) -> dict[str, object]:
                 for seul in genres
             ]
         }
+    if genre == "string" and str(forme.get("format")).endswith("time-local"):
+        # Le contrat dit que l'heure est celle du lieu. FastAPI ne connaît que « time ».
+        return forme | {"format": str(forme["format"]).removesuffix("-local")}
     if genre == "string" and forme.get("format") == "decimal":
         # FastAPI n'annonce qu'un texte pour une somme d'argent qu'il rend.
         return {"type": "string"}
@@ -155,6 +158,8 @@ def routes(document: dict[str, Any]) -> dict[str, Any]:
         (str | None, {"type": ["string", "null"]}),
         (Annotated[str | None, Field(max_length=9)], {"type": ["string", "null"], "maxLength": 9}),
         (date | None, {"type": ["string", "null"], "format": "date"}),
+        (time | None, {"type": ["string", "null"], "format": "time-local"}),
+        (NaiveDatetime, {"type": "string", "format": "date-time-local"}),
         (Decimal, {"type": "string", "format": "decimal"}),
         (Decimal | None, {"type": ["string", "null"], "format": "decimal"}),
     ],

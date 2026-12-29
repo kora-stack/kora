@@ -5,7 +5,9 @@ import {
   lireSaisie,
   montrerArgent,
   montrerDate,
+  montrerDateHeure,
   montrerEntier,
+  montrerHeure,
   montrerMoment,
   montrerSuivi,
 } from "@/lib/champs";
@@ -143,6 +145,41 @@ describe("lireSaisie", () => {
   });
 });
 
+describe("une heure", () => {
+  it("se lit à la minute, à l'heure du lieu", () => {
+    const forme = { ouvre: "heure", seance: "date-heure" } as const;
+    expect(lireSaisie({ ouvre: "14:30", seance: "2026-03-12T20:30" }, forme)).toEqual({
+      ouvre: "14:30",
+      seance: "2026-03-12T20:30",
+    });
+    // Certains navigateurs ajoutent les secondes.
+    expect(lireSaisie({ ouvre: "14:30:00", seance: "2026-03-12T20:30:00" }, forme)).toEqual({
+      ouvre: "14:30",
+      seance: "2026-03-12T20:30",
+    });
+  });
+
+  it("peut rester vide si elle est facultative, et se tape à la main sans sélecteur", () => {
+    expect(
+      lireSaisie({ ouvre: "", seance: " " }, { ouvre: "heure?", seance: "date-heure?" }),
+    ).toEqual({ ouvre: null, seance: null });
+    expect(
+      refuses(() => lireSaisie({ ouvre: "" }, { ouvre: "heure", seance: "date-heure" })),
+    ).toEqual({
+      "body.ouvre": "Ce champ est obligatoire.",
+      "body.seance": "Ce champ est obligatoire.",
+    });
+    expect(
+      refuses(() =>
+        lireSaisie({ ouvre: "midi", seance: "demain" }, { ouvre: "heure", seance: "date-heure" }),
+      ),
+    ).toEqual({
+      "body.ouvre": "Écrivez une heure, comme 14:30.",
+      "body.seance": "Écrivez une date et son heure, comme 2026-12-31T20:30.",
+    });
+  });
+});
+
 describe("montrer", () => {
   it.each([
     ["0.00", "0"],
@@ -155,6 +192,14 @@ describe("montrer", () => {
     ["12", "12"],
   ])("la somme %s", (somme, texte) => {
     expect(montrerArgent(somme)).toBe(texte);
+  });
+
+  it("une heure, seule ou avec sa date", () => {
+    expect(montrerHeure("14:30")).toBe("14\u00a0h\u00a030");
+    // La base écrit aussi les secondes : le journal montre la même chose que la page.
+    expect(montrerHeure("08:05:00")).toBe("8\u00a0h\u00a005");
+    expect(montrerDateHeure("2026-03-12T20:30")).toBe("12/03/2026 à 20\u00a0h\u00a030");
+    expect(montrerDateHeure("2026-03-12 00:05:00")).toBe("12/03/2026 à 0\u00a0h\u00a005");
   });
 
   it("un nombre entier et une date", () => {

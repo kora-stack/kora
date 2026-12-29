@@ -1,11 +1,14 @@
 """Contrôle de ce qu'une personne a saisi, sans base ni web."""
 
+from datetime import datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app import horloge
 from app.contrats.commun import Probleme
 from app.saisie import Controle, SaisieRefuseeError
 
@@ -142,3 +145,25 @@ def test_l_api_nomme_chaque_champ_refuse(api: FastAPI, client: TestClient) -> No
         ("body.numero", "Ce champ est obligatoire."),
         ("body.echeance", "Cette date est passée."),
     ]
+
+
+def test_une_heure_qui_n_existe_pas_ce_jour_la_est_refusee(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(horloge, "_lieu", ZoneInfo("Europe/Paris"))
+    controle = Controle()
+    seance = datetime(2026, 3, 12, 20, 30)  # noqa: DTZ001
+    assert controle.date_heure("seance", seance) == seance
+    assert controle.date_heure("seance", None) is None
+    controle.finir()
+    controle.date_heure("seance", datetime(2026, 3, 29, 2, 30))  # noqa: DTZ001
+    with pytest.raises(SaisieRefuseeError) as refus:
+        controle.finir()
+    assert "horloges avancent" in refus.value.refus["seance"]
+
+
+@pytest.mark.parametrize("bout", [datetime.min, datetime(9999, 12, 31, 23, 30)])  # noqa: DTZ001, DTZ901
+def test_une_date_au_bout_du_calendrier_est_refusee(bout: datetime) -> None:
+    controle = Controle()
+    controle.date_heure("seance", bout)
+    with pytest.raises(SaisieRefuseeError) as refus:
+        controle.finir()
+    assert "vérifiez l'année" in refus.value.refus["seance"]

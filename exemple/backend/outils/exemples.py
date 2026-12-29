@@ -227,6 +227,10 @@ class Tirage:
                 return f"{self._argent(dit)}.00"
             case "date":
                 return self._date(dit, debut).isoformat()
+            case "heure":
+                return self._heure()
+            case "date-heure":
+                return f"{self._date(dit, debut).isoformat()}T{self._heure()}"
             case "oui-non":
                 return hasard.random() < 0.6
             case "choix":
@@ -316,6 +320,14 @@ class Tirage:
         if re.search(r"echeance|limite|\bfin\b|expir|livraison|retour|prochain", dit):
             return debut + datetime.timedelta(days=self._hasard.choice((15, 30, 45, 60)))
         return debut
+
+    def _heure(self) -> str:
+        """Choisit une heure, celle d'un lieu ouvert.
+
+        Returns:
+            Un quart d'heure rond, entre 8 h et 18 h 45, comme « 14:30 ».
+        """
+        return f"{self._hasard.randint(8, 18):02}:{self._hasard.choice((0, 15, 30, 45)):02}"
 
     def _texte(self, champ: Champ, dit: str, rang: int, personne: str, annee: int) -> str:
         """Choisit un texte d'une ligne.

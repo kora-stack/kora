@@ -11,12 +11,17 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 
+from pydantic import NaiveDatetime
+
 from app.saisie import normaliser
 
 OBLIGATOIRE = "Cette case est obligatoire."
 _ENTIER = "Un nombre entier est attendu, comme 12."
 _NOMBRE = "Un nombre est attendu, sans unité, comme 1250,50."
 _DATE = "Une date est attendue, comme 31/12/2026."
+_HEURE = "Une heure est attendue, comme 14:30."
+_JOUR_ET_HEURE = "Une date avec son heure est attendue, comme 31/12/2026 20:30."
+_SANS_SECONDES = "Une heure sans les secondes est attendue, comme 14:30."
 _OUI_NON = "Écrivez Oui ou Non."
 _CHOIX_MONTRES = 10
 
@@ -27,6 +32,10 @@ _SOMME = re.compile(r"-?[0-9]+([.,][0-9]+)?")
 _ENTIER_ECRIT = re.compile(r"-?[0-9]{1,30}")
 _JOUR_FRANCAIS = re.compile(r"([0-9]{1,2})[/.-]([0-9]{1,2})[/.-]([0-9]{4})")
 _JOUR_DU_CONTRAT = re.compile(r"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})")
+# « 14:30 », « 14h30 », « 14 h 30 » ou « 8 h ». Des secondes à zéro ne disent rien de plus.
+_HEURE_ECRITE = re.compile(r"([0-9]{1,2})(?::([0-9]{2})(?::00)?|\s?[hH](?:\s?([0-9]{2}))?)")
+# Entre le jour et l'heure : une espace, « à », ou le « T » du contrat.
+_ENTRE_LES_DEUX = re.compile(r"\s+à\s+|\s+|(?<=[0-9])T(?=[0-9])")
 
 
 class CaseRefuseeError(Exception):
@@ -205,6 +214,102 @@ def lire_un_jour(case: object) -> date:
             raise CaseRefuseeError(_DATE)
 
 
+def lire_une_heure(case: object) -> time:
+    """Lit une heure, sans date.
+
+    Args:
+        case: La case.
+
+    Returns:
+        L'heure, à la minute.
+
+    Raises:
+        CaseRefuseeError: Ce n'en est pas une, ou elle porte une date ou des secondes.
+    """
+    match case:
+        case datetime():
+            raise CaseRefuseeError("Une heure sans date est attendue, comme 14:30.")
+        case time():
+            return _a_la_minute(datetime.combine(date(2000, 1, 1), case)).time()
+        case timedelta() if timedelta() <= case < timedelta(days=1):
+            # Une cellule mise en forme comme une durée.
+            return _a_la_minute(datetime(2000, 1, 1) + case).time()  # noqa: DTZ001
+        case str() if trouve := _HEURE_ECRITE.fullmatch(case.strip()):
+            heures, minutes, apres_h = trouve.groups()
+            try:
+                return time(int(heures), int(minutes or apres_h or 0))
+            except ValueError:
+                raise CaseRefuseeError(f"L'heure « {case.strip()} » n'existe pas.") from None
+        case _:
+            raise CaseRefuseeError(_HEURE)
+
+
+def lire_un_jour_et_son_heure(case: object) -> datetime:
+    """Lit une date avec son heure, celle du lieu.
+
+    Une date seule est refusée : Excel ne la distingue pas de minuit, et un rendez-vous sans heure
+    serait donné pour minuit.
+
+    Args:
+        case: La case.
+
+    Returns:
+        La date et l'heure, à la minute et sans fuseau.
+
+    Raises:
+        CaseRefuseeError: L'une des deux manque ou n'existe pas, ou l'heure porte des secondes.
+    """
+    match case:
+        case datetime():
+            return _a_la_minute(case)
+        case date():
+            raise CaseRefuseeError(_dire_que_l_heure_manque(case))
+        case str():
+            jour, *heure = _ENTRE_LES_DEUX.split(case.strip(), maxsplit=1)
+            if not (_JOUR_FRANCAIS.fullmatch(jour) or _JOUR_DU_CONTRAT.fullmatch(jour)):
+                raise CaseRefuseeError(_JOUR_ET_HEURE)
+            if not heure:
+                raise CaseRefuseeError(_dire_que_l_heure_manque(lire_un_jour(jour)))
+            return datetime.combine(lire_un_jour(jour), lire_une_heure(heure[0]))
+        case _:
+            raise CaseRefuseeError(_JOUR_ET_HEURE)
+
+
+def _dire_que_l_heure_manque(jour: date) -> str:
+    """Explique comment écrire l'heure d'une date.
+
+    Args:
+        jour: La date écrite sans elle.
+
+    Returns:
+        La phrase. Pour minuit, elle demande des lettres : Excel n'y verrait encore qu'une date.
+    """
+    ecrit = f"{jour:%d/%m}/{jour.year:04}"
+    return f"L'heure manque. Écrivez {ecrit} 20:30, ou {ecrit} à 0 h 00 pour minuit."
+
+
+def _a_la_minute(moment: datetime) -> datetime:
+    """Retire d'un moment ce qu'Excel y ajoute en le calculant.
+
+    Args:
+        moment: Le moment. 14:30 y est parfois 14:29:59,94.
+
+    Returns:
+        Le moment, à la minute.
+
+    Raises:
+        CaseRefuseeError: Il porte vraiment des secondes : les retirer changerait ce qui est écrit.
+    """
+    try:
+        juste = (moment + timedelta(milliseconds=500)).replace(microsecond=0)
+    except OverflowError:
+        # La dernière demi-seconde de l'an 9999 : aucun calendrier ne va plus loin.
+        raise CaseRefuseeError(_SANS_SECONDES) from None
+    if juste.second:
+        raise CaseRefuseeError(_SANS_SECONDES)
+    return juste
+
+
 def lire_un_oui_ou_non(case: object) -> bool:
     """Lit un oui ou un non. Une case vide n'est ni l'un ni l'autre.
 
@@ -266,6 +371,8 @@ LECTURES: Mapping[object, Callable[[object], object]] = {
     int: lire_un_entier,
     Decimal: lire_une_somme,
     date: lire_un_jour,
+    time: lire_une_heure,
+    NaiveDatetime: lire_un_jour_et_son_heure,
     str: lire_un_texte,
 }
 """Comment lire une case, d'après le type du champ dans le contrat. L'ordre compte : le premier que

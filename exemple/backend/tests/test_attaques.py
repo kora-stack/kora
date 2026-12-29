@@ -94,6 +94,8 @@ def test_un_exemple_suit_la_forme_du_contrat() -> None:
         {"type": "array", "minItems": 2, "items": {"type": "integer", "minimum": 5}},
         {"oneOf": [{"type": "string", "format": "date-time"}, {"type": "null"}]},
         {"type": "object", "required": ["a"], "properties": {"a": {"type": "boolean"}}},
+        {"type": "string", "format": "time-local"},
+        {"type": "string", "format": "date-time-local"},
         {"type": ["null", "string"]},
         {"anyOf": [{"type": "null"}, {"type": "string", "format": "date"}]},
         {"type": "integer", "exclusiveMinimum": 3, "maximum": 4},

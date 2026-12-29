@@ -71,6 +71,8 @@ _NOMBRE = "Un nombre est attendu."
 _TROP_GRAND = "Ce nombre est trop grand."
 _TROP_DE_CHIFFRES = "Ce nombre a trop de chiffres."
 _DATE = "Une date est attendue."
+_HEURE = "Une heure est attendue, comme 14:30."
+_JOUR_ET_HEURE = "Une date avec son heure est attendue."
 _OUI_NON = "Un oui ou un non est attendu."
 _IDENTIFIANT = "Un identifiant est attendu."
 _OBJET = "Un objet est attendu."
@@ -101,6 +103,12 @@ CHAMPS = {
     "date_parsing": _DATE,
     "date_from_datetime_parsing": _DATE,
     "date_from_datetime_inexact": _DATE,
+    "time_type": _HEURE,
+    "time_parsing": _HEURE,
+    "datetime_type": _JOUR_ET_HEURE,
+    "datetime_parsing": _JOUR_ET_HEURE,
+    "datetime_from_date_parsing": _JOUR_ET_HEURE,
+    "timezone_naive": "Une heure du lieu est attendue, sans fuseau.",
     "bool_type": _OUI_NON,
     "bool_parsing": _OUI_NON,
     "uuid_type": _IDENTIFIANT,

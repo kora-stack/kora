@@ -12,7 +12,7 @@ false ». Ceux que « kora module add » écrit le font.
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time
 from decimal import Decimal
 from functools import cache
 from pathlib import Path
@@ -62,6 +62,34 @@ def _est_une_heure(valeur: object) -> bool:
         Vrai si elle l'est.
     """
     return not isinstance(valeur, str) or datetime.fromisoformat(valeur).tzinfo is not None
+
+
+@FORMATS.checks("time-local", raises=ValueError)
+def _est_une_heure_du_lieu(valeur: object) -> bool:
+    """Dit si une valeur est une heure sans fuseau, à la minute, comme « 14:30 ».
+
+    Args:
+        valeur: La valeur reçue. Le genre est contrôlé ailleurs : ici, seul un texte compte.
+
+    Returns:
+        Vrai si elle l'est.
+    """
+    return not isinstance(valeur, str) or f"{time.fromisoformat(valeur):%H:%M}" == valeur
+
+
+@FORMATS.checks("date-time-local", raises=ValueError)
+def _est_un_jour_et_son_heure(valeur: object) -> bool:
+    """Dit si une valeur est une date avec une heure sans fuseau, comme « 2026-03-12T20:30 ».
+
+    Args:
+        valeur: La valeur reçue. Le genre est contrôlé ailleurs : ici, seul un texte compte.
+
+    Returns:
+        Vrai si elle l'est.
+    """
+    if not isinstance(valeur, str):
+        return True
+    return datetime.fromisoformat(valeur).isoformat(timespec="minutes") == valeur
 
 
 @dataclass(frozen=True)

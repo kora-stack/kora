@@ -626,7 +626,7 @@ def test_une_table_ecrite_a_la_main_se_cherche_aussi(scene: Scene, chef: TestCli
     trouve = chercher(chef, "fatou")
     assert (noms(trouve), trouve["absents"]) == (["Fatou a rappelé"], [])
     valeurs = {c["libelle"]: c["valeur"] for c in trouve["fiches"][0]["champs"]}
-    assert (valeurs["A"], valeurs["Details"]) == ("08:30:00", '{"lien": "tante"}')
+    assert (valeurs["A"], valeurs["Details"]) == ("08:30", '{"lien": "tante"}')
     # Vide n'est pas réservé.
     assert noms(chercher(chef, "02/01/2020")) == ["Sans nom"]
 

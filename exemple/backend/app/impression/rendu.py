@@ -12,7 +12,7 @@ import threading
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from functools import cache
 from itertools import zip_longest
@@ -41,6 +41,7 @@ from reportlab.platypus import (
     Table,
 )
 
+from app import horloge
 from app.erreurs import ProblemeError
 from app.forme import Forme, champs_caches
 from app.impression.document import (
@@ -199,6 +200,10 @@ def ecrire_la_valeur(valeur: object, *, centimes: bool = False) -> str:
             # « abs » : zéro peut porter un signe, et s'écrirait « -0 ».
             ecrit = f"{valeur if valeur else abs(valeur):,.{decimales}f}"
             return ecrit.replace(",", _ESPACE).replace(".", ",")
+        case datetime():
+            return f"{ecrire_la_valeur(valeur.date())} à {horloge.ecrire_l_heure(valeur)}"
+        case time():
+            return horloge.ecrire_l_heure(valeur)
         case date():
             # « %Y » n'écrit pas toujours quatre chiffres.
             return f"{valeur:%d/%m}/{valeur.year:04}"
@@ -1312,4 +1317,4 @@ def _dire_le_moment(le: datetime) -> str:
     Returns:
         Comme « 31/12/2026 à 15 h 30 ».
     """
-    return f"{ecrire_la_valeur(le.date())} à {le.hour}\u00a0h\u00a0{le.minute:02}"
+    return ecrire_la_valeur(le)

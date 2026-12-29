@@ -92,10 +92,11 @@ where a.attrelid = cast(:table as regclass) and a.attnum > 0 and not a.attisdrop
 VARIER = {
     "S": """{0} || '-' || "kora rang\"""",
     "N": '{0} + "kora rang"',
-    "D": """{0} + "kora rang" * interval '1 day'""",
+    "D": """{0} + "kora rang" * interval '1 day 1 minute'""",
 }
 """Comment changer une valeur unique d'une ligne à l'autre, selon la famille de son genre dans
-PostgreSQL : texte, nombre, date. Aucun champ ne peut s'appeler « kora rang »."""
+PostgreSQL : texte, nombre, date. La minute est pour une heure seule, qu'un jour ne change pas.
+Aucun champ ne peut s'appeler « kora rang »."""
 
 
 class RemplissageError(Exception):

@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid7
@@ -1288,6 +1288,8 @@ async def test_une_migration_de_plus_change_les_colonnes_libres(
     [
         ("Groupe électrogène", "Groupe électrogène"),
         (date(2026, 1, 31), "31/01/2026"),
+        (time(8, 5), "8\u00a0h\u00a005"),
+        (datetime(2026, 3, 12, 20, 30), "12/03/2026 à 20\u00a0h\u00a030"),  # noqa: DTZ001
         (Decimal("1250000.50"), "1\u202f250\u202f000,50"),
         (Decimal("-800.00"), "-800"),
         (1200, "1\u202f200"),

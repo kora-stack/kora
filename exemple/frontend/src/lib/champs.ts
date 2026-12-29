@@ -20,6 +20,10 @@ interface Genres {
   "argent?": string | null;
   date: string;
   "date?": string | null;
+  heure: string;
+  "heure?": string | null;
+  "date-heure": string;
+  "date-heure?": string | null;
   "oui-non": boolean;
   lien: string;
   "lien?": string | null;
@@ -245,6 +249,19 @@ function lireChamp(
         };
       }
       return { valeur: nombre.replace(",", ".") };
+    case "heure":
+    case "heure?":
+      if (!/^\d{2}:\d{2}(?::00)?$/.test(nombre)) {
+        return { raison: "Écrivez une heure, comme 14:30." };
+      }
+      return { valeur: nombre.slice(0, 5) };
+    case "date-heure":
+    case "date-heure?":
+      // Un navigateur sans calendrier montre un champ de texte.
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::00)?$/.test(nombre)) {
+        return { raison: "Écrivez une date et son heure, comme 2026-12-31T20:30." };
+      }
+      return { valeur: nombre.slice(0, 16) };
     default:
       return { valeur: texte };
   }
@@ -293,6 +310,30 @@ export function montrerDate(date: string): string {
 }
 
 /**
+ * Écrit une heure comme on la lit.
+ *
+ * @param heure - L'heure rendue par l'API, comme « 14:30 ». C'est celle du lieu : le fuseau de ce
+ * poste n'y change rien.
+ * @returns L'heure, comme « 14 h 30 ». Ses espaces sont insécables : elle ne se coupe pas en fin de
+ * ligne.
+ */
+export function montrerHeure(heure: string): string {
+  const [heures = "", minutes = ""] = heure.split(":");
+  return `${String(Number(heures))}\u00a0h\u00a0${minutes}`;
+}
+
+/**
+ * Écrit une date avec son heure comme on la lit.
+ *
+ * @param moment - Ce que rend l'API, comme « 2026-03-12T20:30 ». Pour un moment avec un fuseau,
+ * prenez {@link montrerMoment}.
+ * @returns La date et l'heure, comme « 12/03/2026 à 20 h 30 ».
+ */
+export function montrerDateHeure(moment: string): string {
+  return `${montrerDate(moment.slice(0, 10))} à ${montrerHeure(moment.slice(11))}`;
+}
+
+/**
  * Donne le début d'un jour, à l'heure de ce poste.
  *
  * @param jour - Le jour, comme « 2026-12-25 ».
@@ -308,14 +349,13 @@ export function debutDuJour(jour: string, plus = 0): string {
 }
 
 /**
- * Écrit l'heure d'un moment.
+ * Écrit l'heure d'un moment, celle de ce poste.
  *
  * @param date - Le moment.
  * @returns Par exemple « 9 h 10 ».
  */
-function montrerHeure(date: Date): string {
-  // Des espaces insécables : une heure ne se coupe pas en fin de ligne.
-  return `${String(date.getHours())}\u00a0h\u00a0${String(date.getMinutes()).padStart(2, "0")}`;
+function heureDuPoste(date: Date): string {
+  return montrerHeure(`${String(date.getHours())}:${String(date.getMinutes()).padStart(2, "0")}`);
 }
 
 const enMois = new Intl.DateTimeFormat("fr-FR", { month: "long" });
@@ -332,7 +372,7 @@ export function montrerMoment(moment: string, maintenant = new Date()): string {
   const date = new Date(moment);
   const veille = new Date(maintenant);
   veille.setDate(veille.getDate() - 1);
-  const heure = montrerHeure(date);
+  const heure = heureDuPoste(date);
   if (date.toDateString() === maintenant.toDateString()) return `aujourd'hui à ${heure}`;
   if (date.toDateString() === veille.toDateString()) return `hier à ${heure}`;
   const jour = date.getDate() === 1 ? "1er" : String(date.getDate());
@@ -355,7 +395,7 @@ function montrerEcheance(moment: string, maintenant: Date): string {
   const jours = Math.round((midi(date) - midi(maintenant)) / 86_400_000);
   if (jours > 1) return `dans ${String(jours)} jours`;
   if (jours < 1) return montrerMoment(moment, maintenant);
-  return `demain à ${montrerHeure(date)}`;
+  return `demain à ${heureDuPoste(date)}`;
 }
 
 /**

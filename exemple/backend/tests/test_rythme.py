@@ -96,3 +96,26 @@ def test_un_moment_est_a_l_heure_du_lieu(monkeypatch: pytest.MonkeyPatch) -> Non
     assert heure.moment(date(2026, 1, 5), 8) == le("2026-01-05 07:00")
     assert heure.moment(date(2026, 7, 6), 8, 30) == le("2026-07-06 06:30")
     assert heure.moment(date(2026, 1, 5), 8).utcoffset() == timedelta(0)
+
+
+def test_une_heure_du_lieu_designe_un_moment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(heure, "_lieu", PARIS)
+    seance = datetime(2026, 3, 12, 20, 30)  # noqa: DTZ001
+    assert heure.depuis_le_lieu(seance) == le("2026-03-12 19:30")
+    assert heure.depuis_le_lieu(seance).utcoffset() == timedelta(0)
+    assert heure.existe_au_lieu(seance)
+    # Le 29 mars 2026, Paris passe de 2 h à 3 h : 2 h 30 n'existe pas.
+    assert not heure.existe_au_lieu(datetime(2026, 3, 29, 2, 30))  # noqa: DTZ001
+    assert heure.existe_au_lieu(datetime(2026, 3, 29, 3))  # noqa: DTZ001
+    # Le 25 octobre, 2 h 30 arrive deux fois : c'est la première.
+    double = datetime(2026, 10, 25, 2, 30)  # noqa: DTZ001
+    assert heure.existe_au_lieu(double)
+    assert heure.depuis_le_lieu(double) == le("2026-10-25 00:30")
+    # Un rappel « deux heures avant » compte de vraies heures, même si l'horloge a sauté.
+    matin = datetime(2026, 3, 29, 4)  # noqa: DTZ001
+    rappel = heure.depuis_le_lieu(matin) - timedelta(hours=2)
+    assert heure.au_lieu(rappel).strftime("%H:%M") == "01:00"
+    # Une date très ancienne se contrôle aussi.
+    assert heure.existe_au_lieu(datetime(1, 1, 1))  # noqa: DTZ001
+    monkeypatch.setattr(heure, "_lieu", ABIDJAN)
+    assert heure.existe_au_lieu(datetime(2026, 3, 29, 2, 30))  # noqa: DTZ001

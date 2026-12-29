@@ -7,6 +7,7 @@ from playwright.sync_api import Error, Playwright
 
 from outils import navigateur
 from outils.navigateur import ABSENT, EN_PANNE, NavigateurAbsentError, ouvrir
+from tests import navigateur as gestes
 
 MANQUE = "Executable doesn't exist at /x\n╔═══╗\n║ Playwright was just installed ║\n╚═══╝"
 AILLEURS = "Chromium distribution 'chrome' is not found at /opt/google/chrome/chrome"
@@ -112,3 +113,18 @@ def test_sans_navigateur_la_raison_est_dite(
     monkeypatch.setattr(navigateur, "sync_playwright", Lancement)
     assert navigateur.principal() == code
     assert capsys.readouterr().out.strip() == str(levee.value)
+
+
+@pytest.mark.parametrize(
+    ("valeur", "nombre", "unite"),
+    [
+        ("12,5 kg", "12,5", "kg"),
+        ("1\u202f250\u00a0km/h", "1\u202f250", "km/h"),
+        ("-18 °C", "-18", "°C"),
+        ("12,5", "12,5", ""),
+        ("Awa Koné", "Awa Koné", ""),
+        ("31/01/2026", "31/01/2026", ""),
+    ],
+)
+def test_une_unite_se_separe_de_son_nombre(valeur: str, nombre: str, unite: str) -> None:
+    assert gestes._separer_l_unite(valeur) == (nombre, unite)  # pyright: ignore[reportPrivateUsage]

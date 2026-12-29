@@ -11,6 +11,8 @@ import {
   montrerEntier,
   montrerHeure,
   montrerMoment,
+  montrerNombre,
+  suivre,
 } from "@/lib/champs";
 import type { LigneDuJournal } from "@/contrats/journal";
 
@@ -18,6 +20,7 @@ import type { LigneDuJournal } from "@/contrats/journal";
 export type Montre =
   | "texte"
   | "entier"
+  | "nombre"
   | "argent"
   | "argent-ou-texte"
   | "date"
@@ -51,6 +54,8 @@ export interface TableDuJournal {
    * « tenir_le_journal ». Sans elle, « 31/01/2026 » se lirait « 2026-01-31 ».
    */
   nom?: string;
+  /** Unité de cette colonne, comme « kg » : le nom d'une pesée se lit « 12,5 kg », comme dans la liste. */
+  uniteDuNom?: string;
   /**
    * Phrase d'un geste, pour une table de détail dont « a ajouté … dans … » se lit mal. {nom} et
    * {fiche} y sont remplacés : « a donné le rôle {nom} à {fiche} ». Une phrase qui cite {fiche} ne
@@ -100,6 +105,8 @@ function montrer(
       return SOMME.test(valeur) ? montrerArgent(valeur) : valeur;
     case "entier":
       return montrerEntier(Number(valeur));
+    case "nombre":
+      return montrerNombre(valeur);
     case "date":
       return montrerDate(valeur);
     case "heure":
@@ -174,11 +181,11 @@ export function detailler(
  *
  * @param nom - Le nom gardé par le journal.
  * @param table - Ce que le module dit de sa table.
- * @returns Le nom. « 31/01/2026 » pour un relevé que sa date nomme.
+ * @returns Le nom. « 31/01/2026 » pour un relevé que sa date nomme, « 12,5 kg » pour une pesée.
  */
 export function nommer(nom: string, table: TableDuJournal | undefined): string {
   const champ = table?.nom === undefined ? undefined : table.champs[table.nom];
-  return champ ? montrer(nom, champ[1], {}) : nom;
+  return champ ? montrer(nom, champ[1], {}) + suivre(table?.uniteDuNom ?? "") : nom;
 }
 
 /** Ce que dit chaque geste, après le nom de la personne. */

@@ -63,6 +63,8 @@ class Entree:
         obligatoire: Vrai si aucune case ne peut rester vide.
         choix: Nom à l'écran de chaque valeur, pour une liste de choix.
         lien: Où chercher l'élément qu'elle nomme, si c'en est un.
+        unite: Pour un nombre, ce qui se lit à côté. Son titre la porte déjà.
+        decimales: Pour un nombre à virgule, ses chiffres après la virgule. None pour une somme.
     """
 
     titre: str
@@ -72,6 +74,8 @@ class Entree:
     obligatoire: bool
     choix: Mapping[str, str]
     lien: Lien | None
+    unite: str = ""
+    decimales: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,7 +164,7 @@ class Import[Saisie: Forme]:
                         (formes[0], formes[1]),
                         groupe.colonnes,
                         liens,
-                        classeur.colonnes[0].titre,
+                        classeur.colonnes[0].titre_complet,
                     )
                 )
         object.__setattr__(self, "tables", tuple(tables))
@@ -709,28 +713,35 @@ def _preparer(
     absentes = {simplifier(nommante)} - {""}
     a_la_main: set[str] = set()
     for colonne in colonnes:
-        cle = simplifier(colonne.titre)
+        cle = simplifier(colonne.titre_complet)
         trouve = champs.get(colonne.champ)
         admis = frozenset(genres(trouve.annotation)) if trouve else frozenset[object]()
         lien = liens.get(colonne.champ)
         if trouve is None:
             absentes.add(cle)
             continue
-        lire = lire_un_texte if lien else choisir_la_lecture(set(admis), colonne.choix)
+        lire = (
+            lire_un_texte
+            if lien
+            else choisir_la_lecture(set(admis), colonne.choix, colonne.decimales)
+        )
         if lire is None or (lien is not None and lien.designer is None):
             a_la_main.add(cle)
             continue
         if any(simplifier(entree.titre) == cle for entree in entrees):
-            raise ValueError(f"deux colonnes de « {nom} » ont le titre « {colonne.titre} »")
+            titre = colonne.titre_complet
+            raise ValueError(f"deux colonnes de « {nom} » ont le titre « {titre} »")
         entrees.append(
             Entree(
-                colonne.titre,
+                colonne.titre_complet,
                 colonne.champ,
                 admis,
                 lire,
                 type(None) not in admis,
                 colonne.choix,
                 lien,
+                colonne.unite,
+                colonne.decimales,
             )
         )
     sans_colonne: dict[str, object] = {}

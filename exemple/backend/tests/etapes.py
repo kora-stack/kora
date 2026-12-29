@@ -249,7 +249,9 @@ JOUR_ET_HEURE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}"
 """Une date avec son heure, telle que l'API la reçoit."""
 
 
-def lire(texte: str, exemple: object, noms: Mapping[str, str] | None = None) -> object:
+def lire(
+    texte: str, exemple: object, noms: Mapping[str, str] | None = None, unite: str = ""
+) -> object:
     """Lit une valeur écrite comme à l'écran, et la rend comme la page l'envoie.
 
     Args:
@@ -257,6 +259,8 @@ def lire(texte: str, exemple: object, noms: Mapping[str, str] | None = None) -> 
             « oui ».
         exemple: Une bonne valeur du même champ, qui dit son genre.
         noms: Pour un choix, le code de chaque valeur, par son nom à l'écran.
+        unite: Pour un nombre, l'unité que la page montre à côté. Le scénario peut l'écrire ou non :
+            « 12,5 kg » et « 12,5 » se lisent pareil.
 
     Returns:
         La valeur à envoyer. Un champ laissé vide vaut None. Ce qui ne se lit pas part tel
@@ -266,16 +270,19 @@ def lire(texte: str, exemple: object, noms: Mapping[str, str] | None = None) -> 
         return None
     if noms is not None:
         return noms.get(texte, texte)
+    if unite:
+        texte = texte.removesuffix(unite).rstrip()
     if isinstance(exemple, bool):
         return {"oui": True, "non": False}.get(texte, texte)
     # L'écran sépare les milliers par une espace.
     nombre = re.sub(r"\s", "", texte)
     if isinstance(exemple, int):
         return int(nombre) if re.fullmatch(r"-?[0-9]+", nombre) else texte
-    if re.fullmatch(r"[0-9]+\.[0-9]{2}", str(exemple)):
-        somme = re.fullmatch(r"(-?[0-9]+)(?:[.,]([0-9]{1,2}))?", nombre)
+    if modele := re.fullmatch(r"[0-9]+\.([0-9]{1,6})", str(exemple)):
+        decimales = len(modele[1])
+        lu = re.fullmatch(rf"(-?[0-9]+)(?:[.,]([0-9]{{1,{decimales}}}))?", nombre)
         # L'écran montre « 12 » ce que l'API rend « 12.00 ».
-        return texte if somme is None else f"{somme[1]}.{(somme[2] or '').ljust(2, '0')}"
+        return texte if lu is None else f"{lu[1]}.{(lu[2] or '').ljust(decimales, '0')}"
     if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", str(exemple)):
         try:
             return datetime.strptime(texte, "%d/%m/%Y").date().isoformat()  # noqa: DTZ007
@@ -296,6 +303,7 @@ def remplir(
     champs: Mapping[str, str],
     exemple: Mapping[str, object],
     valeurs_des_choix: Mapping[str, Mapping[str, str]] | None = None,
+    unites: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
     """Traduit la fin de phrase DONT.
 
@@ -305,6 +313,7 @@ def remplir(
         exemple: Une saisie acceptée.
         valeurs_des_choix: Pour chaque champ qui est un choix, le code de ses valeurs, par leur
             nom à l'écran.
+        unites: Pour chaque nombre qui en a une, son unité.
 
     Returns:
         Les champs à changer dans la saisie.
@@ -313,7 +322,7 @@ def remplir(
     for libelle, valeur in re.findall(UN_CHAMP, choix or ""):
         champ = choisir(libelle, champs)
         noms = (valeurs_des_choix or {}).get(champ)
-        valeurs[champ] = lire(valeur.strip(), exemple[champ], noms)
+        valeurs[champ] = lire(valeur.strip(), exemple[champ], noms, (unites or {}).get(champ, ""))
     return valeurs
 
 

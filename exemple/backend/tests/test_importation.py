@@ -21,7 +21,7 @@ from app.forme import Forme, ouvrir_les_champs, tous_les_champs
 from app.saisie import Controle
 from app.tableur import importation
 from app.tableur.classeur import Classeur, Colonne, Lignes
-from app.tableur.importation import Import, Lot
+from app.tableur.importation import AIDE, Import, Lot
 from app.tableur.lecture import ouvrir
 from app.tableur.modele import ecrire_le_modele
 from tests.tableur import relire
@@ -418,6 +418,31 @@ def test_les_refus_montres_sont_limites_mais_comptes() -> None:
     controle, _ = controler(fichier(Séances=[ENTETE, *lignes]))
     assert len(controle.refus) == importation.REFUS_MONTRES
     assert controle.refus_en_tout == importation.REFUS_MONTRES + 5
+
+
+class Pesee(Forme):
+    """Une pesée, telle qu'elle se lit et se remplit."""
+
+    code: str
+    humidite: Decimal | None
+    duree: int
+
+
+def test_le_modele_dit_l_unite_et_ne_la_demande_pas() -> None:
+    classeur = Classeur(
+        "Pesées",
+        Pesee,
+        (
+            Colonne("Code", "code"),
+            Colonne("Humidité", "humidite", unite="%", decimales=1),
+            Colonne("Durée", "duree", unite="min"),
+        ),
+    )
+    feuilles = relire(ecrire_le_modele(Import(classeur, Pesee, lambda saisie: saisie)))
+    assert feuilles["Pesées"][0] == ["Code *", "Humidité (%)", "Durée (min) *"]
+    aide = str(feuilles[AIDE])
+    assert "Un nombre, comme 12,5, en %. N'écrivez pas l'unité. Écrivez 18 pour 18 %" in aide
+    assert "Un nombre entier, comme 12, en min. N'écrivez pas l'unité." in aide
 
 
 def test_le_modele_se_remplit_et_s_importe() -> None:

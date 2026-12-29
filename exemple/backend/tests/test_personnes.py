@@ -7,6 +7,7 @@ import os
 import zipfile
 from collections.abc import Iterator
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID, uuid7
@@ -665,6 +666,7 @@ def test_les_mots_d_un_module_viennent_de_sa_fiche(
                 "titre": "Dossiers",
                 "champs": [
                     {"libelle": "Téléphone", "nom": "telephone", "type": "texte"},
+                    {"libelle": "Poids", "nom": "poids", "type": "nombre", "unite": "kg"},
                     {
                         "libelle": "Groupe",
                         "nom": "groupe",
@@ -687,6 +689,10 @@ def test_les_mots_d_un_module_viennent_de_sa_fiche(
     assert lus.ecrire("groupe", "v_index") == "Index"
     assert lus.ecrire("groupe", "coeur") == "Cœur"
     assert lus.ecrire("groupe", "chef_d_equipe") == "Chef d’équipe"
+    # La base rend toutes les décimales de la colonne.
+    assert lus.ecrire("poids", Decimal("12.500")) == "12,5\u00a0kg"
+    assert lus.ecrire("poids", Decimal("1250.000")) == "1\u00a0250\u00a0kg"
+    assert lus.ecrire("x", Decimal("12.50")) == "12,50"
     assert lus.ecrire("groupe", b"\x00") == "(contenu qui ne se lit pas)"
     assert (lus.ecrire("x", True), lus.ecrire("x", 12500)) == ("oui", "12\u00a0500")
     assert mots.mots_de("fait_a_la_main").titre == "Fait a la main"

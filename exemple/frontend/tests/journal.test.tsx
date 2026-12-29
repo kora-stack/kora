@@ -59,6 +59,7 @@ const FACTURES: TableDuJournal = {
     statut: ["Statut", { envoyee: "Envoyée" }],
     montant: ["Montant", "argent"],
     nombre: ["Nombre", "entier"],
+    poids: ["Poids (kg)", "nombre"],
     jour: ["Jour", "date"],
     ouvre: ["Ouvre à", "heure"],
     seance: ["Séance", "date-heure"],
@@ -140,6 +141,17 @@ it("nomme un élément comme les pages de son module", () => {
   expect(raconter(mesure, undefined, releves)).toBe("Awa a modifié « Pluie » dans « 31/01/2026 »");
 });
 
+it("nomme une pesée avec son unité, comme la liste", () => {
+  const pesees: TableDuJournal = {
+    table: "pesees",
+    titre: "Pesées",
+    nom: "poids",
+    uniteDuNom: "kg",
+    champs: { poids: ["Poids (kg)", "nombre"] },
+  };
+  expect(raconter({ ...LIGNE, nom: "12.500" }, pesees)).toBe("Awa a modifié « 12,5\u00a0kg »");
+});
+
 it("dit le rôle donné à une personne, fourni ou créé par le client", () => {
   const [roles, comptes] = ["roles_des_comptes", "comptes"].map((nom) =>
     TABLES.find(({ table }) => table === nom),
@@ -188,6 +200,7 @@ describe("detailler", () => {
       statut: "envoyee",
       montant: "1234567.50",
       nombre: "1200",
+      poids: "12.500",
       jour: "2026-01-31",
       ouvre: "14:30:00",
       seance: "2026-03-12T20:30:00",
@@ -207,6 +220,7 @@ describe("detailler", () => {
       "Statut",
       "Montant",
       "Nombre",
+      "Poids (kg)",
       "Jour",
       "Ouvre à",
       "Séance",

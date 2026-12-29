@@ -181,6 +181,16 @@ def test_une_marge_est_plus_petite_que_son_montant() -> None:
         assert 0 < Decimal(str(element["marge"])) < Decimal(str(element["montant"])) / 2
 
 
+def test_un_nombre_ressemble_a_ce_que_dit_son_unite() -> None:
+    corps = [float(str(v)) for v in valeurs(Champ("x", "Température", "nombre", unite="°C"))]
+    assert all(36 <= valeur <= 39 for valeur in corps)
+    assert all(
+        re.fullmatch(r"[0-9]+\.[0-9]", str(v)) for v in valeurs(Champ("x", "Poids", "nombre"))
+    )
+    durees = valeurs(Champ("x", "Durée", "entier", unite="min"))
+    assert set(durees) <= {15, 30, 45, 60}
+
+
 def test_une_heure_est_celle_d_un_lieu_ouvert() -> None:
     heures = [str(v) for v in valeurs(Champ("x", "Heure", "heure"))]
     assert all(re.fullmatch(r"(0[89]|1[0-8]):(00|15|30|45)", heure) for heure in heures)

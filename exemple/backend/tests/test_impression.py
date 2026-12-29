@@ -44,7 +44,7 @@ from app.impression.document import (
     Validations,
 )
 from app.impression.entete import Entete, entete_du_projet
-from app.impression.rendu import Accord, Suivi, dessiner, ecrire_la_valeur
+from app.impression.rendu import Accord, Suivi, dessiner, ecrire_la_valeur, nommer
 from app.impression.sortie import SortiePdf, fabriquer
 from app.tableur.classeur import Colonne
 from app.travaux.travail import Travail
@@ -184,6 +184,65 @@ def imprimer(
 )
 def test_une_valeur_s_ecrit_comme_elle_se_lit(valeur: object, ecrit: str) -> None:
     assert ecrire_la_valeur(valeur).replace("\u00a0", " ") == ecrit
+
+
+@pytest.mark.parametrize(
+    ("valeur", "colonne", "ecrit"),
+    [
+        (Decimal("37.8"), Colonne("Température", "t", unite="°C", decimales=1), "37,8 °C"),
+        (Decimal("12.500"), Colonne("Poids", "p", unite="kg", decimales=3), "12,5 kg"),
+        (Decimal("18.0"), Colonne("Remise", "r", unite="%", decimales=1), "18 %"),
+        (Decimal("1250.25"), Colonne("Indice", "i", decimales=2), "1 250,25"),
+        (30, Colonne("Durée", "d", unite="min"), "30 min"),
+        (None, Colonne("Durée", "d", unite="min"), ""),
+        # Une somme d'argent montre ses centimes quand une autre en a, un nombre jamais.
+        (Decimal(18), Colonne("Remise", "r", unite="%", decimales=1), "18 %"),
+        (Decimal(18), Colonne("Prix", "p"), "18,00"),
+    ],
+)
+def test_un_nombre_s_ecrit_avec_son_unite(valeur: object, colonne: Colonne, ecrit: str) -> None:
+    lu = ecrire_la_valeur(valeur, centimes=True, colonne=colonne)
+    # L'unité ne passe pas seule à la ligne.
+    assert " " not in lu
+    assert lu.replace("\u00a0", " ") == ecrit
+
+
+class Mesure(Forme):
+    """Une ligne d'une pesée."""
+
+    poids: Decimal
+    prix: Decimal
+
+
+class Pesee(Forme):
+    """Une pesée, avec ses mesures."""
+
+    numero: str
+    humidite: Decimal
+    mesures: list[Mesure]
+
+
+def test_les_decimales_d_un_nombre_ne_donnent_pas_de_centimes_aux_sommes() -> None:
+    impression = Impression(
+        "Pesée",
+        Pesee,
+        "numero",
+        (
+            Champs((Colonne("Humidité", "humidite", unite="%", decimales=1),)),
+            Tableau(
+                "Mesures",
+                "mesures",
+                (Colonne("Poids", "poids", unite="kg", decimales=1), Colonne("Prix", "prix")),
+                totaux=("poids", "prix"),
+            ),
+        ),
+    )
+    mesures = [Mesure(poids=Decimal("12.5"), prix=Decimal(2000))] * 2
+    element = Pesee(numero="P-1", humidite=Decimal("11.5"), mesures=mesures)
+    (texte,) = lire_les_pages(dessiner(impression, element, THEATRE, le=LE))
+    for attendu in ("11,5 %", "12,5 kg", "25 kg", "2 000", "4 000"):
+        assert attendu in texte
+    assert ",00" not in texte
 
 
 @pytest.mark.parametrize("format", list(Format))
@@ -406,6 +465,12 @@ def test_plusieurs_documents_se_dessinent_en_meme_temps(monkeypatch: pytest.Monk
         assert client in pages[0]
         assert "Rang 39" in " ".join(pages)
     assert ensemble == [1] * len(clients)
+
+
+def test_un_nombre_nomme_le_document_avec_son_unite() -> None:
+    pesee = Colonne("Poids", "montant", unite="kg", decimales=3)
+    impression = Impression("Pesée", Billet, "montant", (Champs((pesee,)),))
+    assert nommer(impression, billet(montant=Decimal("12.500"))) == "12,5\u00a0kg"
 
 
 @pytest.mark.parametrize(

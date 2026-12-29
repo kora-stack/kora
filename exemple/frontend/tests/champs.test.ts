@@ -7,6 +7,7 @@ import {
   montrerDate,
   montrerDateHeure,
   montrerEntier,
+  montrerNombre,
   montrerHeure,
   montrerMoment,
   montrerSuivi,
@@ -120,6 +121,27 @@ describe("lireSaisie", () => {
     },
   );
 
+  it.each([
+    ["37,8", "37.8"],
+    ["-18", "-18"],
+    ["1\u202f250,125", "1250.125"],
+    ["0.125", "0.125"],
+    ["1,250", "1.250"],
+  ])("lit le nombre « %s »", (texte, nombre) => {
+    expect(lireSaisie({ poids: texte }, { poids: "nombre" })).toEqual({ poids: nombre });
+  });
+
+  // « 1.250 » : mille deux cent cinquante, ou un et quart.
+  it.each(["", "douze", "1.250", "12,5 kg", "1e3", "12,"])("refuse le nombre « %s »", (texte) => {
+    expect(Object.keys(refuses(() => lireSaisie({ poids: texte }, { poids: "nombre" })))).toEqual([
+      "body.poids",
+    ]);
+  });
+
+  it("laisse vide un nombre facultatif", () => {
+    expect(lireSaisie({ poids: "" }, { poids: "nombre?" })).toEqual({ poids: null });
+  });
+
   it.each(["", "1,5", "1.5", "douze", "1e3", "9007199254740993"])(
     "refuse le nombre « %s »",
     (texte) => {
@@ -200,6 +222,21 @@ describe("montrer", () => {
     expect(montrerHeure("08:05:00")).toBe("8\u00a0h\u00a005");
     expect(montrerDateHeure("2026-03-12T20:30")).toBe("12/03/2026 à 20\u00a0h\u00a030");
     expect(montrerDateHeure("2026-03-12 00:05:00")).toBe("12/03/2026 à 0\u00a0h\u00a005");
+  });
+
+  it.each([
+    ["37.8", "°C", "37,8\u00a0°C"],
+    ["12.500", "kg", "12,5\u00a0kg"],
+    ["18.0", "%", "18\u00a0%"],
+    ["-1250.250", "", "-1\u202f250,25"],
+    ["0.050", "L", "0,05\u00a0L"],
+    ["8.0", "L/100 km", "8\u00a0L/100\u00a0km"],
+  ])("le nombre %s, en « %s »", (nombre, unite, texte) => {
+    expect(montrerNombre(nombre, unite)).toBe(texte);
+  });
+
+  it("un nombre entier avec son unité", () => {
+    expect(montrerEntier(1250, "min")).toBe("1\u202f250\u00a0min");
   });
 
   it("un nombre entier et une date", () => {

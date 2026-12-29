@@ -219,10 +219,11 @@ class Ecran:
 
         Args:
             saisie: La valeur de chaque champ, par son nom à l'écran, sans « (facultatif) ».
-                Une date s'écrit « 31/01/2026 ». Une case à cocher vaut « oui » ou « non ».
-                Une liste vaut le texte du choix. Un lien vaut le nom de l'élément, qui
-                existe déjà. Des fichiers valent leurs noms, « page 1.pdf, page 2.pdf » : leur
-                contenu est inventé.
+                Une date s'écrit « 31/01/2026 ». Un nombre se donne avec son unité, comme dans
+                la liste : « 12,5 kg » remplit le champ « Poids (kg) », nommé « Poids ».
+                Une case à cocher vaut « oui » ou « non ». Une liste vaut le texte du choix. Un
+                lien vaut le nom de l'élément, qui existe déjà. Des fichiers valent leurs
+                noms, « page 1.pdf, page 2.pdf » : leur contenu est inventé.
             dans: Titre de la ligne qui les contient, comme « Billet 1 » : chaque ligne d'un
                 élément a les mêmes champs. Sans rien, toute la page.
 
@@ -233,17 +234,31 @@ class Ecran:
         cadre = self.page.get_by_role("group", name=dans, exact=True) if dans else self.page
         for nom, valeur in saisie.items():
             # Une liste ou une fenêtre peut porter le même nom qu'un champ.
-            champ = cadre.locator("input, select, textarea").and_(
-                self.page.get_by_label(nom, exact=True).or_(
-                    self.page.get_by_label(f"{nom} (facultatif)", exact=True)
-                )
-            )
+            champs = cadre.locator("input, select, textarea")
+            seul, unite = _separer_l_unite(valeur)
+            en_unite = champs.and_(self._nomme(f"{nom} ({unite})"))
+            champ = champs.and_(self._nomme(nom))
+            if unite:
+                champ = champ.or_(en_unite)
             if not self._parait(champ.first):
                 noms = ", ".join(f"« {texte} »" for texte in self._libelles()) or "aucun"
                 raise AssertionError(f"« {nom} » : aucun champ de ce nom. À l'écran : {noms}")
             if champ.count() > 1:
                 raise AssertionError(f"« {nom} » : plusieurs champs portent ce nom")
-            _ecrire(champ, valeur)
+            _ecrire(champ, seul if unite and en_unite.count() else valeur)
+
+    def _nomme(self, nom: str) -> Locator:
+        """Trouve ce qui porte un nom, même suivi de « (facultatif) ».
+
+        Args:
+            nom: Son nom à l'écran.
+
+        Returns:
+            Ce qui le porte.
+        """
+        return self.page.get_by_label(nom, exact=True).or_(
+            self.page.get_by_label(f"{nom} (facultatif)", exact=True)
+        )
 
     def _libelles(self) -> list[str]:
         """Donne les noms des champs à l'écran.
@@ -424,6 +439,20 @@ def _ecrire(champ: Locator, valeur: str) -> None:
             )
         case _:
             champ.fill(valeur)
+
+
+def _separer_l_unite(valeur: str) -> tuple[str, str]:
+    """Sépare un nombre de ce qui le suit.
+
+    Args:
+        valeur: Ce qui est écrit, comme « 12,5 kg ».
+
+    Returns:
+        Le nombre et son unité. La même valeur et un texte vide si ce n'est pas un nombre suivi
+        d'une unité.
+    """
+    lu = re.fullmatch(r"(-?\d[\d\s]*(?:,\d+)?)\s([^\d\s].*)", valeur)
+    return (lu[1], lu[2]) if lu else (valeur, "")
 
 
 def _en_heure(ecrite: str) -> str:

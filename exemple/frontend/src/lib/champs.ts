@@ -16,6 +16,8 @@ interface Genres {
   "texte?": string | null;
   entier: number;
   "entier?": number | null;
+  nombre: string;
+  "nombre?": string | null;
   argent: string;
   "argent?": string | null;
   date: string;
@@ -249,6 +251,14 @@ function lireChamp(
         };
       }
       return { valeur: nombre.replace(",", ".") };
+    case "nombre":
+    case "nombre?":
+      // Combien de décimales le champ garde, l'API le sait : elle le dit sous le champ.
+      if (/^-?[1-9]\d{0,2}\.\d{3}$/.test(nombre)) {
+        return { raison: `« ${nombre} » se lit de deux façons. Écrivez 1250, ou 1,25.` };
+      }
+      if (!/^-?\d+(?:[.,]\d+)?$/.test(nombre)) return { raison: "Écrivez un nombre, comme 12,5." };
+      return { valeur: nombre.replace(",", ".") };
     case "heure":
     case "heure?":
       if (!/^\d{2}:\d{2}(?::00)?$/.test(nombre)) {
@@ -292,10 +302,35 @@ export function montrerArgent(somme: string): string {
  * Écrit un nombre entier comme on le lit.
  *
  * @param nombre - Le nombre.
- * @returns Le nombre, comme « 1 250 ».
+ * @param unite - Ce qui se lit à côté, comme « min ». Vide : rien.
+ * @returns Le nombre, comme « 1 250 » ou « 30 min ».
  */
-export function montrerEntier(nombre: number): string {
-  return grouper(String(nombre));
+export function montrerEntier(nombre: number, unite = ""): string {
+  return grouper(String(nombre)) + suivre(unite);
+}
+
+/**
+ * Écrit un nombre à virgule comme on le lit.
+ *
+ * @param nombre - Le nombre rendu par l'API, comme « 12.500 ». Un nombre de JavaScript l'arrondirait.
+ * @param unite - Ce qui se lit à côté, comme « kg ». Vide : rien.
+ * @returns Le nombre sans zéro inutile, comme « 12,5 » ou « 12,5 kg ». Sans unité,
+ * {@link lireSaisie} sait le relire.
+ */
+export function montrerNombre(nombre: string, unite = ""): string {
+  const [entier = "", decimales = ""] = nombre.split(".");
+  const utiles = decimales.replace(/0+$/, "");
+  return grouper(entier) + (utiles && `,${utiles}`) + suivre(unite);
+}
+
+/**
+ * Écrit une unité après un nombre, sans que la ligne se coupe entre les deux.
+ *
+ * @param unite - L'unité, ou un texte vide.
+ * @returns Par exemple « kg » précédé d'une espace insécable, ou rien.
+ */
+export function suivre(unite: string): string {
+  return unite && `\u00a0${unite.replaceAll(" ", "\u00a0")}`;
 }
 
 /**

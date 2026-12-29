@@ -65,11 +65,25 @@ class Colonne:
         champ: Le champ du contrat qu'elle montre. Un lien donne le nom de ce qu'il désigne, et un
             champ de fichiers donne leurs noms.
         choix: Nom à l'écran de chaque valeur, pour une liste de choix.
+        unite: Pour un nombre, ce qui se lit à côté, comme « kg ». Vide sans elle.
+        decimales: Pour un nombre à virgule, ses chiffres après la virgule, au plus. None pour une
+            somme d'argent, qui montre ses centimes ou aucun.
     """
 
     titre: str
     champ: str
     choix: Mapping[str, str] = field(default_factory=dict[str, str])
+    unite: str = ""
+    decimales: int | None = None
+
+    @property
+    def titre_complet(self) -> str:
+        """Le titre avec l'unité, là où la valeur s'écrit seule : une case d'Excel se calcule.
+
+        Returns:
+            Par exemple « Poids (kg) ».
+        """
+        return f"{self.titre} ({self.unite})" if self.unite else self.titre
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,7 +166,7 @@ class Classeur:
         # « Any » : XlsxWriter ne donne pas tous ses types.
         with cast("Any", Workbook(sortie, {"in_memory": True})) as classeur:
             classeur.set_properties({"title": self.titre})
-            _Feuille(classeur, noms[0], [NUMERO, *(colonne.titre for colonne in montrees)]).remplir(
+            _Feuille(classeur, noms[0], montrees).remplir(
                 [numero, *(lire_la_colonne(element, colonne) for colonne in montrees)]
                 for numero, element in enumerate(elements, 1)
             )
@@ -165,8 +179,7 @@ class Classeur:
                     continue
                 forme = forme_des_lignes(self.forme, groupe.champ) or self.forme
                 colonnes = colonnes_montrees(forme, groupe.colonnes)
-                titres = [NUMERO, *(colonne.titre for colonne in (*nommees, *colonnes))]
-                _Feuille(classeur, nom, titres).remplir(
+                _Feuille(classeur, nom, [*nommees, *colonnes]).remplir(
                     [
                         numero,
                         *(lire_la_colonne(element, colonne) for colonne in nommees),
@@ -204,14 +217,15 @@ def nommer_les_feuilles(titres: Sequence[str]) -> list[str]:
 class _Feuille:
     """Une feuille en train de s'écrire."""
 
-    def __init__(self, classeur: Any, nom: str, titres: Sequence[str]) -> None:  # noqa: ANN401
+    def __init__(self, classeur: Any, nom: str, colonnes: Sequence[Colonne]) -> None:  # noqa: ANN401
         """Ouvre une feuille, et écrit ses titres.
 
         Args:
             classeur: Le fichier, tel que XlsxWriter l'ouvre.
             nom: Nom de la feuille.
-            titres: Titre de chaque colonne.
+            colonnes: Ses colonnes. Celle du numéro vient avant, sans la nommer.
         """
+        titres = [NUMERO, *(colonne.titre_complet for colonne in colonnes)]
         self._feuille: Worksheet = classeur.add_worksheet(nom)
         self._titres = titres
         entete = {"bold": True, "bottom": 1}
@@ -226,7 +240,16 @@ class _Feuille:
         )
         self._heure: Format = classeur.add_format({"num_format": "hh:mm", "align": "left"})
         self._entier: Format = classeur.add_format({"num_format": "#,##0", **_A_DROITE})
-        self._somme: Format = classeur.add_format({"num_format": "#,##0.00", **_A_DROITE})
+        # Un format par colonne, celle du numéro comprise : « #,##0.00 » pour une somme.
+        a_virgule: dict[int, Format] = {
+            decimales: classeur.add_format({"num_format": f"#,##0.{'0' * decimales}", **_A_DROITE})
+            for decimales in {colonne.decimales or 2 for colonne in colonnes}
+        }
+        self._decimales = [2, *(colonne.decimales or 2 for colonne in colonnes)]
+        self._a_virgule = [
+            self._numero,
+            *(a_virgule[decimales] for decimales in self._decimales[1:]),
+        ]
         self._largeurs = [len(titre) for titre in titres]
 
     def remplir(self, lignes: Iterable[Sequence[object]]) -> None:
@@ -254,7 +277,8 @@ class _Feuille:
         }
         for rang, rangee in enumerate(rangees, 1):
             for colonne, valeur in enumerate(rangee):
-                self._ecrire(rang, colonne, valeur, self._somme if colonne in centimes else None)
+                a_virgule = self._a_virgule[colonne] if colonne in centimes else None
+                self._ecrire(rang, colonne, valeur, a_virgule)
         for colonne, largeur in enumerate(self._largeurs):
             moindre, plus_grande = _LARGEURS
             self._feuille.set_column(
@@ -269,14 +293,14 @@ class _Feuille:
         self._feuille.fit_to_pages(1, 0)
         self._feuille.repeat_rows(0)
 
-    def _ecrire(self, rang: int, colonne: int, valeur: object, somme: Format | None) -> None:
+    def _ecrire(self, rang: int, colonne: int, valeur: object, a_virgule: Format | None) -> None:
         """Écrit une case.
 
         Args:
             rang: Sa ligne, à partir de 0.
             colonne: Sa colonne, à partir de 0.
             valeur: Ce qu'elle montre. None la laisse vide.
-            somme: Format des sommes de cette colonne, si l'une a des centimes.
+            a_virgule: Format des nombres de cette colonne, si l'un a des décimales.
         """
         match valeur:
             case None | "":
@@ -289,9 +313,11 @@ class _Feuille:
                 self._feuille.write_number(rang, colonne, valeur, format_)
                 longueur = len(f"{valeur:_}")
             case Decimal():
-                # Excel ne garde que quinze chiffres, et une somme du contrat en a quatorze au plus.
-                self._feuille.write_number(rang, colonne, float(valeur), somme or self._entier)
-                longueur = len(f"{valeur:_.2f}")
+                # Excel ne garde que quinze chiffres, et un nombre du contrat en a quatorze au plus.
+                self._feuille.write_number(rang, colonne, float(valeur), a_virgule or self._entier)
+                # Trop étroite, une case montre « ### » : elle compte les décimales du format.
+                decimales = self._decimales[colonne] if a_virgule else 2
+                longueur = len(f"{valeur:_.{decimales}f}")
             case datetime() if valeur.date() >= _PREMIER_JOUR and valeur.time() != time():
                 self._feuille.write_datetime(rang, colonne, valeur, self._jour_et_heure)
                 longueur = 16

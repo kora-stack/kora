@@ -97,6 +97,7 @@ class Champ:
         element: Pour des lignes, le nom d'une seule, comme « un billet ». Leur type est « lignes ».
         champs: Pour des lignes, les champs de chacune.
         une_fois: Pour des lignes, le lien qui ne se choisit pas deux fois dans un élément.
+        unite: Pour un nombre, ce qui se lit à côté, comme « kg ». Vide sans elle.
     """
 
     nom: str
@@ -108,6 +109,7 @@ class Champ:
     element: str = ""
     champs: Sequence[Champ] = ()
     une_fois: str = ""
+    unite: str = ""
 
 
 @dataclass
@@ -222,7 +224,9 @@ class Tirage:
         hasard, dit = self._hasard, simplifier(champ.libelle)
         match champ.type:
             case "entier":
-                return self._entier(dit)
+                return self._entier(dit, champ.unite)
+            case "nombre":
+                return self._nombre(dit, champ.unite)
             case "argent":
                 return f"{self._argent(dit)}.00"
             case "date":
@@ -290,15 +294,40 @@ class Tirage:
         self._somme = self._hasard.randint(10, 400) * 500
         return self._somme
 
-    def _entier(self, dit: str) -> int:
+    def _nombre(self, dit: str, unite: str) -> str:
+        """Choisit un nombre à virgule, avec une décimale.
+
+        Args:
+            dit: Libellé simplifié.
+            unite: Son unité, ou un texte vide.
+
+        Returns:
+            Une température du corps, un petit pourcentage, une taille en mètres, sinon une mesure
+            ordinaire, comme « 12.5 ».
+        """
+        moindre, plus_grand = 1, 90
+        if unite.startswith("°") or "temperature" in dit:
+            moindre, plus_grand = 36, 39
+        elif unite == "%":
+            moindre, plus_grand = 1, 30
+        elif unite == "m":
+            moindre, plus_grand = 1, 3
+        dixiemes = self._hasard.randint(moindre * 10, plus_grand * 10)
+        return f"{dixiemes // 10}.{dixiemes % 10}"
+
+    def _entier(self, dit: str, unite: str = "") -> int:
         """Choisit un nombre entier.
 
         Args:
             dit: Libellé simplifié.
+            unite: Son unité, ou un texte vide.
 
         Returns:
-            Une année pour « Année », un âge pour « Âge », sinon une petite quantité.
+            Une année pour « Année », un âge pour « Âge », une durée ronde en minutes, sinon une
+            petite quantité.
         """
+        if unite in {"min", "minutes"}:
+            return self._hasard.choice((15, 30, 45, 60))
         if re.search(r"\bannee\b", dit):
             return self.jour.year - self._hasard.randint(0, 5)
         if re.search(r"\bage\b", dit):

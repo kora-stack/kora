@@ -147,6 +147,36 @@ def test_l_api_nomme_chaque_champ_refuse(api: FastAPI, client: TestClient) -> No
     ]
 
 
+@pytest.mark.parametrize(
+    ("saisi", "decimales", "garde"),
+    [("37.8", 1, "37.8"), ("12.5", 3, "12.500"), ("-18", 1, "-18.0"), ("-0", 2, "0.00")],
+)
+def test_un_nombre_garde_ses_decimales(saisi: str, decimales: int, garde: str) -> None:
+    controle = Controle()
+    assert str(controle.nombre("poids", Decimal(saisi), decimales)) == garde
+    assert controle.nombre("poids", None, decimales) is None
+    controle.finir()
+
+
+@pytest.mark.parametrize(
+    ("saisi", "decimales", "raison"),
+    [
+        ("37.85", 1, "1 chiffre au plus après la virgule."),
+        ("1.2345", 3, "3 chiffres au plus après la virgule."),
+        ("1E+13", 1, "Ce nombre est trop grand."),
+        ("1E+11", 3, "Ce nombre est trop grand."),
+    ],
+)
+def test_un_nombre_trop_precis_ou_trop_grand_est_refuse(
+    saisi: str, decimales: int, raison: str
+) -> None:
+    controle = Controle()
+    controle.nombre("poids", Decimal(saisi), decimales)
+    with pytest.raises(SaisieRefuseeError) as refus:
+        controle.finir()
+    assert refus.value.refus == {"poids": raison}
+
+
 def test_une_heure_qui_n_existe_pas_ce_jour_la_est_refusee(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(horloge, "_lieu", ZoneInfo("Europe/Paris"))
     controle = Controle()

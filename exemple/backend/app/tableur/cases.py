@@ -28,6 +28,8 @@ _CHOIX_MONTRES = 10
 # Le point ou la virgule des milliers, ou celui des décimales : « 1.250 » se lit des deux façons.
 # « 0,125 » ne se lit que d'une : personne n'écrit zéro millier.
 _AMBIGU = re.compile(r"-?(?!0[.,])[0-9]{1,3}([.,][0-9]{3})+")
+# Avec un nombre qui n'est pas une somme, une virgule est toujours celle des décimales : « 12,125 ».
+_POINT_AMBIGU = re.compile(r"-?[1-9][0-9]{0,2}(\.[0-9]{3})+")
 _SOMME = re.compile(r"-?[0-9]+([.,][0-9]+)?")
 _ENTIER_ECRIT = re.compile(r"-?[0-9]{1,30}")
 _JOUR_FRANCAIS = re.compile(r"([0-9]{1,2})[/.-]([0-9]{1,2})[/.-]([0-9]{4})")
@@ -177,6 +179,29 @@ def lire_une_somme(case: object) -> Decimal:
         if _SOMME.fullmatch(ecrit):
             return Decimal(ecrit.replace(",", "."))
     raise CaseRefuseeError(_NOMBRE)
+
+
+def lire_un_nombre(case: object) -> Decimal:
+    """Lit un nombre qui n'est pas une somme, comme un poids de 12,125 kg.
+
+    La page le lit de la même façon (src/lib/champs.ts) : sa virgule est celle des décimales.
+
+    Args:
+        case: La case.
+
+    Returns:
+        Le nombre.
+
+    Raises:
+        CaseRefuseeError: Ce n'en est pas un, ou il se lit de deux façons, comme « 1.250 ».
+    """
+    if isinstance(case, str):
+        ecrit = _serrer(case)
+        if _POINT_AMBIGU.fullmatch(ecrit):
+            raise CaseRefuseeError(f"« {ecrit} » se lit de deux façons. Écrivez 1250, ou 1,25.")
+        if _SOMME.fullmatch(ecrit):
+            return Decimal(ecrit.replace(",", "."))
+    return lire_une_somme(case)
 
 
 def lire_un_jour(case: object) -> date:
@@ -380,13 +405,14 @@ le champ admet est pris."""
 
 
 def choisir_la_lecture(
-    admis: set[object], choix: Mapping[str, str]
+    admis: set[object], choix: Mapping[str, str], decimales: int | None = None
 ) -> Callable[[object], object] | None:
     """Choisit comment lire les cases d'une colonne.
 
     Args:
         admis: Types que le champ admet.
         choix: Nom à l'écran de chaque valeur, pour une liste de choix.
+        decimales: Pour un nombre à virgule, ses chiffres après la virgule. None pour une somme.
 
     Returns:
         La fonction, qui lève CaseRefuseeError. None si aucune case ne peut remplir ce champ.
@@ -394,6 +420,8 @@ def choisir_la_lecture(
     for genre in admis:
         if isinstance(genre, type) and issubclass(genre, Enum):
             return lambda case: genre(lire_un_choix(case, choix))
+    if Decimal in admis and decimales is not None:
+        return lire_un_nombre
     return next((lire for genre, lire in LECTURES.items() if genre in admis), None)
 
 

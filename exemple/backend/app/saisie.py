@@ -12,9 +12,8 @@ from typing import overload
 
 from app import horloge
 
-CENTIME = Decimal("0.01")
-LIMITE = Decimal(10) ** 12
-"""Première somme trop grande pour une colonne « numeric(14, 2) »."""
+CHIFFRES = 14
+"""Chiffres d'un nombre à virgule, décimales comprises : ceux que la base garde."""
 
 
 def normaliser(texte: str) -> str:
@@ -156,16 +155,34 @@ class Controle:
         Returns:
             La somme, avec deux chiffres après la virgule.
         """
+        return self.nombre(champ, valeur, 2)
+
+    @overload
+    def nombre(self, champ: str, valeur: Decimal, decimales: int) -> Decimal: ...
+    @overload
+    def nombre(self, champ: str, valeur: Decimal | None, decimales: int) -> Decimal | None: ...
+    def nombre(self, champ: str, valeur: Decimal | None, decimales: int) -> Decimal | None:
+        """Contrôle un nombre à virgule, comme un poids. Trop précis, il est refusé, jamais arrondi.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi, ou None si le champ est facultatif.
+            decimales: Chiffres que la base garde après la virgule.
+
+        Returns:
+            Le nombre, avec autant de chiffres après la virgule.
+        """
         if valeur is None:
             return None
         # « abs » calculerait, et échoue sur « 1e1000000 ».
-        if valeur.copy_abs() >= LIMITE:
+        if valeur.copy_abs() >= Decimal(10) ** (CHIFFRES - decimales):
             self.refuser(champ, "Ce nombre est trop grand.")
             return valeur
         # Ajouter zéro change « -0 » en « 0 ».
-        arrondie = valeur.quantize(CENTIME) + 0
+        arrondie = valeur.quantize(Decimal(1).scaleb(-decimales)) + 0
         if arrondie != valeur:
-            self.refuser(champ, "2 chiffres au plus après la virgule.")
+            chiffres = "1 chiffre" if decimales == 1 else f"{decimales} chiffres"
+            self.refuser(champ, f"{chiffres} au plus après la virgule.")
         return arrondie
 
     @overload

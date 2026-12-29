@@ -94,6 +94,10 @@ class _Modele:
             if entree.lien or entree.choix:
                 genre = str
             format_ = self._formats[genre] if genre else None
+            if entree.decimales:
+                format_ = self._classeur.add_format(
+                    {"num_format": f"#,##0.{'0' * entree.decimales}"}
+                )
             feuille.set_column(place, place, max(_LARGEUR, len(titre) + 3), format_)
             if choix := _lister(entree):
                 feuille.data_validation(
@@ -204,6 +208,11 @@ def _conseiller(entree: Entree) -> str:
         return "Le nom d'un élément qui existe déjà, écrit comme à la page."
     if choix := _lister(entree):
         return f"Un choix : {', '.join(choix)}."
+    if entree.unite and (int in entree.admis or Decimal in entree.admis):
+        genre = "Un nombre, comme 12,5" if Decimal in entree.admis else "Un nombre entier, comme 12"
+        # « 18 % » tapé dans Excel y devient 0,18.
+        piege = " Écrivez 18 pour 18 %, sans le signe." if entree.unite.startswith("%") else ""
+        return f"{genre}, en {entree.unite}. N'écrivez pas l'unité.{piege}"
     conseils: Iterable[tuple[object, str]] = (
         (int, "Un nombre entier, comme 12."),
         (Decimal, "Un nombre, sans unité, comme 1250,50."),

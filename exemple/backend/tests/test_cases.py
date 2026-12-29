@@ -92,6 +92,30 @@ def test_lit_ce_qui_se_comprend(genre: object, case: object, valeur: object) -> 
 
 
 @pytest.mark.parametrize(
+    ("case", "valeur"),
+    [
+        ("12,125", "12.125"),
+        ("-0,125", "-0.125"),
+        ("0.125", "0.125"),
+        ("1 250,5", "1250.5"),
+        (12.125, "12.125"),
+    ],
+)
+def test_un_nombre_se_lit_comme_a_la_page(case: object, valeur: str) -> None:
+    lire_le_poids = choisir_la_lecture({Decimal}, {}, 3)
+    assert lire_le_poids
+    assert lire_le_poids(case) == Decimal(valeur)
+
+
+def test_le_point_d_un_nombre_reste_ambigu() -> None:
+    lire_le_poids = choisir_la_lecture({Decimal}, {}, 3)
+    assert lire_le_poids
+    for ecrit, raison in (("1.250", "1250, ou 1,25"), ("12 kg", "sans unité")):
+        with pytest.raises(CaseRefuseeError, match=raison):
+            lire_le_poids(ecrit)
+
+
+@pytest.mark.parametrize(
     ("genre", "case", "raison"),
     [
         (int, 12.5, "nombre entier"),

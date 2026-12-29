@@ -4,6 +4,7 @@ Les fichiers sont relus ici par un autre logiciel que celui qui les écrit.
 """
 
 import io
+import re
 import zipfile
 from collections.abc import Sequence
 from datetime import date, datetime, time
@@ -148,6 +149,40 @@ def test_un_nombre_ou_une_adresse_reste_un_texte() -> None:
     assert [telephone[1], adresse[1]] == ["0707", "https://a.test"]
 
 
+class Colis(Forme):
+    """Un colis, qui se pèse et se mesure."""
+
+    code: str
+    poids: Decimal | None
+    duree: int
+    prix: Decimal
+
+
+COLIS = Classeur(
+    "Colis",
+    Colis,
+    (
+        Colonne("Code", "code"),
+        Colonne("Poids", "poids", unite="kg", decimales=3),
+        Colonne("Durée", "duree", unite="min"),
+        Colonne("Prix", "prix"),
+    ),
+)
+
+
+def test_l_unite_est_dans_le_titre_et_la_case_se_calcule() -> None:
+    lourd = Colis(code="A", poids=Decimal("12.500"), duree=30, prix=Decimal("2.50"))
+    contenu = COLIS.ecrire([lourd, Colis(code="B", poids=None, duree=5, prix=Decimal(3))])
+    titres, plein, vide = relire(contenu)["Colis"]
+    assert titres == ["N°", "Code", "Poids (kg)", "Durée (min)", "Prix"]
+    assert plein == [1, "A", 12.5, 30, 2.5]
+    assert vide == [2, "B", "", 5, 3]
+    # Chaque colonne garde ses décimales : trois pour un poids, deux pour une somme.
+    styles = _brut(contenu, "xl/styles.xml")
+    assert b'formatCode="#,##0.000"' in styles
+    assert b'"#,##0.00"' in styles or b'numFmtId="4"' in styles
+
+
 def test_un_texte_trop_long_pour_une_case_est_coupe_et_le_dit() -> None:
     lu = ecrire(Seance(titre="é" * 40_000))["Séances"][1][1]
     assert len(lu) == 32_767
@@ -231,6 +266,26 @@ def test_la_feuille_s_imprime_sur_la_largeur_d_une_page() -> None:
     assert b'<pageSetUpPr fitToPage="1"/>' in feuille
     assert b'orientation="landscape"' in feuille
     assert b'fitToHeight="0"' in feuille
+
+
+def test_un_nombre_a_six_decimales_tient_dans_sa_colonne() -> None:
+    # Trop étroite, la case montrerait « ### » à la place du nombre.
+    def largeur(debit: str) -> float:
+        """Lit la largeur de la colonne quand elle porte ce nombre.
+
+        Args:
+            debit: Le nombre, écrit en chiffres.
+
+        Returns:
+            Sa largeur, en caractères.
+        """
+        colonnes = (Colonne("T", "titre"), Colonne("D", "recette", decimales=6))
+        classeur = Classeur("Débits", Seance, colonnes)
+        feuille = _brut(classeur.ecrire([Seance(titre="Lagune", recette=Decimal(debit))])).decode()
+        return float(re.findall(r'<col min="3" max="3" width="([0-9.]+)"', feuille)[0])
+
+    assert largeur("123456.643125") >= len("123 456,643125")
+    assert largeur("123456") < largeur("123456.643125")
 
 
 def _brut(contenu: bytes, membre: str = "xl/worksheets/sheet1.xml") -> bytes:

@@ -29,11 +29,15 @@ class Mots:
         titre: Son nom, comme « Patients ».
         libelles: Libellé de chaque champ, par colonne.
         choix: Pour une liste de choix, le nom de chaque valeur, par colonne.
+        unites: Unité de chaque nombre qui en a une, comme « kg », par colonne.
+        nombres: Colonnes d'un nombre à virgule qui n'est pas une somme.
     """
 
     titre: str
     libelles: Mapping[str, str] = field(default_factory=dict[str, str])
     choix: Mapping[str, Mapping[str, str]] = field(default_factory=dict[str, Mapping[str, str]])
+    unites: Mapping[str, str] = field(default_factory=dict[str, str])
+    nombres: frozenset[str] = frozenset()
 
     def libelle(self, colonne: str) -> str:
         """Donne le libellé d'un champ.
@@ -54,7 +58,7 @@ class Mots:
             valeur: La valeur, telle que la base la donne.
 
         Returns:
-            Le texte : « 04/05/1990 », « 5 000,50 », ou le nom d'un choix.
+            Le texte : « 04/05/1990 », « 5 000,50 », « 12,5 kg », ou le nom d'un choix.
         """
         match valeur:
             case bool():
@@ -66,8 +70,13 @@ class Mots:
             case time():
                 return valeur.strftime("%H:%M:%S" if valeur.second else "%H:%M")
             case int() | Decimal():
+                if isinstance(valeur, Decimal) and colonne in self.nombres:
+                    # La base rend « 12.500 » : comme à la page, les zéros inutiles s'en vont.
+                    valeur = _sans_zeros(valeur)
                 # L'espace est insécable : un nombre ne se coupe pas en fin de ligne.
-                return f"{valeur:,}".replace(",", "\u00a0").replace(".", ",")
+                nombre = f"{valeur:,}".replace(",", "\u00a0").replace(".", ",")
+                unite = self.unites.get(colonne)
+                return f"{nombre}\u00a0{unite}" if unite else nombre
             case str():
                 return self.choix.get(colonne, {}).get(valeur, valeur)
             case dict() | list():
@@ -76,6 +85,21 @@ class Mots:
                 return "(contenu qui ne se lit pas)"
             case _:
                 return str(valeur)
+
+
+def _sans_zeros(nombre: Decimal) -> Decimal:
+    """Retire les zéros à la fin des décimales.
+
+    Args:
+        nombre: Le nombre, tel que la base le rend.
+
+    Returns:
+        « 12.5 » pour « 12.500 », et « 1250 » pour « 1250.0 ».
+    """
+    # « normalize » seul écrirait 1250 « 1.25E+3 ».
+    return (
+        nombre.quantize(Decimal(1)) if nombre == nombre.to_integral_value() else nombre.normalize()
+    )
 
 
 @cache
@@ -104,6 +128,8 @@ def mots_de(table: str) -> Mots:
                 for c in champs
                 if c["type"] == "choix"
             },
+            unites={str(c["nom"]): str(c["unite"]) for c in champs if c.get("unite")},
+            nombres=frozenset(str(c["nom"]) for c in champs if c["type"] == "nombre"),
         )
     except OSError, ValueError, KeyError, TypeError:
         return Mots(_en_clair(table))

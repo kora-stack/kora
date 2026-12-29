@@ -11,7 +11,7 @@ import re
 import threading
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time
 from decimal import Decimal
 from functools import cache
@@ -172,20 +172,40 @@ def nommer(impression: Impression, element: Forme) -> str:
     """
     if impression.nom in champs_caches(impression.forme):
         return ""
-    nom = ecrire_la_valeur(lire_la_colonne(element, Colonne("", impression.nom)))
+    # La colonne du même champ dit s'il a une unité : « Pesée 12,5 kg ».
+    montree = next(
+        (
+            colonne
+            for piece in impression.pieces
+            if isinstance(piece, Champs)
+            for colonne in piece.colonnes
+            if colonne.champ == impression.nom
+        ),
+        None,
+    )
+    valeur = lire_la_colonne(element, Colonne("", impression.nom))
+    nom = ecrire_la_valeur(valeur, colonne=montree)
     return nom if len(nom) <= _NOM_MAXIMAL else f"{nom[:_NOM_MAXIMAL].rstrip()}…"
 
 
-def ecrire_la_valeur(valeur: object, *, centimes: bool = False) -> str:
+def ecrire_la_valeur(
+    valeur: object, *, centimes: bool = False, colonne: Colonne | None = None
+) -> str:
     """Écrit une valeur comme on la lit.
 
     Args:
         valeur: La valeur.
         centimes: Vrai pour montrer « ,00 », quand une autre somme du document a des centimes.
+        colonne: La colonne d'où elle vient, qui dit l'unité d'un nombre et si c'est une somme.
+            None : une somme, sans unité.
 
     Returns:
-        Le texte : « 12 500 », « 31/12/2026 », « Oui ». Vide s'il n'y a rien.
+        Le texte : « 12 500 », « 12,5 kg », « 31/12/2026 », « Oui ». Vide s'il n'y a rien.
     """
+    if colonne and colonne.unite and _en_nombre(valeur):
+        # L'unité ne passe pas seule à la ligne.
+        nombre = ecrire_la_valeur(valeur, colonne=replace(colonne, unite=""))
+        return f"{nombre}{_ESPACE}{colonne.unite.replace(' ', _ESPACE)}"
     match valeur:
         case None:
             return ""
@@ -197,6 +217,8 @@ def ecrire_la_valeur(valeur: object, *, centimes: bool = False) -> str:
             apres = -cast("int", valeur.normalize().as_tuple().exponent)
             # Un poids de 1,125 garde ses trois chiffres : l'arrondir en silence serait faux.
             decimales = max(2, apres) if apres > 0 or centimes else 0
+            if colonne and colonne.decimales is not None:
+                decimales = max(0, apres)
             # « abs » : zéro peut porter un signe, et s'écrirait « -0 ».
             ecrit = f"{valeur if valeur else abs(valeur):,.{decimales}f}"
             return ecrit.replace(",", _ESPACE).replace(".", ",")
@@ -313,12 +335,13 @@ def _a_des_centimes(impression: Impression, element: Forme) -> bool:
         match piece:
             case Champs():
                 for colonne in colonnes_montrees(impression.forme, piece.colonnes):
-                    yield lire_la_colonne(element, colonne)
+                    if colonne.decimales is None:
+                        yield lire_la_colonne(element, colonne)
             case Total() if piece.champ not in champs_caches(impression.forme):
                 yield getattr(element, piece.champ)
             case Tableau():
                 if lignes := _lire_les_lignes(impression, element, piece, centimes=False):
-                    yield from lignes.valeurs
+                    yield from lignes.sommes
             case _:
                 pass
 
@@ -338,14 +361,15 @@ class _Lignes:
         droites: Vrai pour une colonne de nombres.
         rangees: Le texte de chaque case.
         totaux: Celui de la rangée des totaux, ou None.
-        valeurs: Toutes les valeurs, telles que le contrat les donne.
+        sommes: Les valeurs des colonnes qui peuvent porter de l'argent, telles que le contrat les
+            donne.
     """
 
     titres: list[str]
     droites: list[bool]
     rangees: list[list[str]]
     totaux: list[str] | None
-    valeurs: list[object]
+    sommes: list[object]
 
 
 def _lire_les_lignes(
@@ -378,6 +402,7 @@ def _lire_les_lignes(
                 # Part de zéro sans virgule : une somme de quantités reste un nombre entier.
                 sum(valeur for valeur in ligne if isinstance(valeur, int | Decimal)),
                 centimes=centimes,
+                colonne=colonne,
             )
             if colonne.champ in tableau.totaux
             else ""
@@ -386,9 +411,20 @@ def _lire_les_lignes(
     return _Lignes(
         [colonne.titre for colonne in colonnes],
         [any(_en_nombre(valeur) for valeur in ligne) for ligne in par_colonne],
-        [[ecrire_la_valeur(valeur, centimes=centimes) for valeur in rangee] for rangee in valeurs],
+        [
+            [
+                ecrire_la_valeur(valeur, centimes=centimes, colonne=colonne)
+                for colonne, valeur in zip(colonnes, rangee, strict=True)
+            ]
+            for rangee in valeurs
+        ],
         totaux,
-        [valeur for ligne in valeurs for valeur in ligne],
+        [
+            valeur
+            for colonne, ligne in zip(colonnes, par_colonne, strict=True)
+            if colonne.decimales is None
+            for valeur in ligne
+        ],
     )
 
 
@@ -673,7 +709,9 @@ class _Dessin:
         Returns:
             Ce qui s'écrit. Vide s'il n'y a rien.
         """
-        return ecrire_la_valeur(lire_la_colonne(element, colonne), centimes=self.centimes)
+        return ecrire_la_valeur(
+            lire_la_colonne(element, colonne), centimes=self.centimes, colonne=colonne
+        )
 
     def fermer(self, corps: list[Flowable]) -> bytes:
         """Met le corps en pages.

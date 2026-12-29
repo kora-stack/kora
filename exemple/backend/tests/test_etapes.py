@@ -56,6 +56,27 @@ def test_une_valeur_s_ecrit_comme_a_l_ecran(texte: str, exemple: object, attendu
 
 
 @pytest.mark.parametrize(
+    ("texte", "exemple", "attendue"),
+    [
+        ("37,8 °C", "12.5", "37.8"),
+        ("37,8", "12.5", "37.8"),
+        ("12,5 °C", "12.500", "12.500"),
+        ("18\u00a0°C", "12.5", "18.0"),
+        ("30 °C", 12, 30),
+        ("37,85 °C", "12.5", "37,85"),
+        ("chaud", "12.5", "chaud"),
+    ],
+)
+def test_un_nombre_se_lit_avec_ou_sans_son_unite(
+    texte: str, exemple: object, attendue: object
+) -> None:
+    assert lire(texte, exemple, unite="°C") == attendue
+    fin = f" dont « Mesure » vaut « {texte} »"
+    lus = remplir(fin, {"Mesure": "mesure"}, {"mesure": exemple}, unites={"mesure": "°C"})
+    assert lus == {"mesure": attendue}
+
+
+@pytest.mark.parametrize(
     ("texte", "attendue"),
     [("Réglée", "reglee"), ("1", "v_1"), ("oui", "oui"), ("Perdue", "Perdue"), ("", None)],
 )

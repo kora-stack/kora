@@ -100,10 +100,10 @@ export function Roles() {
   }
 
   /**
-   * Fait un geste, retire la fenêtre et relit ce qui est vraiment enregistré : quelqu'un
+   * Fait un geste, relit ce qui est vraiment enregistré, puis retire la fenêtre : quelqu'un
    * d'autre a pu changer les rôles en même temps.
    *
-   * @param geste - La demande à l'API.
+   * @param geste - La demande à l'API. Refusée, la liste est relue et la fenêtre reste.
    * @param annonce - Ce qui vient d'être fait.
    */
   async function agir(geste: () => Promise<unknown>, annonce: string) {
@@ -111,14 +111,15 @@ export function Roles() {
     setFait(undefined);
     try {
       await avecPreuve(geste);
-      // Fermée pendant l'attente, une autre a pu s'ouvrir : elle reste, avec sa saisie.
-      if (courante.current === depuis) fermer();
-      setFait(annonce);
-      // On a pu changer son propre rôle, donc ce que la page permet.
-      await actualiser();
     } finally {
+      // Avant de retirer la fenêtre : un rôle rouvert aussitôt montrerait ses anciens droits.
       await relire();
     }
+    // Fermée pendant l'attente, une autre a pu s'ouvrir : elle reste, avec sa saisie.
+    if (courante.current === depuis) fermer();
+    setFait(annonce);
+    // On a pu changer son propre rôle, donc ce que la page permet.
+    await actualiser();
   }
 
   /**

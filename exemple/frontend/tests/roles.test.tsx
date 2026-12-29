@@ -193,6 +193,30 @@ describe("Roles", () => {
     });
   });
 
+  it("garde la fenêtre jusqu'à ce que la liste soit relue", async () => {
+    essai.reponses["POST /api/roles/0198/apercu"] = json([]);
+    essai.reponses["PUT /api/roles/0198"] = vide;
+    const relue = plusTard(json([{ ...CAISSE, droits: [], version: 4 }]));
+    essai.reponses["GET /api/roles"] = [json([CAISSE]), relue.reponse];
+    afficher();
+    (await ligne("Caisse")).getByRole("button", { name: "Modifier" }).click();
+    await screen.findByLabelText("Nom du rôle");
+    screen.getByRole("checkbox", { name: "Voir les factures" }).click();
+    await cliquer("Enregistrer");
+    await waitFor(() => {
+      expect(essai.recues.filter(([demande]) => demande === "GET /api/roles")).toHaveLength(2);
+    });
+    // La liste montre encore les anciens droits : rouvrir le rôle maintenant les proposerait.
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+
+    await relue.arriver();
+    expect(await screen.findByText("Rôle modifié.")).toBeDefined();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    (await ligne("Caisse")).getByRole("button", { name: "Modifier" }).click();
+    await screen.findByLabelText("Nom du rôle");
+    expect(cochees()).toEqual([]);
+  });
+
   it("dit qui perd quoi avant d'enregistrer, et garde la saisie si l'on renonce", async () => {
     essai.reponses["POST /api/roles/0198/apercu"] = json([PERTE]);
     essai.reponses["GET /api/roles"] = [

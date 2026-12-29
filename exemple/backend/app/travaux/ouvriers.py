@@ -555,6 +555,13 @@ class Ouvriers:
 async def _retrouver(session: AsyncSession, pris: _Pris) -> LigneDeTravail | None:
     """Verrouille un travail pris juste avant.
 
+    Elle attend la ligne si elle est verrouillée, au lieu de la sauter comme celui qui cherche du
+    travail. Un autre ouvrier peut la tenir un instant sans la prendre : PostgreSQL verrouille une
+    ligne avant de voir qu'elle vient de changer, et garde ce verrou jusqu'à la fin de la
+    transaction. Sautée, elle resterait « en cours » jusqu'à REPRISE sans que personne la fasse, et
+    un essai serait perdu. Un travail vraiment repris ailleurs ne se fait pas attendre : son nombre
+    d'essais a changé, et la recherche ne le trouve plus.
+
     Args:
         session: Session chez le client.
         pris: L'essai.
@@ -569,7 +576,7 @@ async def _retrouver(session: AsyncSession, pris: _Pris) -> LigneDeTravail | Non
             LigneDeTravail.essais == pris.essai,
             LigneDeTravail.etat == Etat.ATTENTE,
         )
-        .with_for_update(skip_locked=True)
+        .with_for_update()
     )
 
 

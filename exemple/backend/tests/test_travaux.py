@@ -562,6 +562,73 @@ async def test_deux_copies_se_partagent_la_file(documents: Adresses) -> None:
             assert {ligne.etat for ligne in await file(une, client)} == {Etat.FINI}
 
 
+@pytest.mark.parametrize("echoue", [False, True])
+async def test_un_verrou_d_un_instant_ne_fait_pas_perdre_l_essai(
+    documents: Adresses,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    echoue: bool,
+) -> None:
+    """Un autre ouvrier peut verrouiller la ligne un instant, puis la laisser.
+
+    PostgreSQL verrouille une ligne avant de voir qu'elle vient de changer, et garde ce verrou
+    jusqu'à la fin de la transaction. L'ouvrier qui avait compté son essai sautait alors son propre
+    travail : il restait une minute « en cours », sans que personne le fasse.
+    """
+    acme = creer_client(documents, "acme")
+    retrouver = fichier._retrouver  # pyright: ignore[reportPrivateUsage]
+
+    async def faire(session: AsyncSession, donnees: Nom) -> None:
+        """Écrit, ou refuse pour de bon.
+
+        Args:
+            session: Session de la base.
+            donnees: Nom du document.
+
+        Raises:
+            TravailRefuseError: Le test veut un échec.
+        """
+        if echoue:
+            raise TravailRefuseError("Rien à écrire.", definitif=True)
+        await ecrire(session, donnees)
+
+    async with application(documents, quoi := travail(faire)) as (base, ouvriers):
+        await lancer(base, acme, quoi, "rapport")
+
+        async def verrouiller(tenue: asyncio.Event) -> None:
+            """Tient la ligne un instant, comme l'autre ouvrier, sans rien y changer.
+
+            Args:
+                tenue: Levé quand la ligne est verrouillée.
+            """
+            async with base.session(acme) as session:
+                await session.scalar(sa.select(LigneDeTravail).with_for_update())
+                tenue.set()
+                await asyncio.sleep(0.2)
+
+        async def retrouver_tenue(session: AsyncSession, pris: fichier._Pris) -> object:  # pyright: ignore[reportPrivateUsage]
+            """Cherche le travail pendant qu'un autre le tient.
+
+            Args:
+                session: Session chez le client.
+                pris: L'essai.
+
+            Returns:
+                Ce que rend la vraie fonction.
+            """
+            tenue = asyncio.Event()
+            async with asyncio.TaskGroup() as taches:
+                taches.create_task(verrouiller(tenue))
+                await tenue.wait()
+                return await retrouver(session, pris)
+
+        monkeypatch.setattr(fichier, "_retrouver", retrouver_tenue)
+        await ouvriers.tout_faire()
+        ligne = await seul(base, acme)
+        assert (ligne.etat, ligne.essais) == (Etat.ECHEC if echoue else Etat.FINI, 1)
+        assert await ecrits(base, acme) == ([] if echoue else ["rapport"])
+
+
 async def test_un_client_ne_prend_pas_toutes_les_places(documents: Adresses) -> None:
     acme, globex = (creer_client(documents, nom) for nom in ("acme", "globex"))
     libre, en_cours, le_plus = asyncio.Event(), 0, 0

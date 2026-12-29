@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 
 import { useBrouillon } from "@/components/brouillon";
@@ -83,7 +83,10 @@ it("demande au moins un choix, et y remet le curseur", async () => {
   await ouvrir(null);
   await cliquer("Enregistrer");
   expect(await screen.findByText("Cochez au moins un choix.")).toBeDefined();
-  expect(document.activeElement).toBe(screen.getByLabelText("Lait"));
+  // Le curseur est placé juste après l'affichage du message, pas en même temps.
+  await waitFor(() => {
+    expect(document.activeElement).toBe(screen.getByLabelText("Lait"));
+  });
 });
 
 it.each(["body.allergies", "body.allergies.0"])(

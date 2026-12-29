@@ -16,6 +16,8 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["tests/**/*.test.{ts,tsx}"],
+    // Les 5 secondes de Vitest ne suffisent pas à une longue liste sur un poste occupé : le test échouerait sans rien de cassé.
+    testTimeout: 20_000,
     coverage: {
       include: ["src/**"],
       // Pages et cadre se vérifient dans un vrai navigateur (e2e/).

@@ -73,14 +73,15 @@ def test_un_echec_dit_ce_qui_est_a_l_ecran(ecran: Ecran, monkeypatch: pytest.Mon
     monkeypatch.setattr(navigateur, "ATTENTE", 200)
     with pytest.raises(AssertionError, match=r"aucun bouton de ce nom\. À l'écran : .*« Se déco"):
         ecran.cliquer("Se déconnecte")
-    with pytest.raises(AssertionError, match=r"aucun lien de ce nom\. À l'écran : .*« Accueil »"):
-        ecran.suivre("Acceuil")
+    # « Aide », et non « Accueil » : une application sans module n'a pas de menu.
+    with pytest.raises(AssertionError, match=r"aucun lien de ce nom\. À l'écran : .*« Aide »"):
+        ecran.suivre("Aid")
     with pytest.raises(AssertionError, match=r"aucun champ de ce nom\. À l'écran : aucun"):
         ecran.remplir({"Montant": "1"})
-    with pytest.raises(AssertionError, match=r"n'est pas à l'écran\. L'écran dit : « .*Accueil"):
+    with pytest.raises(AssertionError, match=r"n'est pas à l'écran\. L'écran dit : « .*Aide"):
         ecran.attendre("Un texte absent")
     with pytest.raises(AssertionError, match="est encore à l'écran"):
-        ecran.ne_plus_voir("Accueil")
+        ecran.ne_plus_voir("Aide")
     with pytest.raises(AssertionError, match="aucune recherche sur cette page"):
         ecran.chercher("F-1")
     ecran.page.evaluate("""document.querySelector("main").innerHTML =

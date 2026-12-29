@@ -265,7 +265,7 @@
     "backend/tests/test_navigateur.py": "7c0f4c973bea35e4b9cf6a13033890ea863a778a3b995a5255f1a0e47a16bb44",
     "backend/tests/test_oubli.py": "0c86eaa0ec2e545a1abc369d2252ed11bfdbcec2ec50f3e8e84e63d67fe23324",
     "backend/tests/test_page_travaux.py": "45375102fc5b376aa71c91028a7597e334c5fdbcda2c1b2b735b541ced1dc48f",
-    "backend/tests/test_parcours.py": "2de234a58252d5804e1f1529d90724e2b20dc4c7650dde238d9377f66f50832e",
+    "backend/tests/test_parcours.py": "b60d205c7624d5fc53436bb4e40b0aaddea4991e816079c85b9a225e513bdb74",
     "backend/tests/test_personnes.py": "12678d21f0268b4437ea9d9b0956fb6c747e0b900f10734a0f997d20213ff399",
     "backend/tests/test_photo.py": "84f40462025c0e6fd30de50198c541fd844d2600eec8a4705a480fc22149c4ae",
     "backend/tests/test_portees.py": "1f682b27056da9b7a5abd1cb5beaa049a6be5c1732ff3551d939eeead1906623",
@@ -383,7 +383,7 @@
     "frontend/tests/session-partagee.test.tsx": "40133a5f4e703fa921dc7116ac97d27b879b6903ebc222dbd72c8e9e9f556d36",
     "frontend/tests/travaux.test.tsx": "24e6fb671f92a0bf7da32ecdb8364058c16e723154ef9a8bad8d42c8ec08326d",
     "frontend/tests/tuiles.test.tsx": "4449fe32c3e104b53d5d4ccafda4a4ca3509c07f4ef8dc6df5c2e56e3d7a94ee",
-    "frontend/vitest.config.ts": "8e7d5bd088d0813ab3b416c167a6f93e38c69c500b6b8111b8a51d0795cdc2f5"
+    "frontend/vitest.config.ts": "260204a76d990dbd6bd8f14fd6cf51629cd8c144e3c79f9adf44c2ba63b23965"
   },
   "partages": {
     ".claude/settings.json": "0003f9c0193627920901fbb517adb0aaa205828359f23ec9e68af8b0061e3269",

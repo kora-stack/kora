@@ -903,6 +903,46 @@ def ne_plus_cacher_le_nom_selon(table: str) -> None:
     _reposer_le_journal(table, reglages)
 
 
+def renommer_au_journal(table: str, ancien: str, nouveau: str) -> None:
+    """Dit au journal qu'une colonne a changé de nom, pour qu'il la cache ou l'ignore toujours.
+
+    « renommer_une_colonne » l'appelle, une fois la colonne renommée. Une table qui ne tient pas de
+    journal n'a rien à faire. Ce qui est déjà écrit garde l'ancien nom.
+
+    Args:
+        table: Nom de la table.
+        ancien: Nom de la colonne avant.
+        nouveau: Son nom maintenant.
+    """
+    brut = op.get_bind().scalar(_REGLAGE, {"table": citer(table)})
+    if brut is None:
+        return
+    reglages = _lire_les_reglages(brut)
+
+    def suivre(nom: str) -> str:
+        """Rend le nom d'aujourd'hui d'une colonne.
+
+        Args:
+            nom: Son nom dans les réglages.
+
+        Returns:
+            Le nouveau si c'est elle, le sien sinon.
+        """
+        return nouveau if nom == ancien else nom
+
+    for cle in ("nom", "affiche", "element"):
+        if cle in reglages:
+            reglages[cle] = suivre(reglages[cle])
+    for cle in ("caches", "ignores", "personnels"):
+        if cle in reglages:
+            reglages[cle] = [suivre(nom) for nom in reglages[cle]]
+    if binaires := reglages.get("binaires"):
+        reglages["binaires"] = {suivre(nom): valeur for nom, valeur in binaires.items()}
+    if selon := reglages.get("selon"):
+        reglages["selon"] = selon | {"colonne": suivre(selon["colonne"])}
+    _reposer_le_journal(table, reglages)
+
+
 def _exiger_les_colonnes(
     table: str, connues: Collection[str], voulues: Sequence[str], personnels: Sequence[str]
 ) -> None:

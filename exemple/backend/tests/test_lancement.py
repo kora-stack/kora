@@ -23,9 +23,9 @@ from app.reglages import Reglages
 from tests.donnees import SECRET, Adresses
 
 BACKEND = Path(__file__).parents[1]
-# Délai large : une machine d'intégration chargée est lente. Un test qui passe
-# n'attend jamais aussi longtemps.
-DELAI = 20.0
+# Délai large : sous Windows, démarrer prend vingt secondes sur un serveur
+# chargé. Un test qui passe n'attend jamais aussi longtemps.
+DELAI = 60.0
 
 
 class Application:

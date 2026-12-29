@@ -760,7 +760,8 @@ def test_le_journal_connait_les_colonnes_a_cacher(base_a_jour: Adresses) -> None
     a_revoir = en_transaction(base_a_jour, colonnes_a_revoir)
     assert a_revoir == [], (
         f"Colonnes renommées, retirées, ou binaires et ajoutées depuis : {', '.join(a_revoir)}."
-        " Leur valeur pourrait entrer dans le journal. Dans une migration, appelez"
+        " Leur valeur pourrait entrer dans le journal. Une colonne se renomme avec"
+        " « renommer_une_colonne ». Sinon, dans une migration, appelez"
         " « ne_plus_tenir_le_journal », puis « tenir_le_journal » avec les noms d'aujourd'hui."
     )
 

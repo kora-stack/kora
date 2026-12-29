@@ -31,6 +31,7 @@ from app.fichiers.antivirus import (
     trouver,
 )
 from app.reglages import Antivirus
+from app.secours.fichiers import insister
 from tests.clamav import TROP_PLEIN, VIRUS, FauxClamAV, faux_clamav
 
 pytestmark = pytest.mark.anyio
@@ -538,7 +539,10 @@ def lire(etat: Path) -> dict[str, str]:
     Returns:
         Son contenu, vide s'il n'existe pas encore.
     """
-    return json.loads(etat.read_text("utf-8")) if etat.exists() else {}
+    if not etat.exists():
+        return {}
+    # Sous Windows, un fichier que la veille est en train de remplacer ne s'ouvre pas.
+    return json.loads(insister(lambda: etat.read_text("utf-8")))
 
 
 async def test_la_veille_dit_la_panne_puis_le_retour(

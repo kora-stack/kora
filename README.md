@@ -1,4 +1,4 @@
-<!-- version : 0.1.0-canary.20261229.677 -->
+<!-- version : 0.1.0-canary.20261229.684 -->
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="brand/logo-complet-fond-sombre.svg">
@@ -16,13 +16,13 @@ L'application créée réunit une API FastAPI, des pages Next.js et une base Pos
 
 ## Télécharger
 
-Version `0.1.0-canary.20261229.677`, pour les machines Intel et AMD 64 bits :
+Version `0.1.0-canary.20261229.684`, pour les machines Intel et AMD 64 bits :
 
 | Système | Fichier |
 | --- | --- |
-| Linux | [kora-0.1.0-canary.20261229.677-linux-amd64.tar.gz](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261229.677/kora-0.1.0-canary.20261229.677-linux-amd64.tar.gz) |
-| Windows | [kora-0.1.0-canary.20261229.677-windows-amd64.zip](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261229.677/kora-0.1.0-canary.20261229.677-windows-amd64.zip) |
-| Sommes de contrôle | [SHA256SUMS](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261229.677/SHA256SUMS) |
+| Linux | [kora-0.1.0-canary.20261229.684-linux-amd64.tar.gz](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261229.684/kora-0.1.0-canary.20261229.684-linux-amd64.tar.gz) |
+| Windows | [kora-0.1.0-canary.20261229.684-windows-amd64.zip](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261229.684/kora-0.1.0-canary.20261229.684-windows-amd64.zip) |
+| Sommes de contrôle | [SHA256SUMS](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261229.684/SHA256SUMS) |
 
 Dans la page d'une version, ne prenez pas « Source code », que GitHub ajoute : ce fichier ne contient pas le programme.
 
@@ -33,11 +33,11 @@ Ce qui change est dans le [journal des changements](CHANGELOG.md). Les versions 
 Ces commandes téléchargent les deux fichiers, les contrôlent et installent `kora` dans votre dossier personnel. Elles s'arrêtent à la première erreur :
 
 ```bash
-curl -fLO https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261229.677/kora-0.1.0-canary.20261229.677-linux-amd64.tar.gz &&
-curl -fL -o SHA256SUMS https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261229.677/SHA256SUMS &&
+curl -fLO https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261229.684/kora-0.1.0-canary.20261229.684-linux-amd64.tar.gz &&
+curl -fL -o SHA256SUMS https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261229.684/SHA256SUMS &&
 sha256sum --check --ignore-missing SHA256SUMS &&
 mkdir -p ~/.local/share &&
-tar -xzf kora-0.1.0-canary.20261229.677-linux-amd64.tar.gz -C ~/.local/share &&
+tar -xzf kora-0.1.0-canary.20261229.684-linux-amd64.tar.gz -C ~/.local/share &&
 export PATH="$HOME/.local/share/kora:$PATH" &&
 kora version
 ```
@@ -49,9 +49,9 @@ kora version
 Dans PowerShell, depuis le dossier où vous avez téléchargé l'archive et `SHA256SUMS` :
 
 ```powershell
-Get-FileHash kora-0.1.0-canary.20261229.677-windows-amd64.zip
+Get-FileHash kora-0.1.0-canary.20261229.684-windows-amd64.zip
 Get-Content SHA256SUMS
-Expand-Archive kora-0.1.0-canary.20261229.677-windows-amd64.zip "$env:LocalAppData\Programs"
+Expand-Archive kora-0.1.0-canary.20261229.684-windows-amd64.zip "$env:LocalAppData\Programs"
 $ancien = [Environment]::GetEnvironmentVariable("Path", "User")
 [Environment]::SetEnvironmentVariable("Path", "$env:LocalAppData\Programs\kora;$ancien", "User")
 ```

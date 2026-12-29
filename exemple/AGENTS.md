@@ -165,6 +165,7 @@ kora dev                           # lancer l'application et sa base de données
 kora test                          # tests de l'API, sur une base PostgreSQL jetable
 kora verifier --json               # tous les contrôles et tous les tests ; à lancer avant de dire « fini »
 kora build                         # contrôler le projet, puis fabriquer les paquets .deb et .exe
+kora release                       # publier une version pour les clients : seulement si on te le demande
 ```
 
 `kora verifier --json` prend quelques minutes, bien plus sur un petit poste : donne-lui un délai d'au moins vingt minutes, ou lance-la en arrière-plan. Coupée avant la fin, elle ne prouve rien. `reussi` dit si tout est bon.

@@ -391,7 +391,7 @@
     ".gitattributes": "05f6d0e70cb85de4e4c95985823b6bc6e13ecee1269c2229bd8c7309b407c633",
     ".github/workflows/ci.yml": "142d776068d6233a6b79f0aad4bbab8298bd9657010c4cd28adc3c6f1abe24b4",
     ".gitignore": "e2b87fb9e4600a7f6ef1095a6817392e5460bf2c4526bf3ce48af76dadd8323a",
-    "AGENTS.md": "bb34fd91c8df535dadbf1676d0d47abf22060b1b32b9bd6fb7cfcb734ecb7f0f",
+    "AGENTS.md": "4799c9b315469898d6f5239e26b8c6614076bdfa0602317cdb4a72dfef84a30e",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     "backend/.python-version": "3a55324cbeddc91df012407d051dad08c88624c95a82fbdb856728729fbd14ab",
     "backend/app/reglages.py": "380a5fd0982fef4c08949060ae44dc99b29431fcb1007f33bdb553c78cff36a0",

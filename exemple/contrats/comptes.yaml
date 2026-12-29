@@ -260,6 +260,23 @@ components:
             La base de données est arrêtée : la personne garde ses droits, mais rien ne
             peut être enregistré.
           type: boolean
+        telephone:
+          anyOf:
+            - $ref: "#/components/schemas/Telephone"
+            - type: "null"
+    Telephone:
+      description: Ce que le développeur a réglé pour l'application installée, dans app/projet.py. Absent, elle est éteinte.
+      type: object
+      required: [installable, menus]
+      additionalProperties: false
+      properties:
+        installable:
+          description: L'application peut s'installer, et ses menus sont en bas d'un téléphone.
+          type: boolean
+        menus:
+          description: Adresses des menus à mettre en bas, dans l'ordre. Vide, les premiers du menu.
+          type: array
+          items: { type: string }
     MonCompte:
       description: Le compte connecté.
       type: object

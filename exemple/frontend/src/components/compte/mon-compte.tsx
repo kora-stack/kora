@@ -7,6 +7,7 @@ import { AvertissementHttp } from "@/components/avertissement-http";
 import { BarreDuCompte } from "@/components/barre-du-compte";
 import { ClesDAcces } from "@/components/compte/cles-d-acces";
 import { DoubleAuthentification } from "@/components/compte/double-authentification";
+import { Installation } from "@/components/compte/installation";
 import { MotDePasse } from "@/components/compte/mot-de-passe";
 import { Navigateurs } from "@/components/compte/navigateurs";
 import { Preuve } from "@/components/compte/preuve";
@@ -18,7 +19,7 @@ import { MODULES } from "@/modules/registre";
 
 /**
  * Tout ce qu'une personne règle elle-même : double authentification, clés d'accès, mot de passe,
- * qui la remplace et sessions ouvertes. À placer sous `Connecte`.
+ * qui la remplace, installation de l'application et sessions ouvertes. À placer sous `Connecte`.
  *
  * @returns Les cartes, l'une sous l'autre.
  */
@@ -67,6 +68,7 @@ export function MonCompte() {
       {!secours && !protectionManquante && MODULES.some(({ circuit }) => circuit) && (
         <Remplacants />
       )}
+      {!protectionManquante && <Installation />}
       {!secours && <Navigateurs key={changements} />}
     </Preuve>
   );

@@ -41,6 +41,7 @@ DU_SOCLE = {
     "droits": "Rôles",
     "equipes": "Équipes",
     "etat": "État de l'application",
+    "installable": "Application installée",
     "journal": "Journal",
     "liens": "Liens de connexion",
     "personnes-a-choisir": "Choix d'une personne",

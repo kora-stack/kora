@@ -71,6 +71,13 @@ ATTENTE = 10_000
 TELEPHONE = 360
 """Largeur d'un petit téléphone, en points."""
 
+PRET = """(attente) => Promise.race([
+    navigator.serviceWorker.ready.then(() => true),
+    new Promise((rendre) => setTimeout(rendre, attente, false)),
+])"""
+"""Attend que le navigateur ait de quoi montrer « Pas de connexion ». « wait_for_function », de
+Playwright, exécuterait un texte à chaque essai, ce que les pages refusent."""
+
 type Genre = Literal["button", "link"]
 """Ce sur quoi une personne clique."""
 
@@ -168,11 +175,32 @@ class Ecran:
     def suivre(self, nom: str) -> None:
         """Clique sur un lien.
 
+        Sur un téléphone, celui d'une page rangée sous « Plus » est cherché là.
+
         Args:
             nom: Son texte, en entier.
         """
         __tracebackhide__ = True
+        if self._telephone:
+            self._ouvrir_plus(nom)
         self._trouver("link", nom).click()
+
+    def _ouvrir_plus(self, nom: str) -> None:
+        """Ouvre « Plus », en bas d'un téléphone, si un lien n'est pas déjà à l'écran.
+
+        Args:
+            nom: Son texte, en entier.
+        """
+        lien = self.page.get_by_role("link", name=nom, exact=True)
+        plus = self.page.get_by_role("navigation", name="Pages").get_by_role("button")
+        if not self._parait(lien.or_(plus).first) or lien.count():
+            return
+        plus.click()
+        fenetre = self.page.get_by_role("dialog", name="Autres pages")
+        # Cherché dans la fenêtre seulement : il a pu arriver derrière elle, avec la page.
+        dedans = fenetre.get_by_role("link", name=nom, exact=True)
+        if self._parait(fenetre) and not dedans.count():
+            fenetre.get_by_role("button", name="Fermer").click()
 
     def cliquer(self, nom: str) -> None:
         """Clique sur un bouton.
@@ -359,6 +387,35 @@ class Ecran:
         self.page.set_viewport_size({"width": TELEPHONE, "height": 740})
         self._tenir()
 
+    @contextmanager
+    def sans_connexion(self) -> Generator[None]:
+        """Coupe le réseau de l'appareil, le temps d'un bloc « with ».
+
+        Example:
+            ::
+
+                with ecran.sans_connexion():
+                    ecran.recharger()
+                    ecran.attendre("Pas de connexion")
+                ecran.attendre("Se déconnecter")
+
+        Yields:
+            Rien.
+
+        Raises:
+            AssertionError: L'application n'a pas posé cette page : elle est éteinte
+                (INSTALLABLE, dans app/projet.py), ou le projet a la sienne.
+        """
+        # La page se règle après la connexion : sans son veilleur, le navigateur montrerait la
+        # sienne.
+        if not self.page.evaluate(PRET, ATTENTE):
+            raise AssertionError("le navigateur n'a pas reçu la page « Pas de connexion »")
+        self.page.context.set_offline(True)
+        try:
+            yield
+        finally:
+            self.page.context.set_offline(False)
+
     def _tenir(self) -> None:
         """Contrôle que rien ne dépasse de la page, si le parcours est sur un téléphone.
 
@@ -366,8 +423,12 @@ class Ecran:
             AssertionError: La page est trop large.
         """
         __tracebackhide__ = True
+        # Sur un ordinateur, rien n'est demandé : la page est peut-être en train d'en ouvrir une
+        # autre.
+        if not self._telephone:
+            return
         largeur = self.page.evaluate("document.documentElement.scrollWidth")
-        if self._telephone and largeur > TELEPHONE:
+        if largeur > TELEPHONE:
             depasse = largeur - TELEPHONE
             raise AssertionError(f"sur un téléphone, la page dépasse de {depasse} points de côté")
 
@@ -632,7 +693,8 @@ def _surveiller(page: Page, defauts: list[str]) -> None:
         Args:
             reponse: La réponse.
         """
-        if reponse.status >= 500:
+        # La page « Pas de connexion » vient du navigateur, et non du serveur.
+        if reponse.status >= 500 and reponse.status_text != "Pas de connexion":
             defauts.append(f"{reponse.request.method} {reponse.url} répond {reponse.status}")
 
     page.on("pageerror", lambda erreur: defauts.append(erreur.message))

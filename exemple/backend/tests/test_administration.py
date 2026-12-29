@@ -26,6 +26,7 @@ from app.comptes.modeles import Compte, Echecs, RoleDuCompte
 from app.droits.catalogue import Catalogue, Droit, declarer
 from app.droits.modeles import ADMINISTRATEUR, LECTEUR, MEMBRE, VersionDesDroits
 from app.droits.politique import composer
+from app.installable.droits import REGLER as ICONE
 from app.personnes.droits import CHERCHER, EFFACER
 from app.principal import assembler
 from app.travaux.droits import SUIVRE
@@ -573,6 +574,7 @@ def test_le_dernier_administrateur_reste(scene: Scene, chef: TestClient) -> None
         CHERCHER,
         EFFACER,
         SUIVRE,
+        ICONE,
         VOIR,
     )
     scene.inscrire(role=tout)

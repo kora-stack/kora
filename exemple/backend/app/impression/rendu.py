@@ -65,7 +65,7 @@ from app.tableur.classeur import (
 
 _MAIGRE = "Kora"
 _GRASSE = "Kora-Gras"
-_POLICES = Path(__file__).with_name("polices")
+POLICES = Path(__file__).with_name("polices")
 
 _GRIS = colors.HexColor("#5f5f5f")
 _TRAIT = colors.HexColor("#d4d4d4")
@@ -244,7 +244,7 @@ def _charger_les_polices() -> frozenset[int]:
     """
     connues: list[set[int]] = []
     for nom, fichier in ((_MAIGRE, "NotoSans-Regular.ttf"), (_GRASSE, "NotoSans-Bold.ttf")):
-        police = TTFont(nom, _POLICES / fichier)
+        police = TTFont(nom, POLICES / fichier)
         pdfmetrics.registerFont(police)
         connues.append(set(cast("Any", police).face.charToGlyph))
     maigre, grasse = connues

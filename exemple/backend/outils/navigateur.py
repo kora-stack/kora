@@ -23,6 +23,9 @@ ARGUMENTS = (
     "--host-resolver-rules=MAP * 127.0.0.1",
     # Le relais d'une entreprise ne connaît pas cette application.
     "--no-proxy-server",
+    # « ignore_https_errors » ne vaut que pour les pages. Sans ceci, le navigateur refuserait le
+    # programme qui montre « Pas de connexion » : personne ne connaît le certificat du test.
+    "--ignore-certificate-errors",
 )
 """Réglages donnés à chaque navigateur."""
 

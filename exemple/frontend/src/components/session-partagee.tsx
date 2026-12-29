@@ -10,6 +10,8 @@ import {
 } from "react";
 
 import type { SessionCourante } from "@/contrats/comptes";
+// Pour son effet : le navigateur propose l'installation une seule fois, dès la première page.
+import "@/lib/installation";
 
 /** La dernière session lue, ou undefined avant la première réponse, et de quoi la changer. */
 type Memoire = [SessionCourante | undefined, Dispatch<SetStateAction<SessionCourante | undefined>>];
@@ -28,7 +30,14 @@ const Contexte = createContext<Memoire | undefined>(undefined);
  * @returns Les pages.
  */
 export function SessionPartagee({ children }: { children: ReactNode }) {
-  return <Contexte value={useState<SessionCourante>()}>{children}</Contexte>;
+  return (
+    <Contexte value={useState<SessionCourante>()}>
+      {/* Le nom, la couleur et les icônes de l'application installée. L'API les donne : ils changent d'un client à
+      l'autre. React met ce lien dans l'en-tête de chaque page compilée. */}
+      <link rel="manifest" href="/api/installable/manifeste" />
+      {children}
+    </Contexte>
+  );
 }
 
 /**

@@ -34,7 +34,12 @@ export function BandeauDesAlertes({ compte }: { compte: string }) {
   const aLire = alertes.filter(({ cle }) => !masquees.includes(cle));
   const titre = aLire.length > 1 ? "Le serveur a des problèmes" : "Le serveur a un problème";
   return (
-    <div ref={cadre} tabIndex={-1} className="outline-none">
+    // Vide, il reste là pour le curseur et le lecteur d'écran, mais ne prend aucune place.
+    <div
+      ref={cadre}
+      tabIndex={-1}
+      className={aLire.length > 0 ? "outline-none" : "absolute outline-none"}
+    >
       {/* Lu par un lecteur d'écran quand il change, donc toujours là. Les chiffres du bandeau bougent
           chaque minute : il n'en dit que les noms. Sans role="status" : un test de l'équipe qui
           cherche celui de sa page en trouverait deux. */}

@@ -53,17 +53,20 @@ aucun exemple ne serait juste. Leurs propres tests les éprouvent."""
 
 
 @pytest.fixture
-def visite(scene: Scene) -> Iterator[TestClient]:
+def visite(scene: Scene, tmp_path: Path) -> Iterator[TestClient]:
     """Ouvre l'application, avec les modules du projet.
 
     Args:
         scene: L'application.
+        tmp_path: Reçoit ses fichiers. L'application livrée a toujours un dossier pour eux, même
+            sans module.
 
     Yields:
         Un navigateur chez « acme », où personne n'est connecté.
     """
+    donnees = tmp_path / "donnees"
     # En développement, la double authentification n'est pas exigée.
-    with scene.ouvrir(modules=MODULES, developpement=True) as navigateur:
+    with scene.ouvrir(modules=MODULES, developpement=True, donnees=donnees) as navigateur:
         yield navigateur
 
 

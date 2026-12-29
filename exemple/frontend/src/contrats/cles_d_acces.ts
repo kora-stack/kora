@@ -197,6 +197,21 @@ export type SessionCourante = {
      * La base de données est arrêtée : la personne garde ses droits, mais rien ne peut être enregistré.
      */
     secours: boolean;
+    telephone?: Telephone | null;
+};
+
+/**
+ * Ce que le développeur a réglé pour l'application installée, dans app/projet.py. Absent, elle est éteinte.
+ */
+export type Telephone = {
+    /**
+     * L'application peut s'installer, et ses menus sont en bas d'un téléphone.
+     */
+    installable: boolean;
+    /**
+     * Adresses des menus à mettre en bas, dans l'ordre. Vide, les premiers du menu.
+     */
+    menus: Array<string>;
 };
 
 export type DemanderUnDefiData = {

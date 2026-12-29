@@ -1,6 +1,7 @@
 import type { AideDuModule } from "@/lib/aide";
 import type { EntreeDeMenu } from "@/lib/menu";
 import {
+  APPLICATION,
   DONNEES_PERSONNELLES,
   EQUIPES,
   JOURNAL,
@@ -30,6 +31,10 @@ export const PARTOUT: readonly { titre: string; dit: string; recherche?: true }[
     dit: "Une fiche supprimée va dans la corbeille de sa page. Qui a le droit de supprimer peut l'y reprendre, jusqu'à la date écrite à côté.",
   },
   {
+    titre: "Pas de connexion",
+    dit: "Si cette page s'affiche, votre appareil ne joint plus le serveur. Ce qui est enregistré ne risque rien, et la page revient seule avec le réseau.",
+  },
+  {
     titre: "Mode secours",
     dit: "Si un bandeau dit que la base est arrêtée, vous pouvez encore lire certaines pages, mais rien enregistrer. Tout revient seul.",
   },
@@ -40,6 +45,7 @@ export const MON_COMPTE: readonly string[] = [
   "Changer votre mot de passe.",
   "Ajouter une clé d'accès : vous entrez ensuite avec votre empreinte, votre visage ou votre téléphone, sans rien taper.",
   "Activer la double authentification : à chaque connexion, votre téléphone donne un code. Gardez les codes de secours : chacun remplace une fois le téléphone.",
+  "Installer l'application sur votre téléphone ou votre ordinateur, si la page le propose : elle s'ouvre alors par son icône.",
   "Voir où votre compte est ouvert, et déconnecter un appareil perdu.",
 ];
 
@@ -175,6 +181,19 @@ export const PAGES_DE_KORA: readonly AideDuModule[] = [
     aSavoir: [
       "Un travail qui échoue recommence seul plusieurs fois avant d'attendre votre décision.",
       "Un travail en retard de plus d'un jour attend votre accord : un vieux rappel gênerait.",
+    ],
+  },
+  {
+    adresse: APPLICATION,
+    titre: "Application",
+    droit: "installable.regler",
+    resume: "L'icône de l'application sur les téléphones et les ordinateurs où elle est installée.",
+    gestes: [
+      { dit: "Mettre l'icône de votre maison, comme votre logo", droit: "installable.regler" },
+      { dit: "Revenir à celle fournie avec l'application", droit: "installable.regler" },
+    ],
+    aSavoir: [
+      "Un appareil où l'application est déjà installée garde souvent l'ancienne icône : retirez-la, puis installez-la de nouveau.",
     ],
   },
 ];

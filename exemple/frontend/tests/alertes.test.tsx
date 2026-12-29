@@ -114,11 +114,14 @@ describe("Le bandeau des alertes du serveur", () => {
     expect(screen.getByText("Le serveur a un problème")).toBeDefined();
     expect(screen.getByText(/rempli à 92\s%/)).toBeDefined();
     const annonce = document.querySelector("[aria-live=polite]");
+    expect(annonce?.parentElement?.className).not.toContain("absolute");
     expect(annonce?.textContent).toBe("Le serveur a un problème\u00a0: Disque presque plein.");
     recevoir("publication", DISQUE, PLACE);
     expect(screen.getByText("Le serveur a des problèmes")).toBeDefined();
     recevoir("publication");
     expect(screen.queryByText(/Le serveur a/)).toBeNull();
+    // Sans alerte, il ne laisse pas de vide en haut de la page.
+    expect(annonce?.parentElement?.className).toContain("absolute");
   });
 
   it("se masque, et revient pour un autre problème", async () => {

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { BarreDuCompte } from "@/components/barre-du-compte";
 import { Connecte } from "@/components/connecte";
-import { ranger } from "@/lib/menu";
+import { choisirLesMenus, ranger } from "@/lib/menu";
 
 import { COMPTE, essai, json, visiter } from "./fausse-api";
 
@@ -12,6 +12,7 @@ vi.mock("@/modules/registre", () => ({
   MODULES: [
     { adresse: "/achats/", titre: "Achats", droit: "achats.lire" },
     { adresse: "/films/", titre: "Films", droit: "films.lire", rubrique: "Programme" },
+    { adresse: "/roles/", titre: "Rôles des acteurs", droit: "roles.lire" },
     { adresse: "/salles/", titre: "Salles", droit: "salles.lire", rubrique: "Écrans" },
     { adresse: "/seances/", titre: "Séances", droit: "seances.lire", rubrique: "Programme" },
     { adresse: "/ventes/", titre: "Ventes", droit: "ventes.lire" },
@@ -52,6 +53,10 @@ describe("la barre de menu", () => {
 
   it("ne montre un module qu'à qui peut le lire", async () => {
     expect(await liens("ventes.lire", "achats.modifier")).toEqual(["Accueil", "Ventes"]);
+  });
+
+  it("laisse la place au module du projet qui a l'adresse d'une page de Kora", async () => {
+    expect(await liens("roles.lire", "roles.gerer")).toEqual(["Accueil", "Rôles des acteurs"]);
   });
 
   it("réunit les modules d'une rubrique, après ceux qui n'en ont pas", async () => {
@@ -114,5 +119,14 @@ describe("la barre de menu", () => {
     );
     expect(await screen.findByRole("button", { name: "Se déconnecter" })).toBeDefined();
     expect(screen.queryByRole("link", { name: "Aide" })).toBeNull();
+  });
+});
+
+describe("les menus en bas d'un téléphone", () => {
+  it("ne perd aucune page", () => {
+    const pages = ["/a/", "/b/", "/c/", "/d/", "/e/", "/f/"].map((adresse) => ({ adresse }));
+    const { bas, plus } = choisirLesMenus(pages, ["/f/", "/inconnue/", "/f/"]);
+    expect(bas.map(({ adresse }) => adresse)).toEqual(["/f/", "/a/", "/b/", "/c/"]);
+    expect(plus.map(({ adresse }) => adresse)).toEqual(["/d/", "/e/"]);
   });
 });

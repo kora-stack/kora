@@ -1,0 +1,260 @@
+"""L'application installable dans un vrai navigateur : coupure, stockage vide, menus du téléphone.
+
+« kora test --navigateur » les lance.
+"""
+
+import io
+from typing import Any
+
+import pytest
+from PIL import Image
+from playwright.sync_api import expect
+from starlette.responses import Response
+from starlette.types import Receive, Scope, Send
+
+from app.comptes import connexion
+from app.droits.modeles import ADMINISTRATEUR, MEMBRE
+from app.installable import routes
+from app.installable.choix import Choix
+from tests.navigateur import Ecran
+
+GARDE = """async () => ({
+    caches: await caches.keys(),
+    bases: (await indexedDB.databases()).map(({ name }) => name),
+    local: Object.keys(localStorage),
+})"""
+"""Ce que le navigateur garde pour l'application, même fermée."""
+
+VEILLEURS = """async (voulu) => {
+    let nombre;
+    for (let essai = 0; essai < 100 && nombre !== voulu; essai += 1) {
+        if (essai) await new Promise((rendre) => setTimeout(rendre, 100));
+        const poses = await navigator.serviceWorker.getRegistrations();
+        nombre = poses.filter(
+            ({ active }) => active?.scriptURL.endsWith("/api/installable/veilleur.js")).length;
+    }
+    return nombre;
+}"""
+"""Compte les programmes de Kora dans le navigateur, et attend dix secondes le nombre voulu."""
+
+
+@pytest.fixture(autouse=True)
+def installable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Allume la fonction : le projet l'a peut-être éteinte.
+
+    Args:
+        monkeypatch: Remet ensuite le réglage du projet.
+    """
+    regler(monkeypatch, Choix(installable=True, menus=()))
+
+
+def regler(monkeypatch: pytest.MonkeyPatch, choix: Choix) -> None:
+    """Change les réglages du développeur, comme une nouvelle version de l'application.
+
+    Args:
+        monkeypatch: Remet les précédents après le test.
+        choix: Les réglages.
+    """
+    monkeypatch.setattr(connexion, "CHOIX", choix)
+    monkeypatch.setattr(routes, "CHOIX", choix)
+
+
+def test_une_coupure_se_dit_puis_la_page_revient_seule(ecran: Ecran) -> None:
+    ecran.entrer(MEMBRE)
+    ecran.suivre("parcours-1")
+    ecran.attendre("Mon compte")
+    with ecran.sans_connexion():
+        ecran.recharger()
+        ecran.attendre("Pas de connexion")
+        ecran.attendre("Ce que vous avez enregistré est en sécurité sur le serveur.")
+        ecran.ne_plus_voir("parcours-1")
+        ecran.passer_au_telephone()
+        ecran.cliquer("Réessayer")
+        ecran.attendre("Pas de connexion")
+    # Personne ne touche à rien : la même page revient.
+    ecran.attendre("Mon compte")
+    assert ecran.page.url.endswith("/compte/")
+
+
+def test_un_fichier_demande_pendant_la_coupure_arrive_une_fois(
+    ecran: Ecran, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ecran.entrer(MEMBRE)
+    ecran.attendre("Se déconnecter")
+    demandes: list[str] = []
+    ordinaire = routes.IconeDuClient.__call__
+
+    async def donner(
+        pages: routes.IconeDuClient, scope: Scope, receive: Receive, send: Send
+    ) -> None:
+        """Donne un devis joint, que le navigateur range dans les téléchargements.
+
+        Playwright n'intercepte pas les demandes du veilleur : c'est le serveur qui répond.
+
+        Args:
+            pages: Les pages de l'application, qui répondent au reste.
+            scope: Description de la demande.
+            receive: Fonction qui lit la suite de la demande.
+            send: Fonction qui envoie la réponse.
+        """
+        if scope["path"] != "/devis-joint":
+            await ordinaire(pages, scope, receive, send)
+            return
+        demandes.append(scope["path"])
+        devis = Response(
+            b"devis",
+            media_type="application/octet-stream",
+            headers={"content-disposition": "attachment; filename=devis.docx"},
+        )
+        await devis(scope, receive, send)
+
+    monkeypatch.setattr(routes.IconeDuClient, "__call__", donner)
+    with ecran.sans_connexion():
+        ecran.page.goto("/devis-joint")
+        ecran.attendre("Pas de connexion")
+    ecran.attendre("La connexion est revenue")
+    # Deux tours de l'attente de cette page.
+    ecran.page.wait_for_timeout(11_000)
+    assert len(demandes) == 1
+    ecran.attendre("vous pouvez fermer cette page")
+
+
+def test_rien_n_est_garde_sur_l_appareil(ecran: Ecran) -> None:
+    # Avant d'entrer : le projet garde peut-être lui-même un réglage, comme un thème sombre.
+    ecran.page.goto("/connexion/")
+    ecran.attendre("Mot de passe")
+    avant = ecran.page.evaluate(GARDE)
+    ecran.entrer(ADMINISTRATEUR)
+    ecran.suivre("Utilisateurs")
+    ecran.attendre("parcours-1@exemple.ci")
+    with ecran.sans_connexion():
+        ecran.recharger()
+        ecran.attendre("Pas de connexion")
+        # Même demandée à la main, une réponse déjà reçue ne revient pas.
+        assert ecran.page.evaluate("fetch('/api/utilisateurs').then(() => 1, () => 0)") == 0
+    ecran.attendre("parcours-1@exemple.ci")
+    assert ecran.page.evaluate(GARDE) == avant
+    assert ecran.page.evaluate(VEILLEURS, 1) == 1
+
+
+@pytest.mark.parametrize("par_la_page", [True, False])
+def test_eteinte_elle_ne_laisse_rien(
+    ecran: Ecran, monkeypatch: pytest.MonkeyPatch, *, par_la_page: bool
+) -> None:
+    ecran.entrer(MEMBRE)
+    ecran.attendre("Se déconnecter")
+    assert ecran.page.evaluate(VEILLEURS, 1) == 1
+
+    regler(monkeypatch, Choix(installable=False, menus=()))
+    if par_la_page:
+        ecran.recharger()
+        ecran.attendre("Se déconnecter")
+    else:
+        # Le navigateur relit le programme de lui-même, sans que la personne se connecte.
+        ecran.page.evaluate("navigator.serviceWorker.ready.then((pose) => pose.update())")
+    assert ecran.page.evaluate(VEILLEURS, 0) == 0
+    assert ecran.page.evaluate(GARDE)["caches"] == []
+
+
+def test_le_navigateur_accepte_de_l_installer(ecran: Ecran) -> None:
+    ecran.entrer(MEMBRE)
+    ecran.attendre("Se déconnecter")
+    outil: Any = ecran.page.context.new_cdp_session(ecran.page)
+    lu = outil.send("Page.getAppManifest")
+    assert lu["errors"] == []
+    assert lu["url"].endswith("/api/installable/manifeste")
+    manques = outil.send("Page.getInstallabilityErrors")["installabilityErrors"]
+    # Une fenêtre de test est privée : c'est la seule chose qui manque.
+    assert [manque["errorId"] for manque in manques] in ([], ["in-incognito"])
+
+
+def test_les_menus_du_telephone_marchent_au_clavier(ecran: Ecran) -> None:
+    ecran.entrer(ADMINISTRATEUR)
+    ecran.attendre("Se déconnecter")
+    ecran.passer_au_telephone()
+    menu = ecran.page.get_by_role("navigation", name="Pages")
+    plus = menu.get_by_role("button")
+    plus.focus()
+    ecran.page.keyboard.press("Enter")
+    fenetre = ecran.page.get_by_role("dialog", name="Autres pages")
+    fenetre.wait_for()
+    ecran.page.keyboard.press("Escape")
+    fenetre.wait_for(state="detached")
+    assert plus.evaluate("(bouton) => bouton === document.activeElement")
+
+    # Quatre pages au plus, assez grandes pour le pouce, et la dernière ligne n'est pas cachée.
+    assert menu.get_by_role("link").count() <= 4
+    boite = plus.bounding_box()
+    assert boite is not None
+    assert boite["height"] >= 44
+    ecran.suivre("Journal")
+    ecran.attendre("Connexion")
+    bas = ecran.page.evaluate("parseFloat(getComputedStyle(document.body).paddingBottom)")
+    assert bas >= boite["height"]
+
+
+def test_une_saisie_en_cours_survit_a_la_coupure(ecran: Ecran) -> None:
+    ecran.entrer(ADMINISTRATEUR)
+    ecran.suivre("Rôles")
+    ecran.cliquer("Créer un rôle")
+    ecran.remplir({"Nom du rôle": "Caisse du soir"})
+    saisie = ecran.page.get_by_label("Nom du rôle", exact=True)
+    with ecran.sans_connexion():
+        ecran.cliquer("Enregistrer")
+        ecran.attendre("Le serveur ne répond pas.")
+        # Plus long que l'attente de la page « Pas de connexion » : rien ne prend la place du
+        # formulaire tant que la personne ne change pas de page.
+        ecran.page.wait_for_timeout(6_000)
+        assert saisie.input_value() == "Caisse du soir"
+    ecran.page.wait_for_timeout(1_000)
+    assert saisie.input_value() == "Caisse du soir"
+    ecran.cliquer("Enregistrer")
+    ecran.attendre("Rôle créé.")
+    ecran.attendre("Caisse du soir")
+
+
+def test_l_administrateur_met_son_icone(ecran: Ecran) -> None:
+    ecran.entrer(ADMINISTRATEUR)
+    ecran.suivre("Application")
+    ecran.attendre("L'icône fournie avec l'application.")
+    ecran.passer_au_telephone()
+    montree = ecran.page.locator("main img")
+    ancienne = montree.get_attribute("src") or ""
+
+    champ = ecran.page.locator("input[type=file]")
+    champ.set_input_files({"name": "logo.svg", "mimeType": "image/svg+xml", "buffer": b"<svg/>"})
+    ecran.attendre("Un SVG n'est pas accepté.")
+    vert = io.BytesIO()
+    Image.new("RGB", (600, 600), (11, 110, 79)).save(vert, "PNG")
+    champ.set_input_files({"name": "logo.png", "mimeType": "image/png", "buffer": vert.getvalue()})
+    ecran.attendre("L'icône est changée.")
+    ecran.attendre("Votre icône, mise")
+    # L'image neuve est à l'écran, et l'erreur d'avant n'y est plus.
+    expect(montree).not_to_have_attribute("src", ancienne)
+    expect(montree).to_have_js_property("naturalWidth", 512)
+    ecran.ne_plus_voir("Un SVG n'est pas accepté.")
+
+    ecran.cliquer("Revenir à celle de l'application")
+    ecran.cliquer("Revenir")
+    ecran.attendre("L'icône de l'application est revenue.")
+    # Le bouton qui avait ouvert la fenêtre est parti : le clavier reprend à la phrase.
+    expect(ecran.page.get_by_text("L'icône de l'application est revenue.")).to_be_focused()
+
+
+def test_un_lien_arrive_pendant_que_plus_s_ouvre(ecran: Ecran) -> None:
+    ecran.entrer(ADMINISTRATEUR)
+    ecran.passer_au_telephone()
+    ecran.attendre("Se déconnecter")
+    # Comme une liste qui finit de se charger derrière la fenêtre « Plus ».
+    ecran.page.evaluate(
+        """() => new MutationObserver((_, guetteur) => {
+            if (!document.querySelector("dialog")) return;
+            guetteur.disconnect();
+            const lien = document.createElement("a");
+            Object.assign(lien, { href: "/compte/", textContent: "Lien tardif" });
+            document.querySelector("main").append(lien);
+        }).observe(document.body, { childList: true, subtree: true })"""
+    )
+    ecran.suivre("Lien tardif")
+    ecran.attendre("Mon compte")
+    assert ecran.page.url.endswith("/compte/")

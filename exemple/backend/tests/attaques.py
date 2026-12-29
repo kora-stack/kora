@@ -690,10 +690,13 @@ def _lire_le_genre(visite: TestClient, adresse: str) -> str:
         adresse: Adresse où ses fichiers s'envoient. « GET » y donne ses limites.
 
     Returns:
-        Le premier genre qu'il accepte.
+        Le premier genre qu'il accepte, ou une image s'il ne le dit pas.
     """
     lues = visite.get(adresse)
-    return lues.json()["genres"][0]["mime"] if lues.is_success else "application/pdf"
+    # Une adresse peut recevoir un fichier sans être le champ d'un module : l'icône d'un client.
+    if not lues.is_success or "genres" not in lues.json():
+        return "image/png"
+    return lues.json()["genres"][0]["mime"]
 
 
 def envoyer(visite: TestClient, demande: Demande, **entetes: str) -> Response:

@@ -27,6 +27,8 @@ export const JOURNAL = "/journal/";
 export const DONNEES_PERSONNELLES = "/donnees-personnelles/";
 /** Page où l'on suit ce qui se fait en arrière-plan, avec le droit « travaux.suivre ». */
 export const TRAVAUX = "/travaux/";
+/** Page où un client met son icône, avec le droit « installable.regler ». */
+export const APPLICATION = "/application/";
 
 /**
  * Mène à une page de l'application, sauf si l'on y est déjà.

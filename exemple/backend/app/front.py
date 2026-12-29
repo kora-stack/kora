@@ -152,7 +152,8 @@ class Aiguillage:
                 else:
                     # Gardées, mais revérifiées à chaque visite : une mise à jour
                     # se voit tout de suite.
-                    entetes["cache-control"] = "no-cache"
+                    # L'icône d'un client, servie parmi elles, garde sa règle.
+                    entetes.setdefault("cache-control", "no-cache")
             await send(message)
 
         await (self.api if vers_api else self.pages)(scope, receive, regler)

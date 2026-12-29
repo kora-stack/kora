@@ -21,8 +21,9 @@ NOM = "Exemple"  # fmt: skip
 """Nom de l'application, montré aux personnes."""
 
 COULEUR = "#171717"
-"""Couleur du nom et du bouton dans les e-mails, et des documents imprimés : un dièse, puis six
-chiffres ou lettres de a à f. Celles des pages sont dans frontend/src/app/globals.css."""
+"""Couleur du nom et du bouton dans les e-mails, des documents imprimés et de la fenêtre de
+l'application installée : un dièse, puis six chiffres ou lettres de a à f. Celles des pages sont
+dans frontend/src/app/globals.css."""
 
 LOGO = ""
 """Logo des documents imprimés, comme « logo.png » : un PNG ou un JPEG posé à côté de ce fichier.
@@ -31,6 +32,15 @@ Vide : le nom de l'application seul."""
 COORDONNEES: Sequence[str] = ()
 """Ce qui suit le nom en haut des documents imprimés, une ligne chacune, comme
 ("Rue des Jardins, Abidjan", "Tél. 27 22 00 00 00")."""
+
+INSTALLABLE = True
+"""Permet d'installer l'application sur un téléphone ou un ordinateur, avec son icône et sa fenêtre.
+False l'éteint, et remet le menu en haut des pages sur un téléphone."""
+
+MENUS_DU_TELEPHONE: Sequence[str] = ()
+"""Pages à mettre en bas d'un téléphone, sous le pouce : quatre adresses au plus, comme
+("/rendez-vous/", "/clients/"). Vide : les premières du menu. Chacun ne voit que celles que ses
+droits lui ouvrent."""
 
 CLIENT_PAR_DEFAUT = "defaut"
 """Nom court du client qui existe toujours, le seul en mono-tenant."""

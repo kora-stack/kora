@@ -32,12 +32,43 @@ export interface EntreeDeMenu {
   rubrique?: string;
 }
 
+/** Menus en bas d'un téléphone, sans compter « Plus » : au-delà, le pouce en touche deux. */
+export const MENUS_DU_BAS = 4;
+
+/**
+ * Choisit les menus à mettre en bas d'un téléphone.
+ *
+ * Il part de ce que la personne peut déjà ouvrir : une page choisie par le développeur mais
+ * interdite à la personne laisse sa place à la suivante.
+ *
+ * @param permises - Les pages de la personne, dans l'ordre du menu.
+ * @param voulues - Adresses choisies par le développeur (MENUS_DU_TELEPHONE, dans app/projet.py).
+ * @param autres - Pages hors du menu que le développeur peut choisir aussi, comme « Mon compte ».
+ * @returns Les pages du bas, quatre au plus, et celles que « Plus » doit montrer.
+ * @example
+ * ```ts
+ * choisirLesMenus([accueil, clients, agenda], ["/agenda/"]).bas; // [agenda, accueil, clients]
+ * ```
+ */
+export function choisirLesMenus<Page extends Pick<EntreeDeMenu, "adresse">>(
+  permises: readonly Page[],
+  voulues: readonly string[],
+  autres: readonly Page[] = [],
+): { bas: Page[]; plus: Page[] } {
+  const connues = [...permises, ...autres];
+  const choisies = voulues.flatMap(
+    (voulue) => connues.find((page) => page.adresse === voulue) ?? [],
+  );
+  const bas = [...new Set([...choisies, ...permises])].slice(0, MENUS_DU_BAS);
+  return { bas, plus: permises.filter((page) => !bas.includes(page)) };
+}
+
 /** Pages réunies sous un même nom dans la barre de menu. */
-export interface Rubrique {
+export interface Rubrique<Page = EntreeDeMenu> {
   /** Son nom, vide pour les pages qui n'en ont pas. */
   titre: string;
   /** Ses pages. */
-  pages: EntreeDeMenu[];
+  pages: Page[];
 }
 
 /**
@@ -52,7 +83,9 @@ export interface Rubrique {
  * // [{ titre: "", pages: [clients] }, { titre: "Billetterie", pages: [reservations] }]
  * ```
  */
-export function ranger(entrees: readonly EntreeDeMenu[]): Rubrique[] {
+export function ranger<Page extends Pick<EntreeDeMenu, "rubrique">>(
+  entrees: readonly Page[],
+): Rubrique<Page>[] {
   const noms = new Set(entrees.map(({ rubrique }) => rubrique ?? ""));
   // Un texte vide passe avant tous les autres.
   return [...noms]

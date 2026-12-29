@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeEach, vi } from "vitest";
 
 import type { Suivi } from "@/contrats/commun";
-import type { MonCompte as Compte, SessionCourante } from "@/contrats/comptes";
+import type { MonCompte as Compte, SessionCourante, Telephone } from "@/contrats/comptes";
 
 export const COMPTE: Compte = {
   email: "awa@exemple.ci",
@@ -15,8 +15,20 @@ export const COMPTE: Compte = {
   double_obligatoire: false,
   codes_restants: 0,
 };
-export const CONNECTEE: SessionCourante = { manque: "rien", compte: COMPTE, secours: false };
-export const PERSONNE: SessionCourante = { manque: "connexion", compte: null, secours: false };
+/** Ce que le développeur a réglé pour l'application installée : rien. */
+export const TELEPHONE: Telephone = { installable: true, menus: [] };
+export const CONNECTEE: SessionCourante = {
+  manque: "rien",
+  compte: COMPTE,
+  secours: false,
+  telephone: TELEPHONE,
+};
+export const PERSONNE: SessionCourante = {
+  manque: "connexion",
+  compte: null,
+  secours: false,
+  telephone: TELEPHONE,
+};
 
 /** Suivi d'un élément dont la base ne sait rien : à compléter par ce que le test montre. */
 export const SANS_SUIVI: Suivi = {

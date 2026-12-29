@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { NOM_PROJET } from "../src/projet";
+import { ouvrirParLeMenu } from "./menu";
 import { codeDuTelephone, eviterLaBascule } from "./telephone";
 
 // Vie d'un compte, du lien reçu à la reconnexion. KORA_LIEN donne ce lien : celui
@@ -77,7 +78,7 @@ async function changerSansSurprise(page: Page, role: string, personne: string) {
     }
     await bloc.getByRole("button", { name: bouton }).click();
   };
-  await page.getByRole("link", { name: "Rôles" }).click();
+  await ouvrirParLeMenu(page, "Rôles");
   // Personne n'y perd : la page enregistre sans rien demander.
   await ouvrir("Modifier");
   await droit.check();
@@ -216,7 +217,7 @@ test("un rôle, une invitation, puis un compte désactivé", async ({ browser, p
   await page.keyboard.press("Enter");
 
   // Un rôle, sans la souris.
-  await page.getByRole("link", { name: "Rôles" }).click();
+  await ouvrirParLeMenu(page, "Rôles");
   const creer = page.getByRole("button", { name: "Créer un rôle" });
   await creer.focus();
   await page.keyboard.press("Enter");
@@ -232,7 +233,7 @@ test("un rôle, une invitation, puis un compte désactivé", async ({ browser, p
   await tientDansLaPage(page);
 
   // Une invitation, dont le lien ne se montre qu'une fois.
-  await page.getByRole("link", { name: "Utilisateurs" }).click();
+  await ouvrirParLeMenu(page, "Utilisateurs");
   await page.getByRole("button", { name: "Inviter une personne" }).click();
   await page.getByLabel("Adresse e-mail").fill(courriel);
   await page.getByRole("dialog").getByRole("checkbox", { name: role }).check();
@@ -260,7 +261,7 @@ test("un rôle, une invitation, puis un compte désactivé", async ({ browser, p
   await changerSansSurprise(page, role, "Koffi Yao");
 
   // Son compte est désactivé : sa page suivante le mène à la connexion.
-  await page.getByRole("link", { name: "Utilisateurs" }).click();
+  await ouvrirParLeMenu(page, "Utilisateurs");
   await page.getByLabel("Chercher un nom ou une adresse").fill("yao");
   await page.getByText("Koffi Yao").click();
   await page.getByRole("button", { name: "Désactiver" }).click();

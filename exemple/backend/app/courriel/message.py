@@ -186,10 +186,10 @@ def _en_page(message: Message, page: str) -> str:
         for bloc in paragraphes
     )
     if message.bouton is not None:
-        adresse, encre = html.escape(page), _encre(COULEUR)
+        adresse, texte = html.escape(page), encre(COULEUR)
         corps += (
             f'\n<p style="margin:24px 0"><a href="{adresse}" style="display:inline-block;'
-            f"padding:12px 20px;border-radius:6px;background:{COULEUR};color:{encre};"
+            f"padding:12px 20px;border-radius:6px;background:{COULEUR};color:{texte};"
             f'font-weight:600;text-decoration:none">{html.escape(message.bouton.texte)}</a></p>'
             '\n<p style="margin:0;font-size:13px;color:#666666">Le bouton ne marche pas ? Copiez'
             " cette adresse dans votre navigateur :<br>"
@@ -214,7 +214,7 @@ font-weight:700">{html.escape(projet.NOM)}</p>
 """
 
 
-def _encre(fond: str) -> str:
+def encre(fond: str) -> str:
     """Choisit la couleur du texte posé sur un fond, pour qu'il se lise.
 
     Args:

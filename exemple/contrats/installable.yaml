@@ -1,0 +1,151 @@
+# Contrat de l'application installée sur un téléphone ou un ordinateur : son nom, ses icônes, et le
+# programme de la page « Pas de connexion ».
+#
+# Après une modification, lancez « kora gen » : il refait les types des deux côtés.
+#
+# Routes publiques, sauf « /api/installable/icone » : un navigateur les demande sans dire qui est
+# connecté. Elles ne donnent que ce que montre déjà la page de connexion. La dernière est pour la page
+# « Application », avec le droit « installable.regler ».
+openapi: 3.1.0
+info:
+  title: Application installable
+  description: Ce qu'il faut à un appareil pour installer l'application.
+  version: 0.1.0
+paths:
+  /api/installable/manifeste:
+    get:
+      operationId: lireLeManifeste
+      summary: Dit comment l'application s'appelle et s'ouvre, pour le client de cette adresse.
+      responses:
+        "200":
+          description: Le manifeste, au sens de la norme « Web Application Manifest ».
+          content:
+            application/manifest+json:
+              schema: { $ref: "#/components/schemas/Manifeste" }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/installable/icones/{forme}:
+    parameters:
+      - name: forme
+        in: path
+        required: true
+        description: Usage de l'icône.
+        schema: { $ref: "#/components/schemas/FormeDIcone" }
+    get:
+      operationId: lireUneIcone
+      summary: Donne l'icône du client de cette adresse, ou celle du projet.
+      responses:
+        "200":
+          description: L'icône.
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/installable/veilleur.js:
+    get:
+      operationId: lireLeVeilleur
+      summary: Donne le programme qui montre une page claire quand le serveur ne répond pas.
+      description: >-
+        Un « service worker ». Il ne garde rien dans le navigateur. Quand la fonction est éteinte,
+        il se retire lui-même : son adresse ne doit donc jamais changer.
+      responses:
+        "200":
+          description: Le programme.
+          content:
+            text/javascript:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/Erreur" }
+  /api/installable/icone:
+    get:
+      operationId: lireMonIdentite
+      summary: Dit quel nom et quelle icône les appareils de ce client reçoivent.
+      responses:
+        "200":
+          description: Ce que reçoivent maintenant les appareils.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonIdentite" }
+        default: { $ref: "#/components/responses/Erreur" }
+    post:
+      operationId: changerMonIcone
+      summary: Reçoit l'icône de ce client, à la place de la précédente.
+      description: >-
+        Un PNG, un JPEG ou un WebP de 2 Mo au plus, entre 192 et 4096 points de côté. Seuls ses points
+        sont repris, dans une image écrite à neuf : le fichier reçu n'est jamais gardé.
+      requestBody: { $ref: "./commun.yaml#/components/requestBodies/Fichier" }
+      responses:
+        "200":
+          description: Ce que reçoivent maintenant les appareils.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonIdentite" }
+        default: { $ref: "#/components/responses/Erreur" }
+    delete:
+      operationId: retirerMonIcone
+      summary: Rend à ce client l'icône du projet.
+      responses:
+        "200":
+          description: Ce que reçoivent maintenant les appareils.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonIdentite" }
+        default: { $ref: "#/components/responses/Erreur" }
+components:
+  responses:
+    Erreur:
+      description: Erreur.
+      content:
+        application/problem+json:
+          schema: { $ref: "./commun.yaml#/components/schemas/Probleme" }
+  schemas:
+    MonIdentite:
+      type: object
+      required: [nom, image, change_le]
+      additionalProperties: false
+      properties:
+        nom:
+          description: Nom sous l'icône.
+          type: string
+        image:
+          description: Adresse de l'icône. Elle change avec l'image.
+          type: string
+        change_le:
+          description: Quand ce client a mis la sienne. Vide, c'est celle du projet.
+          anyOf:
+            - { type: string, format: date-time }
+            - { type: "null" }
+    FormeDIcone:
+      description: >-
+        « petite » : 192 points de côté. « grande » : 512. « pleine » : sans coin vide, pour Android qui la
+        découpe en rond. « apple » : pour un iPhone, sur fond blanc.
+      type: string
+      enum: [petite, grande, pleine, apple]
+    Icone:
+      type: object
+      required: [src, sizes, type, purpose]
+      additionalProperties: false
+      properties:
+        src: { type: string }
+        sizes: { type: string }
+        type: { type: string, const: image/png }
+        purpose: { type: string, enum: [any, maskable] }
+    Manifeste:
+      type: object
+      required:
+        [id, name, short_name, lang, start_url, scope, display, background_color, theme_color, icons]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        name: { type: string }
+        short_name: { type: string }
+        lang: { type: string }
+        start_url: { type: string }
+        scope: { type: string }
+        display:
+          description: "« standalone » : sa propre fenêtre. « browser » : la fonction est éteinte."
+          type: string
+          enum: [standalone, browser]
+        background_color: { type: string }
+        theme_color: { type: string }
+        icons:
+          type: array
+          items: { $ref: "#/components/schemas/Icone" }

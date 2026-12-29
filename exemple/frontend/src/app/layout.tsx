@@ -1,13 +1,18 @@
 import "./globals.css";
 
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
 import { SessionPartagee } from "@/components/session-partagee";
 import { NOM_PROJET } from "@/projet";
 
 // Titre de l'onglet. Une page peut donner le sien de la même façon.
-export const metadata: Metadata = { title: NOM_PROJET };
+export const metadata: Metadata = {
+  title: NOM_PROJET,
+};
+
+// La page va jusqu'aux bords d'un iPhone. Le corps, plus bas, laisse la place de l'encoche.
+export const viewport: Viewport = { viewportFit: "cover" };
 
 /**
  * Cadre commun à toutes les pages : langue, couleurs et police.
@@ -22,7 +27,7 @@ export const metadata: Metadata = { title: NOM_PROJET };
 export default function Cadre({ children }: { children: ReactNode }) {
   return (
     <html lang="fr">
-      <body className="min-h-dvh bg-background font-sans text-foreground antialiased">
+      <body className="min-h-dvh bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] font-sans text-foreground antialiased">
         <SessionPartagee>{children}</SessionPartagee>
       </body>
     </html>

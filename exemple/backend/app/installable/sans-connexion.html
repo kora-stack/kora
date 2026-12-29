@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Pas de connexion</title>
+<style>
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; color: light-dark(#171717, #fafafa); background: light-dark(#fff, #171717); font: 1rem/1.5 system-ui, sans-serif; }
+main { box-sizing: border-box; max-width: 28rem; padding: 1.5rem; text-align: center; }
+h1 { margin: 0 0 .75rem; font-size: 1.5rem; line-height: 1.25; }
+p { margin: 0 0 .75rem; }
+button { min-height: 2.75rem; margin-top: .75rem; padding: 0 1.25rem; border: 1px solid currentColor; border-radius: .5rem; color: inherit; background: none; font: inherit; }
+</style>
+</head>
+<body>
+<main>
+<h1>Pas de connexion</h1>
+<p>Ce que vous avez enregistré est en sécurité sur le serveur.</p>
+<p role="status">Cette page se rouvre seule dès que la connexion revient.</p>
+<button type="button">Réessayer</button>
+</main>
+<script>
+// N'importe quelle réponse suffit, même une erreur : le serveur est de nouveau joint, et sa page dira la suite.
+let revenue = false;
+async function essayer() {
+  if (revenue) return;
+  try {
+    await fetch("/api/etat", { cache: "no-store", signal: AbortSignal.timeout(4000) });
+  } catch {
+    return;
+  }
+  if (!revenue) ouvrir();
+}
+// Une seule fois : une page lente a le temps d'arriver, et un fichier à télécharger, qui laisse cette page à l'écran, ne repart pas sans fin.
+// Si le réseau se coupe encore, le veilleur rend une page neuve, qui recommence.
+function ouvrir() {
+  revenue = true;
+  clearInterval(minuterie);
+  document.querySelector("h1").textContent = "La connexion est revenue";
+  document.querySelector("[role=status]").textContent = "La page s'ouvre. Si c'était un fichier, il est dans vos téléchargements : vous pouvez fermer cette page.";
+  location.reload();
+}
+const minuterie = setInterval(essayer, 5000);
+addEventListener("online", essayer);
+document.querySelector("button").addEventListener("click", () => (revenue ? ouvrir() : essayer()));
+</script>
+</body>
+</html>

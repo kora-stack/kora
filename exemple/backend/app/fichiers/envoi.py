@@ -47,7 +47,7 @@ from app.contrats.commun import FichierJoint
 from app.erreurs import ProblemeError
 from app.fichiers import photo
 from app.fichiers.antivirus import AntivirusMuetError, Controle, NonLuError, VirusError
-from app.fichiers.champ import Champ, montrer
+from app.fichiers.champ import DECLARES, Champ, montrer
 from app.fichiers.genres import PAR_MIME, PDF, FichierRefuseError, reconnaitre
 from app.fichiers.menage import nettoyer
 from app.fichiers.modeles import LigneFichier
@@ -166,7 +166,7 @@ class ReceptionDeFichier:
         annoncee = self._requete.headers.get("content-length", "")
         if annoncee.isdecimal() and int(annoncee) > champ.taille:
             raise TropGrandError(champ, int(annoncee))
-        with self._compter():
+        with compter(self._compte):
             # Rend la connexion avant chaque attente : un envoi peut durer dix minutes, et la base
             # n'en a qu'une quinzaine pour tout le monde.
             await self._session.commit()
@@ -195,11 +195,12 @@ class ReceptionDeFichier:
             recu = await asyncio.to_thread(attente.ouvrir, champ.taille)
             taille, empreinte = await self._ecrire(champ, recu)
             antivirus = cast("Controle", self._requete.app.state.antivirus)
-            async with antivirus.blocage(recu):
-                genre, nom = await asyncio.to_thread(reconnaitre, recu, self._nom, champ.genres)
-                await antivirus.controler(recu)
-                if await asyncio.to_thread(photo.nettoyer, recu, genre):
-                    taille, empreinte = await asyncio.to_thread(_mesurer, recu)
+            with _dire_les_refus(self._compte, self._client, champ.nom):
+                async with antivirus.blocage(recu):
+                    genre, nom = await asyncio.to_thread(reconnaitre, recu, self._nom, champ.genres)
+                    await antivirus.controler(recu)
+                    if await asyncio.to_thread(photo.nettoyer, recu, genre):
+                        taille, empreinte = await asyncio.to_thread(_mesurer, recu)
             ligne = LigneFichier(
                 id=uuid7(),
                 champ=champ.nom,
@@ -226,25 +227,6 @@ class ReceptionDeFichier:
                     )
                     await self._session.commit()
                 raise ProblemeError(503, expliquer(panne, "Ce fichier n'est pas gardé.")) from None
-        except VirusError as virus:
-            journal.warning(
-                "✗ Virus refusé : %s, envoyé par le compte %s, client %s, pour %s",
-                virus.nom,
-                self._compte,
-                self._client,
-                champ.nom,
-            )
-            raise ProblemeError(415, str(virus)) from None
-        except NonLuError as refus:
-            journal.warning("✗ Fichier refusé, pour %s : %s", champ.nom, refus.cause)
-            raise ProblemeError(415, str(refus)) from None
-        except AntivirusMuetError as muet:
-            journal.error("✗ Fichier refusé, faute d'antivirus : %s", muet)
-            raise ProblemeError(
-                503,
-                "L'antivirus du serveur ne répond pas : aucun fichier n'est accepté sans lui. "
-                "Prévenez l'administrateur.",
-            ) from None
         except FichierRefuseError as refus:
             raise ProblemeError(415, str(refus)) from None
         except PlusDePlaceError:
@@ -359,26 +341,6 @@ class ReceptionDeFichier:
         if int(pris or 0) + max(taille, 1) > limite:
             raise EspacePleinError(limite)
 
-    @contextmanager
-    def _compter(self) -> Generator[None]:
-        """Compte l'envoi parmi ceux de la personne, le temps d'un bloc.
-
-        Yields:
-            Rien.
-
-        Raises:
-            ProblemeError: Elle en a déjà trop en cours : réponse 429.
-        """
-        if _en_cours[self._compte] >= ENSEMBLE:
-            raise ProblemeError(429, "Attendez la fin de vos autres envois.")
-        _en_cours[self._compte] += 1
-        try:
-            yield
-        finally:
-            _en_cours[self._compte] -= 1
-            if not _en_cours[self._compte]:
-                del _en_cours[self._compte]
-
     async def _nettoyer(self, rangement: Rangement) -> None:
         """Efface les fichiers du client qui ont vieilli. Un échec n'empêche pas l'envoi.
 
@@ -462,6 +424,123 @@ class OuvertureDeFichier:
                 404, "Ce fichier n'est plus sur le serveur. Prévenez l'administrateur."
             )
         return reponse
+
+
+@contextmanager
+def compter(compte: UUID) -> Generator[None]:
+    """Compte un envoi parmi ceux d'une personne, le temps d'un bloc.
+
+    Une route qui lit elle-même un fichier s'en sert aussi : une personne n'en garde ainsi que
+    quelques-uns en mémoire.
+
+    Args:
+        compte: Compte de qui envoie.
+
+    Yields:
+        Rien.
+
+    Raises:
+        ProblemeError: Elle en a déjà trop en cours : réponse 429.
+    """
+    if _en_cours[compte] >= ENSEMBLE:
+        raise ProblemeError(429, "Attendez la fin de vos autres envois.")
+    _en_cours[compte] += 1
+    try:
+        yield
+    finally:
+        _en_cours[compte] -= 1
+        if not _en_cours[compte]:
+            del _en_cours[compte]
+
+
+@contextmanager
+def _dire_les_refus(compte: UUID, client: UUID, pour: str) -> Generator[None]:
+    """Change les refus de l'antivirus en réponses, et les note, le temps d'un bloc.
+
+    Args:
+        compte: Compte de qui envoie.
+        client: Son client.
+        pour: Ce que le fichier devait être.
+
+    Yields:
+        Rien.
+
+    Raises:
+        ProblemeError: Le fichier contient un virus ou n'a pas été lu en entier (415), ou
+            l'antivirus ne répond pas (503).
+    """
+    try:
+        yield
+    except VirusError as virus:
+        journal.warning(
+            "✗ Virus refusé : %s, envoyé par le compte %s, client %s, pour %s",
+            virus.nom,
+            compte,
+            client,
+            pour,
+        )
+        raise ProblemeError(415, str(virus)) from None
+    except NonLuError as refus:
+        journal.warning("✗ Fichier refusé, pour %s : %s", pour, refus.cause)
+        raise ProblemeError(415, str(refus)) from None
+    except AntivirusMuetError as muet:
+        journal.error("✗ Fichier refusé, faute d'antivirus : %s", muet)
+        raise ProblemeError(
+            503,
+            "L'antivirus du serveur ne répond pas : aucun fichier n'est accepté sans lui. "
+            "Prévenez l'administrateur.",
+        ) from None
+
+
+async def passer_a_l_antivirus(requete: Request, moi: Moi, contenu: bytes, pour: str) -> None:
+    """Contrôle un petit fichier qui ne sera pas rangé parmi les fichiers joints.
+
+    Sans effet si aucun module ne reçoit de fichiers : ce serveur n'a peut-être pas d'antivirus, et
+    personne ne lui en a demandé. À réserver à un contenu que l'application refait à neuf, comme une
+    icône, et ne garde jamais tel quel.
+
+    Args:
+        requete: La demande reçue.
+        moi: Session de la personne.
+        contenu: Le fichier, déjà limité en taille.
+        pour: Ce qu'il doit être, pour le journal du serveur.
+
+    Raises:
+        ProblemeError: Il est refusé (415), l'antivirus ou le dossier d'attente manquent (503), ou
+            le disque est presque plein (507).
+    """
+    attente = cast("Attente | None", requete.app.state.attente)
+    if not DECLARES:
+        return
+    if attente is None:
+        raise ProblemeError(503, "Cette installation n'a pas de dossier pour les fichiers.")
+    antivirus = cast("Controle", requete.app.state.antivirus)
+    recu: Path | None = None
+    try:
+        recu = await asyncio.to_thread(attente.ouvrir, len(contenu))
+        await asyncio.to_thread(_poser, recu, contenu)
+        with _dire_les_refus(moi.compte.id, moi.tenant_id, pour):
+            async with antivirus.blocage(recu):
+                await antivirus.controler(recu)
+    except PlusDePlaceError:
+        journal.error("✗ Fichier refusé : le disque est presque plein")
+        raise ProblemeError(
+            507, "Le serveur n'a presque plus de place. Prévenez l'administrateur."
+        ) from None
+    finally:
+        if recu is not None:
+            await asyncio.to_thread(attente.oublier, recu)
+
+
+def _poser(recu: Path, contenu: bytes) -> None:
+    """Écrit un fichier que seule l'application peut lire.
+
+    Args:
+        recu: Son emplacement, encore libre.
+        contenu: Ce qu'il contient.
+    """
+    with open(recu, "xb", opener=_en_prive) as sortie:
+        sortie.write(contenu)
 
 
 def expliquer(panne: RangementIndisponibleError, suite: str) -> str:

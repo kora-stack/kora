@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { usePersonne } from "@/components/connecte";
+import { Attente, type Lien, MenuDuBas } from "@/components/menu-du-bas";
 import { RechercheRapide } from "@/components/recherche-rapide";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
@@ -12,10 +13,12 @@ import { useNombreAValider } from "@/components/validation/nombre";
 import { ancreDe } from "@/lib/aide";
 import { envoyer, ErreurApi } from "@/lib/api";
 import { effacerLesBrouillons } from "@/lib/brouillons";
-import { type EntreeDeMenu, ranger } from "@/lib/menu";
+import { useTelephone } from "@/lib/ecran";
+import { choisirLesMenus, type EntreeDeMenu, ranger } from "@/lib/menu";
 import {
   AIDE,
   aller,
+  APPLICATION,
   CIRCUITS,
   COMPTE,
   CONNEXION,
@@ -44,28 +47,36 @@ const GESTION: EntreeDeMenu[] = [
     droit: "donnees-personnelles.chercher",
   },
   { adresse: TRAVAUX, titre: "Travaux", droit: "travaux.suivre" },
+  { adresse: APPLICATION, titre: "Application", droit: "installable.regler" },
 ];
 
-/** Lien de la barre. */
-type Page = Pick<EntreeDeMenu, "adresse" | "titre">;
+/** Pages de la barre qui dépendent d'un circuit de validation. */
+const DE_VALIDATION: Lien[] = [
+  { adresse: VALIDATION, titre: "À valider" },
+  { adresse: CIRCUITS, titre: "Circuits" },
+];
 
 /**
  * Donne les pages de Kora qui suivent celles des modules : « À valider » si l'un d'eux suit un circuit,
  * puis la gestion.
  *
  * @param peut - Dit si la personne a un droit.
+ * @param installable - Faux si l'application ne s'installe pas : la page de son icône ne sert à rien.
  * @returns Les pages qu'elle peut ouvrir, dans l'ordre.
  */
-function lesPagesDeKora(peut: (droit: string) => boolean): Page[] {
+function lesPagesDeKora(peut: (droit: string) => boolean, installable: boolean): Lien[] {
   return [
     ...(SUIVIS.some(({ droit }) => peut(droit))
       ? [{ adresse: VALIDATION, titre: "À valider" }]
       : []),
-    ...GESTION.filter(({ droit }) => peut(droit)),
+    ...GESTION.filter(
+      ({ adresse, droit }) => peut(droit) && (installable || adresse !== APPLICATION),
+    ),
     ...(SUIVIS.some(({ circuit }) => circuit && peut(circuit.regler))
       ? [{ adresse: CIRCUITS, titre: "Circuits" }]
       : []),
-  ];
+    // Un projet d'avant a peut-être un module à cette adresse : c'est sa page qui s'ouvre.
+  ].filter(({ adresse }) => !MODULES.some((module) => module.adresse === adresse));
 }
 
 /**
@@ -77,7 +88,7 @@ function lesPagesDeKora(peut: (droit: string) => boolean): Page[] {
  * @param props.aValider - Nombre de demandes qui attendent la personne.
  * @returns Les liens.
  */
-function Liens({ pages, ici, aValider }: { pages: Page[]; ici: string; aValider: number }) {
+function Liens({ pages, ici, aValider }: { pages: Lien[]; ici: string; aValider: number }) {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-2">
       {pages.map(({ adresse, titre }) => (
@@ -88,9 +99,7 @@ function Liens({ pages, ici, aValider }: { pages: Page[]; ici: string; aValider:
           className="underline-offset-4 not-aria-[current=page]:underline aria-[current=page]:font-semibold"
         >
           {titre}
-          {adresse === VALIDATION && aValider > 0 && (
-            <strong className="font-semibold"> ({aValider > 99 ? "99+" : aValider})</strong>
-          )}
+          {adresse === VALIDATION && <Attente nombre={aValider} />}
         </Link>
       ))}
     </div>
@@ -106,19 +115,48 @@ function Liens({ pages, ici, aValider }: { pages: Page[]; ici: string; aValider:
  * @returns La barre.
  */
 export function BarreDuCompte() {
-  const { compte, peut, protectionManquante } = usePersonne();
+  const { compte, peut, protectionManquante, telephone } = usePersonne();
+  // Un seul des deux menus à la fois : en bas sur un téléphone, ici sinon.
+  const enBas = useTelephone() && telephone.installable;
   // Nul hors de Next, dans un test.
   const ici = (usePathname() as string | null) ?? location.pathname;
   // Sans la protection demandée, ces pages ramèneraient aussitôt à « Mon compte ».
   const modules = protectionManquante ? [] : MODULES.filter(({ droit }) => peut(droit));
-  const deKora = protectionManquante ? [] : lesPagesDeKora(peut);
+  const deKora = protectionManquante ? [] : lesPagesDeKora(peut, telephone.installable);
   const aValider = useNombreAValider(deKora.some(({ adresse }) => adresse === VALIDATION));
-  const permises = [...modules, ...deKora];
-  const accueil = { adresse: "/", titre: "Accueil" };
-  const pages = permises.length > 0 ? [accueil, ...permises] : [];
   const rubriques = ranger(modules);
+  // Dans l'ordre où le menu les montre : un téléphone en met les quatre premières en bas.
+  const permises = [...rubriques.flatMap((rubrique) => rubrique.pages), ...deKora];
+  const accueil: Lien = { adresse: "/", titre: "Accueil" };
+  const pages = permises.length > 0 ? [accueil, ...permises] : [];
   const seuls = rubriques.find(({ titre }) => !titre)?.pages ?? [];
   const groupes = rubriques.filter(({ titre }) => titre);
+  const horsDuMenu: Lien[] = [
+    { adresse: COMPTE, titre: "Mon compte" },
+    { adresse: AIDE, titre: "Aide" },
+  ];
+  const { bas, plus } = choisirLesMenus(pages, telephone.menus, horsDuMenu);
+  /**
+   * Garde les pages qui ne tiennent pas en bas.
+   *
+   * @param lesquelles - Des pages du menu.
+   * @returns Celles que « Plus » montre.
+   */
+  const restantes = (lesquelles: Lien[]) => lesquelles.filter((page) => plus.includes(page));
+  const inconnus = telephone.menus.filter(
+    (menu) =>
+      ![accueil, ...MODULES, ...GESTION, ...DE_VALIDATION, ...horsDuMenu].some(
+        ({ adresse }) => adresse === menu,
+      ),
+  );
+  const faute = inconnus.join(" », « ");
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development" || !faute) return;
+    // « kora dev » l'écrit aussi dans le terminal. Le client, lui, voit la page suivante à la place.
+    console.error(
+      `MENUS_DU_TELEPHONE, dans backend/app/projet.py : « ${faute} » n'est l'adresse d'aucune page du menu.`,
+    );
+  }, [faute]);
   const id = useId();
   const [erreur, setErreur] = useState<string>();
 
@@ -152,21 +190,24 @@ export function BarreDuCompte() {
               Aide
             </Link>
           )}
-          {pages.length > 0 && (
-            <RechercheRapide
-              pages={[
-                ...pages,
-                { adresse: COMPTE, titre: "Mon compte" },
-                { adresse: AIDE, titre: "Aide" },
-              ]}
-            />
-          )}
+          {pages.length > 0 && <RechercheRapide pages={[...pages, ...horsDuMenu]} />}
           <Button variant="outline" size="sm" onClick={() => void seDeconnecter()}>
             Se déconnecter
           </Button>
         </div>
       </div>
-      {pages.length > 0 && (
+      {pages.length > 0 && enBas && (
+        <MenuDuBas
+          bas={bas}
+          plus={[
+            ...ranger(restantes([accueil, ...modules])),
+            { titre: "", pages: restantes(deKora) },
+          ].filter(({ pages }) => pages.length > 0)}
+          ici={ici}
+          nombre={(adresse) => (adresse === VALIDATION ? aValider : 0)}
+        />
+      )}
+      {pages.length > 0 && !enBas && (
         <nav aria-label="Pages" className="flex flex-col gap-2 text-sm">
           {groupes.length === 0 ? (
             <Liens pages={pages} ici={ici} aValider={aValider} />

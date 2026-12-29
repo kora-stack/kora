@@ -68,8 +68,9 @@ export default function configurer(phase: string): NextConfig {
     ...commune,
     // Sans cela, Next.js renverrait /api/etat vers /api/etat/.
     skipTrailingSlashRedirect: true,
-    // Le bouton de Next.js couvrirait sinon les premiers pas de la page de bienvenue.
-    devIndicators: { position: "bottom-right" },
+    // Ici, le bouton de Next.js ne couvre rien de cliquable. En bas, il cacherait un menu du
+    // téléphone ; en haut à droite, « Se connecter » sur la page de bienvenue.
+    devIndicators: { position: "top-left" },
     // Next.js coupe sinon à 10 Mo un fichier envoyé, sans le dire à la page. La limite de chaque
     // champ est dans l'API.
     experimental: { ...commune.experimental, proxyClientMaxBodySize: "1gb" },

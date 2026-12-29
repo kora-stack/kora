@@ -52,6 +52,7 @@ def test_les_modules_du_registre_sont_branches(monkeypatch: pytest.MonkeyPatch) 
         "Journal",
         "Données personnelles",
         "Travaux",
+        "Application",
         "Alertes",
         "Ventes",
     ]
@@ -77,6 +78,7 @@ def test_un_module_apporte_ses_routes_et_ses_droits(scene: Scene) -> None:
         "Journal",
         "Données personnelles",
         "Travaux",
+        "Application",
         "Alertes",
         "Ventes",
         "Achats",

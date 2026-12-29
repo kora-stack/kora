@@ -132,7 +132,9 @@ def politiques_des_pages(front: Path) -> dict[str, str]:
         ValueError: SOURCES_EXTERIEURES est mal remplie.
     """
     return {
-        page.relative_to(front).as_posix(): politique(_empreintes(page.read_text(encoding="utf-8")))
+        page.relative_to(front).as_posix(): politique(
+            empreintes_des_scripts(page.read_text(encoding="utf-8"))
+        )
         for page in front.rglob("*.html")
     }
 
@@ -183,7 +185,7 @@ class _Scripts(HTMLParser):
             self.contenus[-1] += data
 
 
-def _empreintes(page: str) -> list[str]:
+def empreintes_des_scripts(page: str) -> list[str]:
     """Calcule l'empreinte de chaque script écrit dans une page.
 
     Args:

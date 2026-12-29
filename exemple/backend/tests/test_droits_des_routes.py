@@ -13,6 +13,7 @@ from app.comptes.acces import connecte, droit, publique
 from app.comptes.droits import DROITS
 from app.droits.catalogue import Droit, declarer
 from app.droits.modeles import ADMINISTRATEUR, LECTEUR, MEMBRE
+from app.installable.droits import REGLER as ICONE
 from app.personnes.droits import CHERCHER, EFFACER
 from app.principal import assembler
 from app.travaux.droits import SUIVRE
@@ -26,7 +27,7 @@ FACTURES = [
     Droit(REGLER, "Régler une facture"),
 ]
 TOUS = {
-    *(LIRE, SAISIR, REGLER, LIRE_LE_JOURNAL, CHERCHER, EFFACER, SUIVRE, VOIR),
+    *(LIRE, SAISIR, REGLER, LIRE_LE_JOURNAL, CHERCHER, EFFACER, SUIVRE, ICONE, VOIR),
     *(prevu.nom for prevu in DROITS),
 }
 

@@ -32,6 +32,7 @@ from app.contrats.commun import ErreurDeChamp
 from app.contrats.comptes import CeQuiManque, MonCompte, SessionCourante
 from app.droits.politique import Politique, Politiques
 from app.erreurs import ProblemeError
+from app.installable.choix import CHOIX
 from app.reglages import Reglages
 from app.secret import SecretIllisibleError
 
@@ -147,13 +148,28 @@ async def decrire(
         qui n'a que le mot de passe n'apprend rien de plus.
     """
     if not complete:
-        return SessionCourante(manque=CeQuiManque.code, compte=None, secours=False)
+        return sans_compte(CeQuiManque.code)
     if version is None:
         droits = await politiques.lire(session, compte.tenant_id)
     else:
         droits = await politiques.du_client(session, compte.tenant_id, version)
     return _presenter(
         compte, droits, reglages, codes=await double.codes_restants(session, compte.id)
+    )
+
+
+def sans_compte(manque: CeQuiManque, *, secours: bool = False) -> SessionCourante:
+    """Décrit une session où personne n'est encore connecté.
+
+    Args:
+        manque: Ce qui manque pour l'être.
+        secours: Vrai si la base est arrêtée.
+
+    Returns:
+        L'état à rendre.
+    """
+    return SessionCourante(
+        manque=manque, compte=None, secours=secours, telephone=CHOIX.pour_la_page()
     )
 
 
@@ -171,7 +187,7 @@ def decrire_en_secours(
         L'état à rendre, qui dit à la page que la base manque.
     """
     if ouverte is None:
-        return SessionCourante(manque=CeQuiManque.connexion, compte=None, secours=True)
+        return sans_compte(CeQuiManque.connexion, secours=True)
     return _presenter(ouverte.compte, droits, reglages, codes=None)
 
 
@@ -203,6 +219,7 @@ def _presenter(
             codes_restants=codes,
         ),
         secours=codes is None,
+        telephone=CHOIX.pour_la_page(),
     )
 
 

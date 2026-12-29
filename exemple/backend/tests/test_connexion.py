@@ -22,6 +22,7 @@ from app.comptes import double, gestion, liens, motdepasse, sessions
 from app.comptes.acces import connecte
 from app.comptes.modeles import Compte, SessionOuverte
 from app.droits.modeles import ADMINISTRATEUR
+from app.installable.choix import CHOIX
 from app.principal import assembler
 from tests.donnees import (
     SECRET,
@@ -35,6 +36,9 @@ from tests.donnees import (
 )
 from tests.scene import EMAIL, MOT_DE_PASSE, Scene, connecter, proteger
 
+TELEPHONE = CHOIX.pour_la_page().model_dump()
+"""Ce que la page reçoit avec chaque session."""
+
 
 def test_se_connecter_puis_se_deconnecter(scene: Scene, visite: TestClient) -> None:
     scene.inscrire()
@@ -42,6 +46,7 @@ def test_se_connecter_puis_se_deconnecter(scene: Scene, visite: TestClient) -> N
         "manque": "connexion",
         "compte": None,
         "secours": False,
+        "telephone": TELEPHONE,
     }
     refus = visite.get("/api/essai")
     assert (refus.status_code, refus.json()["type"]) == (401, "kora:connexion-necessaire")
@@ -62,6 +67,7 @@ def test_se_connecter_puis_se_deconnecter(scene: Scene, visite: TestClient) -> N
             "codes_restants": 0,
         },
         "secours": False,
+        "telephone": TELEPHONE,
     }
     cookie = reponse.headers["set-cookie"].lower()
     assert cookie.startswith("__host-session=")
@@ -190,7 +196,12 @@ def test_le_code_du_telephone_ne_sert_qu_une_fois(
     visite.delete("/api/session")
 
     attente = connecter(visite)
-    assert attente.json() == {"manque": "code", "compte": None, "secours": False}
+    assert attente.json() == {
+        "manque": "code",
+        "compte": None,
+        "secours": False,
+        "telephone": TELEPHONE,
+    }
     avant = visite.cookies["__Host-session"]
     # La moitié du chemin n'ouvre rien, pas même de quoi retirer la protection.
     assert visite.get("/api/essai").status_code == 401
@@ -642,7 +653,12 @@ async def test_une_connexion_en_cours_ne_survit_pas_a_un_changement(
         recu = await pirate.post("/api/session", json=identifiants)
 
         if geste == "double":
-            assert recu.json() == {"manque": "code", "compte": None, "secours": False}
+            assert recu.json() == {
+                "manque": "code",
+                "compte": None,
+                "secours": False,
+                "telephone": TELEPHONE,
+            }
         else:
             assert recu.status_code == 401
         assert (await pirate.get("/api/essai")).status_code == 401

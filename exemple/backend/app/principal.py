@@ -39,6 +39,9 @@ from app.fichiers import antivirus, place
 from app.fichiers.rangement import Attente, Disque
 from app.fichiers.stockage import Stockage, annoncer
 from app.front import Aiguillage, creer_front
+from app.installable import droits as droits_de_l_icone
+from app.installable import gestion as gestion_de_l_icone
+from app.installable import routes as routes_installables
 from app.module import Module, reunir
 from app.modules import registre
 from app.personnes import droits as droits_des_personnes
@@ -173,6 +176,7 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     api.state.effaces = effaces
     erreurs.installer(api, reglages)
     api.include_router(systeme.routeur)
+    api.include_router(routes_installables.routeur)
     declarer(api, "Utilisateurs", DROITS)
     api.include_router(routes.routeur)
     api.include_router(routes_cles.routeur)
@@ -186,6 +190,8 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     api.include_router(routes_des_personnes.routeur)
     declarer(api, "Travaux", droits_des_travaux.DROITS)
     api.include_router(routes_des_travaux.routeur)
+    declarer(api, "Application", droits_de_l_icone.DROITS)
+    api.include_router(gestion_de_l_icone.routeur)
     declarer(api, "Alertes", alertes.DROITS)
     api.include_router(alertes.routeur)
     branches = registre.MODULES if modules is None else modules
@@ -239,7 +245,8 @@ def assembler(api: FastAPI, reglages: Reglages) -> ASGIApp:
     # démarrer que servir une application sans pages.
     pages = creer_front(reglages.front)
     erreurs.installer(pages, reglages)
-    aiguillage = Aiguillage(api, PagesCompressees(pages, reglages.front))
+    servies = routes_installables.IconeDuClient(PagesCompressees(pages, reglages.front), api)
+    aiguillage = Aiguillage(api, servies)
     entiere = Protection(aiguillage, reglages, politiques_des_pages(reglages.front))
     if not reglages.activite:
         return entiere

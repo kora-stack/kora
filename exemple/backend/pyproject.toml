@@ -117,6 +117,7 @@ source_modules = [
     "app.front",
     "app.horloge",
     "app.impression",
+    "app.installable",
     "app.journal",
     "app.module",
     "app.personnes",

@@ -22,6 +22,24 @@ class CeQuiManque(StrEnum):
     rien = 'rien'
 
 
+class Telephone(Forme):
+    """
+    Ce que le développeur a réglé pour l'application installée, dans app/projet.py. Absent, elle est éteinte.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    installable: bool
+    """
+    L'application peut s'installer, et ses menus sont en bas d'un téléphone.
+    """
+    menus: list[str]
+    """
+    Adresses des menus à mettre en bas, dans l'ordre. Vide, les premiers du menu.
+    """
+
+
 class MonCompte(Forme):
     """
     Le compte connecté.
@@ -190,3 +208,4 @@ class SessionCourante(Forme):
     """
     La base de données est arrêtée : la personne garde ses droits, mais rien ne peut être enregistré.
     """
+    telephone: Telephone | None = None

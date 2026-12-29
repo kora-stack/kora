@@ -22,12 +22,16 @@ from app.comptes.acces import Moi, connecte, droit, publique
 from app.droits.catalogue import Catalogue, Droit, declarer
 from app.droits.modeles import ADMINISTRATEUR, LECTEUR, MEMBRE
 from app.droits.politique import Politiques
+from app.installable.choix import CHOIX
 from app.secours import tenue
 from app.secours.copie import ALERTE, LIMITE, Copie
 from app.secours.fichiers import Fichiers
 from app.secours.mode import Secours
 from tests.donnees import SECRET, Horloge, Interrupteur, attendre, creer_role, relais_a_part
 from tests.scene import EMAIL, Scene, connecter, proteger
+
+TELEPHONE = CHOIX.pour_la_page().model_dump()
+"""Ce que la page reçoit avec chaque session."""
 
 SECOURS = "kora:secours"
 
@@ -238,6 +242,7 @@ def test_sans_session_personne_n_entre(panne: Panne) -> None:
             "manque": "connexion",
             "compte": None,
             "secours": True,
+            "telephone": TELEPHONE,
         }
         assert genre(visite, "GET", "/api/stock") == (401, "kora:connexion-necessaire")
         visite.cookies.set("__Host-session", "invente")
@@ -462,6 +467,7 @@ def test_se_deconnecter_pendant_la_panne(panne: Panne) -> None:
             "manque": "connexion",
             "compte": None,
             "secours": False,
+            "telephone": TELEPHONE,
         }
         attendre(lambda: panne.fichiers.clients() == [])
 

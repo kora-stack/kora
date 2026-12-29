@@ -18,12 +18,13 @@ import { useSessionPartagee } from "@/components/session-partagee";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
 import type { Suivi } from "@/contrats/commun";
-import type { MonCompte, SessionCourante } from "@/contrats/comptes";
+import type { MonCompte, SessionCourante, Telephone } from "@/contrats/comptes";
 import { VOIR_LES_ALERTES } from "@/lib/alertes";
 import { BASE_ARRETEE, DROITS_CHANGES, ErreurApi, lire, lireEnSilence } from "@/lib/api";
 import { effacerLesBrouillons } from "@/lib/brouillons";
 import { aller, allerALaConnexion, COMPTE } from "@/lib/navigation";
 import { comprend, porteeDe } from "@/lib/portees";
+import { reglerLeVeilleur } from "@/lib/veilleur";
 
 /** Ce qu'une page sait de la personne connectée. */
 interface Personne {
@@ -42,9 +43,14 @@ interface Personne {
    * manque. À mettre dans les dépendances d'une lecture, pour la refaire au retour.
    */
   secours: boolean;
+  /** Ce que le développeur a réglé pour l'application installée. */
+  telephone: Telephone;
   /** Redemande le compte à l'API, après l'avoir modifié. */
   actualiser: () => Promise<void>;
 }
+
+/** Réglages d'une application qui ne s'installe pas. */
+const ETEINTE: Telephone = { installable: false, menus: [] };
 
 const Contexte = createContext<Personne | undefined>(undefined);
 
@@ -123,6 +129,10 @@ export function Connecte({ children }: { children: ReactNode }) {
   const secours = session?.secours ?? false;
 
   useEffect(() => {
+    if (session) void reglerLeVeilleur((session.telephone ?? ETEINTE).installable);
+  }, [session]);
+
+  useEffect(() => {
     if (!secours) return;
     const minuterie = setInterval(() => void relire(true, true), RELECTURE);
     return () => {
@@ -193,6 +203,7 @@ export function Connecte({ children }: { children: ReactNode }) {
           (!suivi || comprend(porteeDe(compte.limites, droit), suivi)),
         protectionManquante,
         secours,
+        telephone: session.telephone ?? ETEINTE,
         actualiser,
       }}
     >

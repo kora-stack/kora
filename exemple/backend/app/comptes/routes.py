@@ -122,7 +122,7 @@ async def lire_session(
     if isinstance(donnees, ClientEnSecours):
         return connexion.decrire_en_secours(ouverte, donnees.politique, reglages)
     if ouverte is None:
-        return SessionCourante(manque=CeQuiManque.connexion, compte=None, secours=False)
+        return connexion.sans_compte(CeQuiManque.connexion)
     return await connexion.decrire(
         donnees,
         ouverte.compte,

@@ -38,7 +38,7 @@ La connexion des personnes est fournie : comptes, mot de passe, clés d'accès, 
 Remplacez ces fichiers, en gardant leur nom :
 
 - `frontend/src/app/favicon.ico` : l'icône de l'onglet ;
-- `frontend/src/app/apple-icon.png` : celle de l'écran d'accueil d'un téléphone, 180 × 180 pixels ;
+- `frontend/src/app/apple-icon.png` : celle de l'application installée sur un téléphone ou un ordinateur, 512 × 512 pixels ;
 - `frontend/src/components/kora/GriotChargeur.tsx` : l'animation montrée pendant une attente.
 
 ## Organisation

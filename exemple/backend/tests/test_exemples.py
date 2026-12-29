@@ -181,6 +181,31 @@ def test_une_marge_est_plus_petite_que_son_montant() -> None:
         assert 0 < Decimal(str(element["marge"])) < Decimal(str(element["montant"])) / 2
 
 
+@pytest.mark.parametrize(
+    ("libelle", "type_"),
+    [
+        ("Rayon", "entier"),
+        ("Poids", "nombre"),
+        ("Prix", "argent"),
+        ("Acheté le", "date"),
+        ("Séance", "date-heure"),
+        ("Code", "texte"),
+        ("Téléphone", "texte"),
+        ("Adresse e-mail", "texte"),
+        ("Ville", "texte"),
+        ("Objet", "texte"),
+        ("Adresse", "texte"),
+        ("Patient", "texte"),
+        ("Code postal", "texte"),
+        ("Nombre de places", "texte"),
+        ("Autonomie", "texte"),
+    ],
+)
+def test_une_valeur_unique_ne_sert_qu_une_fois(libelle: str, type_: str) -> None:
+    donnees = valeurs(Champ("x", libelle, type_, unique=True))
+    assert len(set(donnees)) == len(donnees)
+
+
 def test_un_nombre_ressemble_a_ce_que_dit_son_unite() -> None:
     corps = [float(str(v)) for v in valeurs(Champ("x", "Température", "nombre", unite="°C"))]
     assert all(36 <= valeur <= 39 for valeur in corps)

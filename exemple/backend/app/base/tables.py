@@ -16,6 +16,7 @@ Example:
             op.drop_table("factures")
 """
 
+import hashlib
 import re
 
 import sqlalchemy as sa
@@ -223,6 +224,17 @@ EFFACE = "Effacé"
 """Ce qui remplace un champ personnel obligatoire. Douze caractères le suivent s'il doit être
 unique."""
 
+_NOM_AU_PLUS = 63
+"""Longueur d'un nom dans PostgreSQL, en octets. Ceux d'ici n'ont que des lettres sans accent."""
+
+_GENRE = sa.text("""
+    select format_type(atttypid, null) from pg_attribute
+    where attrelid = to_regclass(:table) and attname = :colonne
+""")
+
+_TEXTES = ("text", "character varying")
+"""Genres comparés sans leurs majuscules par « rendre_unique ». Un « varchar » s'écrit à la main."""
+
 RESERVE = "KO422"
 """Code de l'erreur que lève PostgreSQL quand une personne remplit un champ réservé sans son droit.
 Le détail nomme la colonne."""
@@ -398,12 +410,9 @@ def ajouter_une_corbeille(table: str) -> None:
 
     Example:
         Une valeur unique ne doit pas être prise par une ligne supprimée. Un index partiel
-        remplace alors « UniqueConstraint »::
+        remplace alors « UniqueConstraint » ; « rendre_unique » l'écrit::
 
-            op.create_index(
-                "numero_unique", "factures", ["tenant_id", "numero"], unique=True,
-                postgresql_where=sa.text("supprime_le is null"),
-            )
+            rendre_unique("factures", "numero")
     """
     nom = citer(table)
     op.add_column(table, sa.Column("supprime_le", sa.DateTime(timezone=True)))
@@ -550,6 +559,88 @@ def ne_plus_reserver(table: str, colonne: str) -> None:
         colonne: Nom de la colonne.
     """
     op.execute(f"drop trigger {citer(f'kora_reserver_{colonne}')} on {citer(table)}")
+
+
+def index_unique(table: str, colonne: str) -> str:
+    """Nomme la règle que « rendre_unique » crée.
+
+    Args:
+        table: Nom de la table.
+        colonne: Nom de la colonne.
+
+    Returns:
+        « livres__code_unique ». Avec un seul trait entre les deux, le « livre_code » des « prets »
+        et le « code » des « prets_livre » auraient le même nom. PostgreSQL coupe un nom de plus de
+        63 caractères : le milieu est alors remplacé par une empreinte, pour la même raison.
+    """
+    nom = f"{table}__{colonne}_unique"
+    if len(nom) <= _NOM_AU_PLUS:
+        return nom
+    return f"{nom[:40]}_{hashlib.sha256(nom.encode()).hexdigest()[:12]}_unique"
+
+
+def rendre_unique(table: str, colonne: str) -> None:
+    """Interdit que deux éléments d'un client aient la même valeur, comme le code d'un livre.
+
+    À appeler dans une migration, après « ajouter_une_corbeille » : un élément supprimé libère sa
+    valeur. Une valeur vide ne compte pas, et un texte se compare sans ses majuscules. Marquez aussi
+    la colonne du modèle avec « unique » (app/base/unicite.py), pour que la page dise pourquoi elle
+    refuse.
+
+    Args:
+        table: Nom de la table, qui a une corbeille.
+        colonne: Nom de la colonne : un texte court, un nombre ou une date.
+
+    Raises:
+        RuntimeError: Des éléments déjà enregistrés ont la même valeur. Rien n'est changé :
+            corrigez-les, puis recommencez.
+
+    Example:
+        Sur un module qui existe::
+
+            def upgrade() -> None:
+                rendre_unique("livres", "code")
+
+
+            def downgrade() -> None:
+                ne_plus_rendre_unique("livres", "code")
+    """
+    genre = op.get_bind().scalar(_GENRE, {"table": citer(table), "colonne": colonne})
+    compare = f"lower({citer(colonne)})" if genre in _TEXTES else citer(colonne)
+    nom = citer(table)
+    # PostgreSQL refuserait aussi, sans dire combien. Une migration voit tous les clients
+    # (app/migrations/env.py).
+    doubles = op.get_bind().scalar(
+        sa.text(
+            f"select count(*) from (select from {nom} where supprime_le is null "  # noqa: S608
+            f"and {compare} is not null group by tenant_id, {compare} having count(*) > 1) d"
+        )
+    )
+    if doubles:
+        combien = "1 valeur sert" if doubles == 1 else f"{doubles} valeurs servent"
+        raise RuntimeError(
+            f"« {colonne} » ne peut pas devenir unique dans « {table} » : {combien} à plusieurs "
+            "éléments. Corrigez-les d'abord : voir « kora docs modules#une-valeur-unique »."
+        )
+    op.create_index(
+        index_unique(table, colonne),
+        table,
+        ["tenant_id", sa.text(compare)],
+        unique=True,
+        postgresql_where=sa.text("supprime_le is null"),
+    )
+
+
+def ne_plus_rendre_unique(table: str, colonne: str) -> None:
+    """Défait « rendre_unique » : deux éléments peuvent à nouveau avoir la même valeur.
+
+    Inutile si la même migration retire la colonne ou la table : la règle part avec elle.
+
+    Args:
+        table: Nom de la table.
+        colonne: Nom de la colonne.
+    """
+    op.drop_index(index_unique(table, colonne), table)
 
 
 def chercher_dans(table: str, *colonnes: str) -> None:

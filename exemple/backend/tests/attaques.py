@@ -8,6 +8,7 @@ import json
 import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
 from itertools import count
 from typing import Any, cast
 from urllib.parse import quote
@@ -71,6 +72,10 @@ l'adresse de cette liste, comme « x-lien: /api/clients »."""
 FICHIERS = "x-fichiers"
 """Mot qu'un contrat ajoute à un champ qui reçoit des fichiers. Il donne l'adresse où ils
 s'envoient, comme « x-fichiers: /api/factures/fichiers/scan »."""
+
+UNIQUE = "x-unique"
+"""Mot qu'un contrat ajoute à un champ où deux éléments n'ont jamais la même valeur : « x-unique:
+true ». Chaque exemple en reçoit alors une autre, sinon le second serait refusé."""
 
 GENRE = "genre de"
 """Devant l'adresse d'un envoi, le genre de fichier que son champ accepte."""
@@ -168,6 +173,8 @@ def exemple(contrat: str, forme: Any, dans: tuple[int, ...] = ()) -> Any:  # noq
     for cle in ("examples", "enum"):
         if forme.get(cle):
             return forme[cle][0]
+    if forme.get(UNIQUE):
+        return _differente(forme, next(NUMEROS))
     if "allOf" in forme:
         return _reunir(contrat, forme, dans)
     for cle in ("oneOf", "anyOf"):
@@ -193,6 +200,26 @@ def exemple(contrat: str, forme: Any, dans: tuple[int, ...] = ()) -> Any:  # noq
             return _objet(contrat, forme, dans)
         case _:
             return _texte(forme)
+
+
+def _differente(forme: Mapping[str, Any], numero: int) -> int | str:
+    """Fabrique une valeur que les exemples d'avant n'avaient pas.
+
+    Args:
+        forme: La forme d'un champ unique : un texte, un nombre ou une date.
+        numero: Change à chaque exemple.
+
+    Returns:
+        La valeur, telle que JSON l'écrit.
+    """
+    if "integer" in forme.get("type", ()):
+        bas = max(1, forme.get("minimum", 1))
+        return bas + numero % (forme.get("maximum", bas + numero) - bas + 1)
+    jour = (date(2026, 1, 31) + timedelta(days=numero)).isoformat()
+    ecrits = {"date": jour, "date-time-local": f"{jour}T08:00", "decimal": f"{numero}.5"}
+    # Les zéros devant remplissent une longueur minimale.
+    simple = str(numero).zfill(forme.get("minLength", 1))
+    return ecrits.get(forme.get("format", ""), simple)
 
 
 def _objet(contrat: str, forme: Mapping[str, Any], dans: tuple[int, ...]) -> Any:  # noqa: ANN401

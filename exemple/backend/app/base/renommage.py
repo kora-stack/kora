@@ -1,8 +1,8 @@
 """Renommer la colonne d'un module, avec tout ce que la base sait d'elle.
 
 « alter table … rename » suffit à PostgreSQL, mais pas à Kora : la contrainte d'une liste de choix,
-le champ réservé, le journal d'audit et le circuit de validation gardent son nom, écrit en toutes
-lettres. Un champ personnel renommé seul entrerait en clair dans le journal.
+le champ réservé, la valeur unique, le journal d'audit et le circuit de validation gardent son nom,
+écrit en toutes lettres. Un champ personnel renommé seul entrerait en clair dans le journal.
 
 « kora schema appliquer » écrit la migration qui appelle cette fonction.
 """
@@ -13,7 +13,14 @@ import sqlalchemy as sa
 from alembic import op
 
 from app.base.audit import renommer_au_journal
-from app.base.tables import RECHERCHE, citer, ne_plus_reserver, reserver, texte_sql
+from app.base.tables import (
+    RECHERCHE,
+    citer,
+    index_unique,
+    ne_plus_reserver,
+    reserver,
+    texte_sql,
+)
 
 DU_SOCLE: Final = frozenset(
     {
@@ -49,8 +56,9 @@ def renommer_une_colonne(table: str, ancien: str, nouveau: str) -> None:
     """Renomme une colonne, et la suit partout où la base garde son nom.
 
     À appeler dans une migration. Les données ne bougent pas : c'est immédiat, même sur une grande
-    table. Suivent aussi la liste de ses valeurs permises, sa place dans la recherche, le droit qui
-    la réserve, ce que le journal d'audit en cache, et sa place dans un circuit de validation.
+    table. Suivent aussi la liste de ses valeurs permises, la règle qui la rend unique, sa place
+    dans la recherche, le droit qui la réserve, ce que le journal d'audit en cache, et sa place dans
+    un circuit de validation.
     Un lien et son index n'ont besoin de rien.
 
     Deux choses gardent l'ancien nom. Le droit d'un champ réservé, comme « factures.marge », car
@@ -95,6 +103,10 @@ def renommer_une_colonne(table: str, ancien: str, nouveau: str) -> None:
             f"alter table {citer(table)} rename constraint {citer(f'{ancien}_connu')}"
             f" to {citer(f'{nouveau}_connu')}"
         )
+    regle = index_unique(table, ancien)
+    if any(index["name"] == regle for index in sa.inspect(connexion).get_indexes(table)):
+        # Le refus de la base la nomme : l'application y retrouve le champ (app/base/unicite.py).
+        op.execute(f"alter index {citer(regle)} rename to {citer(index_unique(table, nouveau))}")
     if reserve := _arguments(table, f"kora_reserver_{ancien}"):
         ne_plus_reserver(table, ancien)
         reserver(table, nouveau, droit=reserve[0])

@@ -203,6 +203,7 @@ def controler(
     ouverts = droits or ("films.lire",)
     asyncio.run(lot.chercher(cast("AsyncSession", None), lambda droit: droit in ouverts))
     lot.controler()
+    asyncio.run(lot.comparer(cast("AsyncSession", None)))
     return lot.dire(), lot.saisies
 
 

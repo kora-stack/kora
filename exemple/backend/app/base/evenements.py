@@ -36,6 +36,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.portees import refus_du_champ
+from app.base.unicite import DejaPrisError, refus_de_l_unicite
 from app.base.verrous import VerrouilleError, refus_du_verrou
 from app.saisie import SaisieRefuseeError
 
@@ -130,7 +131,9 @@ class SuiteRefuseeError(Exception):
     """
 
     def __init__(
-        self, module: str, refus: SaisieRefuseeError | ValidationError | VerrouilleError
+        self,
+        module: str,
+        refus: SaisieRefuseeError | ValidationError | VerrouilleError | DejaPrisError,
     ) -> None:
         """Prépare le refus.
 
@@ -202,7 +205,8 @@ class Annonces[Element: BaseModel]:
         Raises:
             AnnonceSansFinError: Des abonnés se répondent.
             SuiteRefuseeError: Un abonné a voulu enregistrer ce que son métier refuse, remplir un
-                champ que la personne n'a pas le droit de remplir, ou changer un élément validé.
+                champ que la personne n'a pas le droit de remplir, changer un élément validé, ou
+                donner une valeur déjà prise à un champ unique.
             SQLAlchemyError: PostgreSQL refuse autre chose.
             Exception: Le refus d'un abonné. À laisser remonter : rien ne sera enregistré.
         """
@@ -232,7 +236,11 @@ class Annonces[Element: BaseModel]:
                     except (SaisieRefuseeError, ValidationError) as refus:
                         raise SuiteRefuseeError(ecoutant.module, refus) from refus
                     except SQLAlchemyError as erreur:
-                        refus = refus_du_champ(erreur) or refus_du_verrou(erreur)
+                        refus = (
+                            refus_du_champ(erreur)
+                            or refus_du_verrou(erreur)
+                            or refus_de_l_unicite(erreur)
+                        )
                         if refus is None:
                             raise
                         raise SuiteRefuseeError(ecoutant.module, refus) from erreur

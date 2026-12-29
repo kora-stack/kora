@@ -439,6 +439,7 @@ def _lire_les_champs(dits: Sequence[dict[str, Any]]) -> tuple[Champ, ...]:
             facultatif=champ.get("facultatif", False),
             cible=champ.get("precision", "") if champ["type"] == "lien" else "",
             unite=champ.get("unite", ""),
+            unique=champ.get("unique", False),
         )
         for champ in dits
     )

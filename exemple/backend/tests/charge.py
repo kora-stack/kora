@@ -79,7 +79,11 @@ select a.attname as nom, format_type(a.atttypid, a.atttypmod) as genre,
     t.typcategory::text as famille,
     exists (
         select from pg_index i where i.indrelid = a.attrelid and i.indisunique
-            and a.attnum = any(i.indkey) and not cle.attnum = any(i.indkey)
+            and not cle.attnum = any(i.indkey) and (
+                a.attnum = any(i.indkey)
+                -- « lower(code) » : un calcul n'a pas de numéro de colonne.
+                or pg_get_expr(i.indexprs, i.indrelid) ~ ('\\m' || a.attname || '\\M')
+            )
     ) as unique
 from pg_attribute a
 join pg_type t on t.oid = a.atttypid
@@ -280,10 +284,15 @@ async def recopier(
             copie = (
                 f"insert into {citer(table)} ({', '.join(valeurs)})"  # noqa: S608
                 f" select {', '.join(valeurs.values())}"
-                f' from {citer(table)}, generate_series(1, :nombre) as "kora rang" where id = :id'
+                f" from {citer(table)}, generate_series(cast(:debut as int), cast(:fin as int))"
+                ' as "kora rang" where id = :id'
             )
+            # Une copie naît hors de la corbeille : ses valeurs uniques ne sont pas celles que les
+            # copies de la liste ont déjà.
+            debut = 2 * nombre if jetee else 1
+            rangs = {"debut": debut, "fin": debut + nombre - 1}
             try:
-                await session.execute(sa.text(copie), {"nombre": nombre, "id": element})
+                await session.execute(sa.text(copie), rangs | {"id": element})
                 if jetee:
                     # Une ligne ne naît pas supprimée : la base l'interdit. « now » est le début de
                     # cette transaction, donc avant les copies et après tout le reste.

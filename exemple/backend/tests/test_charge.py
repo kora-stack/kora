@@ -13,7 +13,14 @@ from fastapi import FastAPI, Response
 
 from app.base.client import SessionDuClient
 from app.base.connexion import Base
-from app.base.tables import limiter, reserver, suivre_les_changements
+from app.base.corbeille import ouvrir_la_corbeille
+from app.base.tables import (
+    ajouter_une_corbeille,
+    limiter,
+    rendre_unique,
+    reserver,
+    suivre_les_changements,
+)
 from app.comptes.acces import connecte
 from app.droits.modeles import ADMINISTRATEUR
 from app.modules.registre import MODULES
@@ -122,6 +129,37 @@ def test_un_element_est_recopie_sans_casser_ses_regles(scene: Scene) -> None:
 
     # Le numéro est unique : il change. Le montant ne l'est pas : il reste.
     assert scene.faire(compter) == [(31, 31, Decimal("12.50")), (0, 0, Decimal(0))]
+
+
+def test_une_valeur_unique_sans_ses_majuscules_change_aussi(scene: Scene) -> None:
+    creer_factures(scene.adresses)
+    # Sa règle d'origine nomme la colonne : la nouvelle ne connaît que « lower(numero) ».
+    sans = "alter table factures_de_test drop constraint factures_de_test_tenant_id_numero_key"
+    executer(scene.adresses, sans)
+
+    def migrer() -> None:
+        """Rend le numéro unique, comme la migration d'un module."""
+        suivre_les_changements("factures_de_test")
+        ajouter_une_corbeille("factures_de_test")
+        rendre_unique("factures_de_test", "numero")
+
+    jouer(scene.adresses, migrer)
+
+    async def remplir_les_deux(base: Base) -> None:
+        """Remplit la liste, puis la corbeille, où une facture a le même numéro.
+
+        Args:
+            base: La base ouverte.
+        """
+        jetee = await ajouter(base, scene.acme)
+        async with base.session(scene.acme) as session, ouvrir_la_corbeille(session):
+            jeter = "update factures_de_test set supprime_le = now() where id = :id"
+            await session.execute(sa.text(jeter), {"id": jetee})
+        element = await ajouter(base, scene.acme)
+        await recopier(base, scene.acme, element, nombre=5)
+        assert await recopier(base, scene.acme, jetee, nombre=5, jetee=True) == "factures_de_test"
+
+    scene.faire(remplir_les_deux)
 
 
 def test_un_element_se_recopie_meme_si_les_droits_se_limitent(scene: Scene) -> None:

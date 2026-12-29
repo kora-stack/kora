@@ -31,6 +31,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.base.connexion import ATTENTE, BaseIndisponibleError, TravailArreteError
 from app.base.evenements import SuiteRefuseeError
 from app.base.portees import HorsDePorteeError
+from app.base.unicite import PRIS, DejaPrisError
 from app.base.verrous import VerrouilleError
 from app.contrats.commun import ErreurDeChamp, Probleme
 from app.diagnostic import Endroit, expliquer
@@ -172,6 +173,10 @@ VERROU = "kora:verrouille"
 """Genre du refus d'un changement sur un élément que son circuit de validation protège."""
 
 
+DEJA_PRIS = "kora:deja-pris"
+"""Genre du refus d'une valeur unique qu'un autre élément a déjà."""
+
+
 class ModifieEntreTempsError(ProblemeError):
     """L'élément a changé depuis que la personne l'a lu : réponse 409.
 
@@ -208,6 +213,7 @@ def installer(api: FastAPI, reglages: Reglages) -> None:
     api.add_exception_handler(TravailArreteError, _travail_arrete)
     api.add_exception_handler(HorsDePorteeError, _hors_de_portee)
     api.add_exception_handler(VerrouilleError, _verrouille)
+    api.add_exception_handler(DejaPrisError, _deja_pris)
     # Un middleware plutôt qu'un gestionnaire : Starlette relance toujours
     # l'erreur après un gestionnaire général, et le serveur en écrirait la
     # trace une seconde fois.
@@ -344,6 +350,35 @@ async def _verrouille(_: Request, erreur: Exception) -> Response:
         Une réponse 409.
     """
     return repondre(Probleme(type=VERROU, title=_titre(409), status=409, detail=str(erreur)))
+
+
+async def _deja_pris(requete: Request, erreur: Exception) -> Response:
+    """Répond à qui donne une valeur unique qu'un autre élément a déjà.
+
+    Args:
+        requete: La demande reçue. Son adresse dit si la personne a ce champ sous les yeux : une
+            facture peut faire ajouter un paiement par un autre module, et une fiche qui sort de la
+            corbeille n'est pas ouverte.
+        erreur: Le refus.
+
+    Returns:
+        Une réponse 409, qui nomme le champ si la page le montre.
+    """
+    assert isinstance(erreur, DejaPrisError)  # noqa: S101
+    # « /api/bons-de-commande » remplit la table « bons_de_commande ».
+    module, _, suite = requete.url.path.removeprefix("/api/").partition("/")
+    saisi = module.replace("-", "_") == erreur.table and not suite.startswith(
+        ("corbeille", "import")
+    )
+    return repondre(
+        Probleme(
+            type=DEJA_PRIS,
+            title=_titre(409),
+            status=409,
+            detail=str(erreur),
+            erreurs=[ErreurDeChamp(champ=f"body.{erreur.champ}", message=PRIS)] if saisi else None,
+        )
+    )
 
 
 async def _travail_arrete(requete: Request, erreur: Exception) -> Response:
@@ -488,7 +523,7 @@ def lire_les_raisons(erreur: SuiteRefuseeError) -> list[str]:
     Returns:
         Une phrase par raison.
     """
-    if isinstance(erreur.refus, VerrouilleError):
+    if isinstance(erreur.refus, VerrouilleError | DejaPrisError):
         return [str(erreur.refus)]
     if isinstance(erreur.refus, SaisieRefuseeError):
         return [f"{champ} : {raison}" for champ, raison in erreur.refus.refus.items()]

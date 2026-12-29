@@ -35,6 +35,7 @@ from app.base.isolation import IsolationIncompleteError
 from app.base.portees import HorsDePorteeError, refus_du_champ
 from app.base.recherche import RESERVES
 from app.base.tables import COMPTE, HORS_DE_PORTEE, LIMITES, REGLAGE
+from app.base.unicite import DejaPrisError, refus_de_l_unicite
 from app.base.verrous import VerrouilleError, refus_du_verrou
 from app.saisie import SaisieRefuseeError
 
@@ -208,11 +209,11 @@ def lire_l_arret(erreur: SQLAlchemyError) -> TravailArreteError | None:
 
 def _refus_dit(
     erreur: SQLAlchemyError,
-) -> HorsDePorteeError | SaisieRefuseeError | VerrouilleError | None:
-    """Reconnaît les refus que les déclencheurs de Kora adressent à une personne.
+) -> DejaPrisError | HorsDePorteeError | SaisieRefuseeError | VerrouilleError | None:
+    """Reconnaît les refus que la base adresse à une personne.
 
-    Ce sont « kora_limiter », « kora_reserver » (app/base/tables.py), et le verrou d'un circuit de
-    validation (app/base/verrous.py).
+    Ce sont ceux de « kora_limiter », de « kora_reserver » et d'une valeur unique
+    (app/base/tables.py), et le verrou d'un circuit de validation (app/base/verrous.py).
 
     Args:
         erreur: Erreur levée pendant le travail.
@@ -225,7 +226,7 @@ def _refus_dit(
     code, detail = getattr(origine, "sqlstate", None), str(getattr(origine, "detail", ""))
     if code == HORS_DE_PORTEE:
         return HorsDePorteeError(detail)
-    return refus_du_champ(erreur) or refus_du_verrou(erreur)
+    return refus_du_champ(erreur) or refus_du_verrou(erreur) or refus_de_l_unicite(erreur)
 
 
 class Base:
@@ -490,6 +491,7 @@ class Base:
             TravailArreteError: Une requête a duré plus de DUREE, ou attendu plus
                 d'ATTENTE_ELEMENT.
             HorsDePorteeError: La personne change un élément que ses droits ne lui laissent pas.
+            DejaPrisError: Elle donne une valeur unique qu'un autre élément a déjà.
             SaisieRefuseeError: Elle remplit un champ réservé sans en avoir le droit.
             VerrouilleError: Elle change un élément envoyé pour validation, ou déjà validé.
             SQLAlchemyError: PostgreSQL refuse ce que le bloc demande.
@@ -526,6 +528,7 @@ class Base:
             BaseIndisponibleError: La base a été perdue en route.
             TravailArreteError: PostgreSQL a arrêté un travail trop long.
             HorsDePorteeError: La personne change un élément que ses droits ne lui laissent pas.
+            DejaPrisError: Elle donne une valeur unique qu'un autre élément a déjà.
             SaisieRefuseeError: Elle remplit un champ réservé sans en avoir le droit.
             VerrouilleError: Elle change un élément envoyé pour validation, ou déjà validé.
             SQLAlchemyError: PostgreSQL refuse ce que le bloc demande.

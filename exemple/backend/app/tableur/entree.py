@@ -108,9 +108,10 @@ class ReceptionExcel:
             async with self._tour:
                 lot = await self._lire(attendu, contenu)
                 await lot.chercher(self._session, self._peut)
-                # Le reste se calcule sans la base : une autre demande peut prendre la connexion.
+                # Le contrôle se fait sans la base : une autre demande peut prendre la connexion.
                 await self._session.commit()
                 await asyncio.to_thread(lot.controler)
+                await lot.comparer(self._session)
         return lot.dire()
 
     async def ajouter[Saisie: Forme](
@@ -170,6 +171,7 @@ class ReceptionExcel:
         """
         await lot.chercher(self._session, self._peut)
         await asyncio.to_thread(lot.controler)
+        await lot.comparer(self._session)
         if lot.dire().refus:
             raise ProblemeError(422, _expliquer(lot.dire()))
         for rang, saisie in enumerate(lot.saisies):

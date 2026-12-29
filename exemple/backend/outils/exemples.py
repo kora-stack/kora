@@ -98,6 +98,7 @@ class Champ:
         champs: Pour des lignes, les champs de chacune.
         une_fois: Pour des lignes, le lien qui ne se choisit pas deux fois dans un élément.
         unite: Pour un nombre, ce qui se lit à côté, comme « kg ». Vide sans elle.
+        unique: Vrai si deux éléments n'ont jamais la même valeur.
     """
 
     nom: str
@@ -110,6 +111,7 @@ class Champ:
     champs: Sequence[Champ] = ()
     une_fois: str = ""
     unite: str = ""
+    unique: bool = False
 
 
 @dataclass
@@ -222,6 +224,8 @@ class Tirage:
         if champ.facultatif and (vide or (champ.type == "lien" and not cles)):
             return None
         hasard, dit = self._hasard, simplifier(champ.libelle)
+        if champ.unique:
+            return self._unique(champ, dit, rang, personne, debut)
         match champ.type:
             case "entier":
                 return self._entier(dit, champ.unite)
@@ -245,6 +249,39 @@ class Tirage:
                 return "\n".join(hasard.sample(PHRASES, 2))
             case _:
                 return self._texte(champ, dit, rang, personne, debut.year)
+
+    def _unique(
+        self, champ: Champ, dit: str, rang: int, personne: str, debut: datetime.date
+    ) -> object:
+        """Choisit une valeur que nul autre élément n'a : elle suit le numéro de l'élément.
+
+        Args:
+            champ: Le champ, marqué « unique ».
+            dit: Son libellé simplifié.
+            rang: Numéro de l'élément.
+            personne: Nom complet de la personne de cet élément.
+            debut: Date de l'élément.
+
+        Returns:
+            La valeur, en JSON.
+        """
+        jour = (self.jour - datetime.timedelta(days=rang)).isoformat()
+        match champ.type:
+            case "entier":
+                return rang
+            case "nombre":
+                return f"{rang // 10}.{rang % 10}"
+            case "argent":
+                return f"{rang * 500}.00"
+            case "date":
+                return jour
+            case "date-heure":
+                return f"{jour}T{self._heure()}"
+            case _:
+                texte = self._texte(champ, dit, rang, personne, debut.year)
+                # Un numéro ou un courriel le porte déjà ; une ville ou un nom, non.
+                propre = re.search(rf"(?<!\d)0*{rang}(?!\d)", texte.replace(" ", ""))
+                return texte if propre else f"{texte[:190]} {rang}"
 
     def _lignes(
         self, champ: Champ, rang: int, debut: datetime.date, liens: Mapping[str, Sequence[str]]

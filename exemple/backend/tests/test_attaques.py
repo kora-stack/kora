@@ -116,6 +116,25 @@ def test_un_exemple_suit_la_forme_du_contrat() -> None:
         assert valider("commun.yaml", forme, exemple("commun.yaml", forme)) is None
 
 
+@pytest.mark.parametrize(
+    "forme",
+    [
+        {"type": "string", "minLength": 6, "maxLength": 200},
+        {"type": ["string", "null"], "maxLength": 200},
+        {"type": ["integer", "null"], "minimum": -5, "maximum": 9007199254740991},
+        {"type": "integer"},
+        {"type": "string", "format": "date"},
+        {"type": "string", "format": "date-time-local"},
+        {"type": ["string", "null"], "format": "decimal"},
+    ],
+)
+def test_un_champ_unique_a_chaque_fois_un_autre_exemple(forme: dict[str, Any]) -> None:
+    exemples = [exemple("commun.yaml", forme | {"x-unique": True}) for _ in range(20)]
+    assert len(set(exemples)) == len(exemples)
+    for valeur in exemples:
+        assert valider("commun.yaml", forme, valeur) is None
+
+
 def test_une_forme_qui_se_contient_a_un_exemple(monkeypatch: pytest.MonkeyPatch) -> None:
     ici = "#/components/schemas/"
     formes: dict[str, Any] = {

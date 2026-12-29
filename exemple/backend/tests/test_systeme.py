@@ -52,7 +52,10 @@ def depouiller(forme: object) -> object:
         resultat: dict[str, object] = {}
         for cle, valeur in cast("dict[str, object]", forme).items():
             # Une propriété peut s'appeler « title » : sa valeur est un schéma.
-            if isinstance(valeur, str) and (cle in DESCRIPTIF or cle.startswith("x-")):
+            if isinstance(valeur, str) and cle in DESCRIPTIF:
+                continue
+            # Une note est un texte (« x-lien ») ou un oui-non (« x-unique »).
+            if isinstance(valeur, str | bool) and cle.startswith("x-"):
                 continue
             resultat[cle] = (
                 sorted(cast("list[str]", valeur)) if cle == "required" else depouiller(valeur)
@@ -207,6 +210,7 @@ def test_une_reponse_peut_etre_une_forme_commune() -> None:
 
 def test_une_note_du_contrat_n_impose_rien_au_code() -> None:
     assert depouiller({"type": "string", "x-lien": "clients"}) == {"type": "string"}
+    assert depouiller({"type": "string", "x-unique": True}) == {"type": "string"}
     # Une propriété qui porte ce nom reste comparée : sa valeur est un schéma.
     assert depouiller({"x-lien": {"type": "string"}}) == {"x-lien": {"type": "string"}}
 

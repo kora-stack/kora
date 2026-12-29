@@ -28,7 +28,7 @@ from pytest_bdd.gherkin_parser import Child, Scenario, get_gherkin_document
 from pytest_bdd.parser import Feature, Step
 
 from app.droits.modeles import ADMINISTRATEUR, LECTEUR, MEMBRE
-from app.erreurs import MODIFIE, VERROU
+from app.erreurs import DEJA_PRIS, MODIFIE, VERROU
 from app.modules.registre import MODULES
 from tests.fichiers import envoyer
 from tests.scene import Scene, connecter
@@ -56,6 +56,8 @@ REFUS = {
     "car la fiche a changé entre-temps": (409, MODIFIE),
     # Elle attend une validation, ou l'a reçue.
     "car la fiche ne change plus": (409, VERROU),
+    # Un champ unique ne reçoit jamais deux fois la même valeur.
+    "car cette valeur est déjà prise": (409, DEJA_PRIS),
 }
 """Réponse attendue pour chaque raison : son numéro, et son type s'il en a un."""
 
@@ -65,9 +67,11 @@ class Histoire:
 
     Attributes:
         vues: Ce que chaque personne a sous les yeux depuis qu'elle a consulté la fiche.
+        ajouts: Nombre de fiches ajoutées, pour que la suivante soit différente.
     """
 
     vues: dict[str, dict[str, Any]]
+    ajouts: int
 
     def __init__(self, scene: Scene, portes: ExitStack) -> None:
         """Commence l'histoire, sans personne.
@@ -77,6 +81,7 @@ class Histoire:
             portes: Ferme à la fin les navigateurs ouverts.
         """
         self.vues = {}
+        self.ajouts = 0
         self._scene = scene
         self._portes = portes
         self._visites: dict[str, TestClient] = {}
@@ -196,6 +201,7 @@ class Histoire:
             rendue: La fiche, telle que l'application la rend.
         """
         self.fiche = rendue
+        self.ajouts += 1
         # Ce que les autres avaient sous les yeux était la fiche d'avant.
         self.vues = {nom: rendue}
 

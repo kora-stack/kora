@@ -15,16 +15,19 @@ Example:
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import islice
+from typing import Any
 from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.liens import INTERDIT, Designer, Lien
+from app.base.modeles import Modele
+from app.base.unicite import PRIS, champs_uniques, lire_les_prises
 from app.contrats.commun import ControleDImport, RefusDImport
 from app.erreurs import dire_le_refus
 from app.forme import Forme, champs_caches, genres
-from app.saisie import SaisieRefuseeError
+from app.saisie import SaisieRefuseeError, normaliser
 from app.tableur.cases import (
     OBLIGATOIRE,
     CaseRefuseeError,
@@ -116,6 +119,8 @@ class Import[Saisie: Forme]:
         designer: « designer » de « depot.py », pour dire quels noms existent déjà. None ne dit
             rien.
         colonnes: Colonnes que l'import lit en plus de celles de l'export.
+        uniques: Modèle du module, s'il a des champs « unique » (app/base/unicite.py) : le contrôle
+            dit alors quelles valeurs sont déjà prises.
         tables: Les feuilles, calculées au démarrage.
     """
 
@@ -128,6 +133,7 @@ class Import[Saisie: Forme]:
     )
     designer: Designer | None = None
     colonnes: tuple[Colonne, ...] = ()
+    uniques: type[Modele] | None = None
     tables: tuple[Table, ...] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -209,25 +215,31 @@ class _Ligne:
 
 
 @dataclass(slots=True)
-class _Element:
+class _Element[Saisie: Forme]:
     """Un élément du fichier, avec ses lignes.
 
     Attributes:
         ligne: Sa ligne de la première feuille.
         lignes: Celles des autres feuilles, par champ.
         refuse: Vrai s'il a quelque chose à corriger.
+        valeurs: Ses champs, tels qu'ils sont donnés au contrat.
+        saisie: Ce que le contrat en fait, puis ce que le module en garde. None si le contrat le
+            refuse.
     """
 
     ligne: _Ligne
     lignes: dict[str, list[_Ligne]] = field(default_factory=dict[str, list[_Ligne]])
     refuse: bool = False
+    valeurs: Mapping[str, object] = field(default_factory=dict[str, object])
+    saisie: Saisie | None = None
 
 
 class Lot[Saisie: Forme]:
     """Les éléments d'un fichier, contrôlés un par un. Rien n'est enregistré ici.
 
-    « lire », « chercher », puis « controler ». Le premier et le dernier calculent, parfois plus
-    d'une seconde : une route les fait à côté des autres demandes (app/tableur/entree.py).
+    « lire », « chercher », « controler », puis « comparer ». « lire » et « controler » calculent,
+    parfois plus d'une seconde : une route les fait à côté des autres demandes
+    (app/tableur/entree.py). Les deux autres interrogent la base.
     """
 
     def __init__(self, description: Import[Saisie]) -> None:
@@ -238,13 +250,20 @@ class Lot[Saisie: Forme]:
         """
         self._import = description
         self._visibles = {table.champ: description.visibles(table) for table in description.tables}
-        self._elements: list[_Element] = []
+        self._elements: list[_Element[Saisie]] = []
         self._refus: list[RefusDImport] = []
         self._remarques: list[str] = []
         self._noms: dict[Designer, set[str]] = {}
         self._trouves: dict[Designer, Mapping[str, Sequence[UUID]]] = {}
-        self.saisies: list[Saisie] = []
+
+    @property
+    def saisies(self) -> list[Saisie]:
         """Les éléments prêts, dans l'ordre du fichier."""
+        return [
+            element.saisie
+            for element in self._elements
+            if element.saisie is not None and not element.refuse
+        ]
 
     def lire(self, feuilles: Mapping[str, Feuille]) -> None:
         """Lit toutes les cases du fichier.
@@ -255,11 +274,11 @@ class Lot[Saisie: Forme]:
         choisies = self._reconnaitre(feuilles)
         premiere, *autres = self._import.tables
         lignes = self._lire_la_feuille(premiere, choisies.get(premiere.champ))
-        self._elements = [_Element(ligne) for ligne in lignes]
+        self._elements = [_Element[Saisie](ligne) for ligne in lignes]
         if not lignes and not self._refus:
             self._refuser(premiere, None, None, "Aucune ligne n'est remplie sous les titres.")
-        par_numero: dict[str, _Element] = {}
-        doubles: list[_Element] = []
+        par_numero: dict[str, _Element[Saisie]] = {}
+        doubles: list[_Element[Saisie]] = []
         for element in self._elements:
             if element.ligne.numero in par_numero:
                 doubles.append(element)
@@ -308,7 +327,7 @@ class Lot[Saisie: Forme]:
         await self._remarquer_les_noms(session)
 
     def controler(self) -> None:
-        """Contrôle chaque élément comme s'il venait de la page, et prépare « saisies »."""
+        """Contrôle chaque élément comme s'il venait de la page."""
         for element in self._elements:
             valeurs = self._remplir(self._import.tables[0], element.ligne, element)
             for table in self._import.tables[1:]:
@@ -316,9 +335,39 @@ class Lot[Saisie: Forme]:
                     self._remplir(table, ligne, element)
                     for ligne in element.lignes.get(table.champ, [])
                 ]
-            saisie = self._verifier(element, valeurs)
-            if saisie is not None and not element.refuse:
-                self.saisies.append(saisie)
+            self._verifier(element, valeurs)
+
+    async def comparer(self, session: AsyncSession) -> None:
+        """Refuse une valeur unique qu'un élément enregistré a déjà, ou une ligne plus haut.
+
+        Après « controler » : c'est la valeur que le module gardera qui compte. La base échouerait
+        aussi sur un nombre que le contrat refuse.
+
+        Args:
+            session: Session de la base.
+        """
+        modele, table = self._import.uniques, self._import.tables[0]
+        uniques = set(champs_uniques(modele)) if modele else set[str]()
+        for entree in self._visibles[table.champ]:
+            if modele is None or entree.champ not in uniques:
+                continue
+            portees = [
+                (element, valeur)
+                for element in self._elements
+                if (valeur := _garder(element, entree.champ)) not in (None, "")
+            ]
+            essais = await lire_les_prises(
+                session, modele, entree.champ, [valeur for _, valeur in portees]
+            )
+            premieres: dict[str, int] = {}
+            for element, valeur in portees:
+                essai = essais[valeur]
+                premiere = premieres.setdefault(essai.cle, element.ligne.rang)
+                if essai.prise:
+                    self._situer(element, [entree.champ], PRIS)
+                elif premiere != element.ligne.rang:
+                    raison = f"La ligne {premiere} a déjà cette valeur."
+                    self._situer(element, [entree.champ], raison)
 
     def dire(self) -> ControleDImport:
         """Donne le résultat du contrôle.
@@ -592,7 +641,7 @@ class Lot[Saisie: Forme]:
                 "Ils seront ajoutés une seconde fois."
             )
 
-    def _remplir(self, table: Table, ligne: _Ligne, element: _Element) -> dict[str, object]:
+    def _remplir(self, table: Table, ligne: _Ligne, element: _Element[Saisie]) -> dict[str, object]:
         """Prépare les champs d'une ligne, avec l'identifiant de ce qu'elle nomme.
 
         Args:
@@ -627,18 +676,17 @@ class Lot[Saisie: Forme]:
         element.refuse |= bool(ligne.refusees)
         return valeurs
 
-    def _verifier(self, element: _Element, valeurs: Mapping[str, object]) -> Saisie | None:
+    def _verifier(self, element: _Element[Saisie], valeurs: Mapping[str, object]) -> None:
         """Passe un élément par le contrat, puis par les règles du module.
 
         Args:
             element: L'élément.
             valeurs: Ses champs.
-
-        Returns:
-            La saisie, telle qu'une page l'aurait envoyée, ou None si elle est refusée.
         """
+        element.valeurs = valeurs
         try:
-            return self._import.verifier(self._import.saisie.model_validate(valeurs))
+            element.saisie = self._import.saisie.model_validate(valeurs)
+            element.saisie = self._import.verifier(element.saisie)
         except ValidationError as erreur:
             for refus in erreur.errors(include_url=False, include_input=False):
                 limites = refus.get("ctx", {})
@@ -652,9 +700,8 @@ class Lot[Saisie: Forme]:
         except SaisieRefuseeError as erreur:
             for champ, raison in erreur.refus.items():
                 self._situer(element, champ.split("."), raison)
-        return None
 
-    def _situer(self, element: _Element, chemin: Sequence[str], raison: str) -> None:
+    def _situer(self, element: _Element[Saisie], chemin: Sequence[str], raison: str) -> None:
         """Retrouve la case qu'un refus désigne.
 
         Args:
@@ -679,6 +726,26 @@ class Lot[Saisie: Forme]:
         self._refuser(
             table, ligne.rang, titre, raison if titre or not champ else f"« {champ} » : {raison}"
         )
+
+
+def _garder(element: _Element[Any], champ: str) -> object:
+    """Donne la valeur d'un champ, telle qu'elle serait enregistrée.
+
+    Args:
+        element: L'élément, contrôlé.
+        champ: Nom du champ.
+
+    Returns:
+        La valeur du module. Si le contrat refuse un autre champ, celle du fichier : la personne
+        apprend ainsi tout en une fois. None si ce champ est lui-même refusé.
+    """
+    if champ in element.ligne.refusees:
+        return None
+    if element.saisie is None:
+        valeur = element.valeurs.get(champ)
+    else:
+        valeur = getattr(element.saisie, champ)
+    return normaliser(valeur) if isinstance(valeur, str) else valeur
 
 
 def _preparer(

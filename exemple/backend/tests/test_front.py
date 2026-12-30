@@ -49,7 +49,7 @@ def test_ne_sort_pas_du_dossier_du_front(client: TestClient, front: Path, chemin
 
 
 def test_refuse_de_demarrer_sans_front_compile(tmp_path: Path) -> None:
-    with pytest.raises(FrontAbsentError, match="pnpm --dir frontend build"):
+    with pytest.raises(FrontAbsentError, match="kora pnpm --dir frontend build"):
         creer(Reglages(hote="127.0.0.1", port=1, secret=SECRET, front=tmp_path / "absent"))
 
 

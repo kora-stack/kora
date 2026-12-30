@@ -165,6 +165,22 @@ describe("Les lignes d'un élément", () => {
     expect(champs("Payé").map(({ checked }) => checked)).toEqual([true, false]);
   });
 
+  it("reviennent aussi quand on clique à l'instant où le bouton paraît", async () => {
+    const fermer = await afficher(A12, A13);
+    await cliquer("Retirer billet 1");
+    fermer();
+    // Sur un poste chargé, la page finit de se préparer un peu après s'être montrée.
+    const guetteur = new MutationObserver(() => {
+      const bouton = screen.queryByRole("button", { name: "Repartir de zéro" });
+      if (!bouton) return;
+      guetteur.disconnect();
+      bouton.click();
+    });
+    guetteur.observe(document.body, { childList: true, subtree: true });
+    await afficher(A12, A13);
+    await expect.poll(() => champs("Place").map(({ value }) => value)).toEqual(["A12", "A13"]);
+  });
+
   it("s'arrêtent à cent", async () => {
     await afficher(...Array.from({ length: 99 }, (_, n) => ({ ...A12, id: `0198-${String(n)}` })));
     await cliquer("Ajouter un billet");

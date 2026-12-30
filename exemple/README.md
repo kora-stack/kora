@@ -4,11 +4,11 @@ Exemple (`exemple`) est un projet de l'organisation Acme Industrie, construit su
 
 ## Démarrer
 
-Il faut Node.js 24, [pnpm](https://pnpm.io/fr/) et [uv](https://docs.astral.sh/uv/), qui installe lui-même Python 3.14. Depuis le dossier du projet :
+Il faut Node.js 24, [pnpm](https://pnpm.io/fr/) et [uv](https://docs.astral.sh/uv/), qui installe lui-même Python 3.14. S'ils manquent, Kora propose de les télécharger dans son dossier, sans rien changer au système. Depuis le dossier du projet :
 
 ```bash
-uv sync --project backend
-pnpm --dir frontend install
+kora uv sync --project backend
+kora pnpm --dir frontend install
 kora dev
 ```
 
@@ -89,6 +89,8 @@ Les variables d'environnement que vous pouvez régler sont listées dans `.env.e
 | Typage | `uv run pyright` | `pnpm typecheck` |
 | Règles de code | `uv run ruff check .` | `pnpm lint` |
 | Mise en forme | `uv run ruff format .` | `pnpm format` |
+
+Si uv ou pnpm est inconnu dans votre terminal, écrivez `kora uv` et `kora pnpm`.
 
 `kora module add` crée un module complet : il demande son nom et ses champs, puis écrit son contrat, sa table, son API, ses droits, sa page, ses tests et sa documentation, dans `docs/modules/`. `kora module champ` lui ajoute un champ ensuite, sans réécrire votre code.
 

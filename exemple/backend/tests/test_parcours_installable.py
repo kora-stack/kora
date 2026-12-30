@@ -4,6 +4,7 @@
 """
 
 import io
+import json
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -165,9 +166,16 @@ def test_le_navigateur_accepte_de_l_installer(ecran: Ecran) -> None:
     lu = outil.send("Page.getAppManifest")
     assert lu["errors"] == []
     assert lu["url"].endswith("/api/installable/manifeste")
+    # Contrôlé ici, car le Chromium de Playwright ne dit jamais ce qui manque ; Google Chrome, si.
+    manifeste = json.loads(lu["data"])
+    assert manifeste["name"]
+    assert manifeste["short_name"]
+    assert (manifeste["display"], manifeste["start_url"]) == ("standalone", "/")
+    assert {"192x192", "512x512"} <= {icone["sizes"] for icone in manifeste["icons"]}
     manques = outil.send("Page.getInstallabilityErrors")["installabilityErrors"]
-    # Une fenêtre de test est privée : c'est la seule chose qui manque.
-    assert [manque["errorId"] for manque in manques] in ([], ["in-incognito"])
+    # Ces deux-là viennent du test, et non de l'application : sa fenêtre est privée, et Google
+    # Chrome ne tient pas pour sûre une adresse dont le certificat a été fait pour l'essai.
+    assert {manque["errorId"] for manque in manques} <= {"in-incognito", "not-from-secure-origin"}
 
 
 def test_les_menus_du_telephone_marchent_au_clavier(ecran: Ecran) -> None:

@@ -91,16 +91,16 @@ def test_une_faille_de_l_api_porte_son_numero_cve_et_sa_correction() -> None:
         "CVE-2020-28493",
         "2.11.3",
     )
-    assert failles.commandes([lue]) == ["uv lock --project backend --upgrade-package jinja2"]
+    assert failles.commandes([lue]) == ["kora uv lock --project backend --upgrade-package jinja2"]
 
 
 @pytest.mark.parametrize(
     ("changements", "commande"),
     [
-        ({}, "pnpm --dir frontend add minimist@0.2.4"),
+        ({}, "kora pnpm --dir frontend add minimist@0.2.4"),
         (
             {"findings": [{"version": "0.0.8", "paths": [".>mkdirp>minimist"], "dev": False}]},
-            "pnpm --dir frontend audit --fix",
+            "kora pnpm --dir frontend audit --fix",
         ),
         ({"patched_versions": "<0.0.0"}, ""),
         ({"patched_versions": ">=1.2.0 <2 || >=3.1.0"}, ""),
@@ -122,7 +122,7 @@ def test_deux_failles_d_une_bibliotheque_donnent_une_seule_commande(
     trouvees = pages(
         *(avis(module_name="next", patched_versions=f">={version}") for version in ordre)
     )
-    voulue = "pnpm --dir frontend add next@16.10.1"
+    voulue = "kora pnpm --dir frontend add next@16.10.1"
     assert failles.commandes(trouvees) == [voulue]
     failles.dire(trouvees)
     for texte in (failles.ecrire(trouvees, []), capsys.readouterr().out):
@@ -312,7 +312,7 @@ def test_une_seule_fiche_s_ouvre_se_met_a_jour_puis_se_ferme() -> None:
     (fiche,) = github.fiches
     assert fiche["title"] == "Failles connues : 1 à corriger"
     assert "`jinja2`" in fiche["body"]
-    assert "uv lock --project backend --upgrade-package jinja2" in fiche["body"]
+    assert "kora uv lock --project backend --upgrade-package jinja2" in fiche["body"]
 
     # Rien de neuf la semaine suivante : personne n'est dérangé.
     ecritures = github.ecritures
@@ -528,7 +528,7 @@ def test_en_ci_une_faille_arrete_et_donne_la_commande(
 ) -> None:
     jouer(monkeypatch, FAUTIF)
     assert failles.principal(["pages"], {}) == 1
-    assert "pnpm --dir frontend add minimist@0.2.4" in capsys.readouterr().out
+    assert "kora pnpm --dir frontend add minimist@0.2.4" in capsys.readouterr().out
 
 
 def test_en_ci_rien_a_corriger_passe(monkeypatch: pytest.MonkeyPatch) -> None:

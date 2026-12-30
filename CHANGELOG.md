@@ -8,6 +8,9 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- Kora fournit uv, Node.js et pnpm s'ils manquent sur le poste, ou s'ils sont trop anciens. La commande qui en a besoin propose de les télécharger, puis installe les bibliothèques du projet. Ils vont dans un dossier à Kora, sans toucher au système ni à son PATH. Chaque fichier vient de l'éditeur de l'outil, et sa somme est contrôlée avant de l'ouvrir. Sans terminal, rien n'est téléchargé sans `--oui`.
+- `kora outils` dit d'où vient chacun, `kora outils installer` les télécharge d'avance, et `kora outils retirer` les efface.
+- `kora uv` et `kora pnpm` lancent ces outils avec vos arguments, qu'ils viennent du poste ou de Kora. Les conseils de Kora sont écrits ainsi : ils marchent sur tous les postes. La CI d'un projet prend les mêmes versions que Kora, et `kora upgrade` les suit.
 - `kora-wrapper diagnostic` montre les erreurs des sept derniers jours où l'application a tourné : la page, le fichier et la ligne de code, combien de fois, chez quels clients, et depuis quelle version. Avec la référence affichée à l'écran, comme `K7F3M2QX`, il montre celle de cette personne. L'application note ses erreurs dans son dossier de données, sans leur message, ni nom, ni saisie ; 20 Mo par jour au plus, hors des sauvegardes.
 - `kora-wrapper diagnostic exporter` écrit un fichier de texte à envoyer au développeur : les erreurs, les versions, le système et le nom des contrôles de `doctor` qui ne sont pas bons. Aucun message n'y entre, donc ni le domaine, ni les adresses, ni le nom du serveur ; les clients y ont un numéro. `--clients` garde leur nom court, et `--vers` choisit le dossier. Kora ne l'envoie à personne.
 - La page d'administration a une partie « Diagnostic » : la recherche d'une référence, les erreurs, le fichier à relire puis à enregistrer, et le message de chaque erreur dans le journal.
@@ -67,7 +70,12 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- Sous Windows, `kora test` échouait avec « invalid byte sequence » quand le nom de la personne a un accent, comme `C:\Users\Aïcha`.
+- Avec Google Chrome pour seul navigateur, un parcours livré avec chaque projet échouait, et `kora build` refusait un projet sain.
+- Deux tests des pages livrés avec chaque projet, `alertes-connexion.test.tsx` et `validation.test.tsx`, échouaient parfois sur un poste chargé, sans rien de cassé. `kora upgrade` corrige un projet existant.
 - `kora test`, `kora verifier` et `kora build` ne s'arrêtent plus, par moments, sur le test `test_un_fichier_occupe_n_a_pas_de_virus` : sur un poste chargé, il comptait aussi les fichiers ouverts par le carnet de diagnostic d'un autre test. L'application n'avait rien. `kora upgrade` corrige un projet existant.
+- Dans l'arbre d'un module, le curseur du clavier arrive en même temps que la suite d'un étage, ou que la page au retour d'une fiche. Sur un poste chargé il venait un instant après, et un test livré pouvait échouer sans rien de cassé.
+- « Repartir de zéro », cliqué à l'instant où la page s'affiche, rend aussi les lignes d'avant, comme les billets d'une réservation. Seuls les autres champs revenaient.
 - La forme d'un numéro qui finit par un exemple, comme `AAAA-0001`, est refusée pour un champ nouveau, avec la forme juste : `AAAA-0000`. Elle donnait 2026-0011, puis 2026-0021. Un module qui l'a déjà continue sans changement.
 - Sur un téléphone, un nom de page très long, comme « Réservations de la salle des fêtes », ne fait plus grandir le menu du bas : il tient en deux lignes et finit par « … ». Le nombre à côté d'un nom, comme « (3) », reste toujours visible. Avec le texte agrandi, le menu ne cache plus le bas de la page. Un lecteur d'écran et la fenêtre « Plus » donnent les noms entiers.
 - `kora test --navigateur`, `kora build` et `kora doctor` ne s'arrêtent plus sur « les pages ne se compilent pas » quand `kora dev` tourne dans un autre terminal : la compilation prenait pour des fautes les types que `kora dev` écrit pour lui. Une vraie faute de type l'arrête toujours. Pour un projet déjà créé : `kora upgrade`.

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { usePersonne } from "@/components/connecte";
 import { Alerte } from "@/components/ui/alerte";
@@ -218,7 +218,8 @@ function UnEtage({
     // « secours » : l'étage revient seul avec la base.
   }, [api, sous, numero, essais, secours, quandLu]);
 
-  useEffect(() => {
+  // Avant l'affichage : le bouton part avec la dernière page, et le curseur ne reste pas nulle part.
+  useLayoutEffect(() => {
     if (aSuivre.current) {
       aSuivre.current = false;
       // Rien de neuf, et plus de bouton : le dernier élément, plutôt que nulle part.
@@ -309,7 +310,8 @@ function UneBranche({
   const combien = lu ?? dependants;
   const lien = useRef<HTMLAnchorElement>(null);
 
-  useEffect(() => {
+  // Avant l'affichage, pour la même raison qu'au-dessus : la page n'apparaît pas sans son curseur.
+  useLayoutEffect(() => {
     // De retour de sa fiche : la page redescend jusqu'à lui, sauf si la personne est déjà ailleurs.
     if (!(`${QUITTE} ${id}` in lireLesOuverts())) return;
     retenir(`${QUITTE} ${id}`);

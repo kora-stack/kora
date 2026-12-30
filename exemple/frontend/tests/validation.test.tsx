@@ -857,7 +857,8 @@ describe("Circuits", () => {
     essai.reponses[REGLER] = json(CIRCUIT);
     const awa = { id: "awa", nom: "Awa", email: "awa@exemple.ci" };
     const autre = { ...awa, id: "awa2", nom: "Awa Koné" };
-    proposer("/api/validation/decideurs", "Aw", [awa, autre]);
+    const mawe = { id: "mawe", nom: "Mawé", email: "mawe@exemple.ci" };
+    proposer("/api/validation/decideurs", "Aw", [awa, autre, mawe]);
     proposer("/api/validation/decideurs", "Awa", [awa, autre]);
     await ouvrir();
     await cliquer("Régler Dépenses");
@@ -867,9 +868,15 @@ describe("Circuits", () => {
     await cliquer("Enregistrer");
     expect(await groupe("Limite 1").findByText("Choisissez dans la liste.")).toBeDefined();
     expect(envoyes(REGLER)).toEqual([]);
+    // La réponse à « Aw » est là, comme sur un poste chargé : Awa y est déjà, mais cette liste ne compte
+    // plus dès qu'une lettre est ajoutée. Mawé n'est que dans celle-là.
+    await screen.findByRole("option", { name: "Mawé" });
     // Son nom entier compte, même si le geste suivant est déjà « Enregistrer ».
     fireEvent.change(personne, { target: { value: "Awa" } });
-    await screen.findByRole("option", { name: "Awa" });
+    await waitFor(() => {
+      expect(screen.queryByRole("option", { name: "Mawé" })).toBeNull();
+    });
+    expect(screen.getByRole("option", { name: "Awa" })).toBeDefined();
     const bouton = screen.getByRole("button", { name: "Enregistrer" });
     fireEvent.mouseDown(bouton);
     fireEvent.blur(personne);

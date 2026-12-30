@@ -64,6 +64,27 @@ async function suivre(nom: string) {
   await cliquer(nom);
 }
 
+/**
+ * Note où est le curseur à l'instant où un nom paraît, avant tout ce que la page ferait ensuite.
+ *
+ * Un `findByText` peut rendre la main à cet instant : ce que la page fait un peu après n'y est pas
+ * encore, et seulement quand la machine est chargée.
+ *
+ * @param nom - Le nom attendu.
+ * @returns De quoi arrêter, et lire le texte de ce qui avait alors le curseur.
+ */
+function guetterLeCurseur(nom: string) {
+  const vus: (string | null | undefined)[] = [];
+  const guetteur = new MutationObserver(() => {
+    if (screen.queryByText(nom)) vus.push(document.activeElement?.textContent);
+  });
+  guetteur.observe(document.body, { childList: true, subtree: true });
+  return () => {
+    guetteur.disconnect();
+    return vus[0];
+  };
+}
+
 beforeEach(() => {
   history.replaceState(null, "");
   essai.reponses[HAUT] = etage([une("Awa"), une("Koffi", 2)]);
@@ -128,6 +149,28 @@ describe("Arbre", () => {
     await screen.findByText("Yao");
     expect(noms("Arbre : Salariés")).toEqual(["Issa", "Koffi", "Mariam", "Yao"]);
     expect(document.activeElement?.textContent).toBe("Koffi");
+  });
+
+  it("place le curseur en même temps que les noms, et pas un instant après", async () => {
+    essai.reponses[HAUT] = etage([une("Awa"), une("Koffi")], 3, 2);
+    essai.reponses["GET /api/salaries/arbre?page=2"] = etage([une("Yao")], 3, 2);
+    afficher();
+    await screen.findByText("Koffi");
+    const curseur = guetterLeCurseur("Yao");
+    await suivre("Voir la suite (2 sur 3)");
+    await screen.findByText("Yao");
+    expect(curseur()).toBe("Yao");
+
+    screen.getByText("Yao").addEventListener("click", (clic) => {
+      clic.preventDefault();
+    });
+    screen.getByText("Yao").click();
+    cleanup();
+    // De retour de la fiche, pareil.
+    const retour = guetterLeCurseur("Yao");
+    afficher();
+    await screen.findByText("Yao");
+    expect(retour()).toBe("Yao");
   });
 
   it("laisse le curseur du clavier à qui est parti ailleurs", async () => {

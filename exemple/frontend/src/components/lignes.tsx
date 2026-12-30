@@ -3,7 +3,6 @@
 import {
   type ReactNode,
   useContext,
-  useEffect,
   useEffectEvent,
   useId,
   useLayoutEffect,
@@ -138,7 +137,8 @@ export function ChampLignes<Ligne extends { id: string }>({
     setAffichees(afficher(lireLignes(depart), valeur));
     setAnnonce("");
   });
-  useEffect(() => {
+  // Avant l'affichage : cliqué aussitôt, « Repartir de zéro » ne rendrait sinon que les champs.
+  useLayoutEffect(() => {
     const formulaire = garde.current?.form;
     /** Attend que le formulaire ait remis ses champs : l'événement passe avant. */
     const attendre = () => {

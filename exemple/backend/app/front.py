@@ -44,7 +44,7 @@ def creer_front(dossier: Path) -> FastAPI:
     if not (dossier / "404.html").is_file():
         raise FrontAbsentError(
             f"Le front n'est pas compilé ({dossier}). "
-            "Lancez « pnpm --dir frontend build » depuis le dossier du projet."
+            "Lancez « kora pnpm --dir frontend build » depuis le dossier du projet."
         )
     # Une application à part : une page inconnue rend 404.html, alors qu'une
     # adresse inconnue de l'API rend une erreur en JSON.

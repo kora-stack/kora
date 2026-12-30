@@ -122,11 +122,11 @@ def commandes(trouvees: Iterable[Faille]) -> list[str]:
     voulues: list[str] = []
     for (partie, paquet, directe), version in versions.items():
         if partie == "api":
-            voulues.append(f"uv lock --project backend --upgrade-package {paquet}")
+            voulues.append(f"kora uv lock --project backend --upgrade-package {paquet}")
         elif directe:
-            voulues.append(f"pnpm --dir frontend add {paquet}@{version}")
+            voulues.append(f"kora pnpm --dir frontend add {paquet}@{version}")
         else:
-            voulues.append("pnpm --dir frontend audit --fix")
+            voulues.append("kora pnpm --dir frontend audit --fix")
     return list(dict.fromkeys(voulues))
 
 

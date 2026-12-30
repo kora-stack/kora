@@ -54,6 +54,8 @@ jobs:
       # uv installe lui-même la version de Python du projet.
       - name: Installer uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
 
       - name: Installer les dépendances
         run: uv sync --locked
@@ -102,11 +104,13 @@ jobs:
       # Pour la recherche des failles, écrite en Python.
       - name: Installer uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
 
       - name: Installer Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 24.24.0
 
       - name: Installer pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -166,6 +170,8 @@ jobs:
       # uv installe lui-même la version de Python du projet.
       - name: Installer uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
 
       - name: Installer les dépendances de l'API
         run: uv sync --locked
@@ -173,7 +179,7 @@ jobs:
       - name: Installer Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 24.24.0
 
       - name: Installer pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -222,6 +228,8 @@ jobs:
 
       - name: Installer uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
 
       # Le titre et la description d'une PR sont écrits librement : ils passent par
       # l'environnement, jamais par le texte de la commande, qui les exécuterait.

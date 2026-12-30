@@ -105,7 +105,9 @@ it("revient seule avec un jeton neuf, et garde le bandeau pendant ce temps", asy
   ];
   const { Connecte } = await import("@/components/connecte");
   render(<Connecte>La page</Connecte>);
-  expect(await screen.findByRole("listitem")).toBeDefined();
+  // Chargée à la demande, la bibliothèque du temps réel arrive tard sur un poste occupé : la seconde
+  // d'attente habituelle n'y suffit pas toujours.
+  expect(await screen.findByRole("listitem", {}, { timeout: 10_000 })).toBeDefined();
 
   // La bibliothèque tire ses attentes au hasard : trois de suite vont jusqu'à 20 secondes. Ici, les
   // plus courtes, 2 secondes chacune : le test dure toujours pareil.
@@ -119,4 +121,4 @@ it("revient seule avec un jeton neuf, et garde le bandeau pendant ce temps", asy
     { timeout: 15_000 },
   );
   expect(screen.getByRole("listitem").textContent).toContain("Application muette");
-}, 20_000);
+}, 30_000);

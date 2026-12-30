@@ -163,8 +163,8 @@ MODULE = Module("Factures", DROITS, routeur)
 ## Commandes utiles
 
 ```bash
-uv sync --project backend          # dépendances de l'API
-pnpm --dir frontend install        # dépendances des pages
+kora uv sync --project backend     # dépendances de l'API
+kora pnpm --dir frontend install   # dépendances des pages
 kora dev                           # lancer l'application et sa base de données
 kora test                          # tests de l'API, sur une base PostgreSQL jetable
 kora verifier --json               # tous les contrôles et tous les tests ; à lancer avant de dire « fini »
@@ -185,6 +185,8 @@ kora release                       # publier une version pour les clients : seul
 | Règles de code | `uv run ruff check .` | `pnpm lint` |
 | Mise en forme | `uv run ruff format .` | `pnpm format` |
 | Types des contrats et liste des modules | `kora gen`, depuis la racine | `kora gen`, depuis la racine |
+
+Si `uv` ou `pnpm` est introuvable, écris `kora uv` et `kora pnpm` : Kora les fournit. S'il répond qu'ils sont absents, demande à la personne avant de lancer `kora outils installer --oui`, qui les télécharge.
 
 Après un changement dans `contrats/`, régénère les types des deux côtés : ne modifie jamais `backend/app/contrats/` ni `frontend/src/contrats/` à la main.
 

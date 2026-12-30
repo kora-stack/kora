@@ -40,6 +40,8 @@ jobs:
       # uv installe lui-même la version de Python du projet.
       - name: Installer uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
 
       # Avant d'installer quoi que ce soit : seule cette étape a le jeton, qui ne peut que lire. Sans
       # réponse claire, le dépôt est tenu pour public.
@@ -52,7 +54,7 @@ jobs:
       - name: Installer Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 24.24.0
 
       - name: Installer pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -90,6 +92,8 @@ jobs:
 
       - name: Installer uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
 
       # Le résultat passe par l'environnement, jamais par le texte de la commande, qui l'exécuterait.
       - name: Tenir la fiche

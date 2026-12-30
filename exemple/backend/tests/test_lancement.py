@@ -250,7 +250,7 @@ def test_refuse_de_demarrer_sans_front(projet: Path, lancer: Callable[..., Appli
     application = lancer()
 
     assert application.processus.wait(DELAI) == 1
-    application.attendre(lambda: "pnpm --dir frontend build" in application.sortie)
+    application.attendre(lambda: "kora pnpm --dir frontend build" in application.sortie)
     assert "Traceback" not in application.sortie
 
 

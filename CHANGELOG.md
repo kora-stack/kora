@@ -39,6 +39,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Un test des fichiers joints ne confond plus la demande qu'il suit avec les tâches de fond de l'application, qui se servent aussi de la base.
 - Un travail de fond, comme l'envoi d'un rappel de rendez-vous, pouvait attendre une minute de plus et perdre un de ses essais quand deux ouvriers se croisaient sur la même ligne. Il se fait maintenant tout de suite.
 - Ctrl+C pendant la saisie d'un mot de passe ou d'un code secret pouvait laisser un terminal qui n'affiche plus ce que l'on tape. L'affichage est maintenant toujours remis.
+- Ce journal pouvait perdre ses dernières lignes en ligne quand deux versions de Kora sortaient presque ensemble. La plus récente garde maintenant sa place.
 
 ## Alpha.3, en préparation
 

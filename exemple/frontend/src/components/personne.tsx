@@ -14,6 +14,7 @@ import type { PersonneAChoisir } from "@/contrats/personnes_a_choisir";
  * @param props - Propriétés du champ.
  * @param props.nom - Nom de la valeur, celui du contrat de l'API.
  * @param props.libelle - Texte au-dessus du champ.
+ * @param props.aide - Précision sous le champ.
  * @param props.valeur - La personne désignée au départ : son compte et son nom.
  * @param props.required - Vrai si le champ ne peut pas rester vide.
  * @returns Le champ.
@@ -30,11 +31,13 @@ import type { PersonneAChoisir } from "@/contrats/personnes_a_choisir";
 export function ChampPersonne({
   nom,
   libelle,
+  aide,
   valeur,
   required = false,
 }: {
   nom: string;
   libelle: string;
+  aide?: string;
   valeur?: readonly [id: string | null, nom: string | null] | undefined;
   required?: boolean;
 }) {
@@ -42,6 +45,7 @@ export function ChampPersonne({
     <ChampLien<PersonneAChoisir>
       nom={nom}
       libelle={libelle}
+      aide={aide}
       adresse="/api/personnes-a-choisir"
       titre="Personnes"
       nommer={(personne) => personne.nom}

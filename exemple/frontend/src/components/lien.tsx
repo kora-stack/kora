@@ -41,6 +41,7 @@ interface Proposes<Element> extends Trouves<Element> {
  * @param props - Propriétés du champ.
  * @param props.nom - Nom de la valeur, celui du contrat de l'API.
  * @param props.libelle - Texte au-dessus du champ.
+ * @param props.aide - Précision sous le champ. Qui ne peut pas le changer lit pourquoi à la place.
  * @param props.adresse - Liste de l'autre module, comme « /api/clients ». Elle a une recherche.
  * @param props.droit - Droit qu'elle demande. Sans lui, le champ se lit et ne se change pas. À
  * n'omettre que si la page l'a déjà contrôlé.
@@ -70,6 +71,7 @@ interface Proposes<Element> extends Trouves<Element> {
 export function ChampLien<Element extends { id: string }>({
   nom,
   libelle,
+  aide,
   adresse,
   droit,
   titre,
@@ -81,6 +83,7 @@ export function ChampLien<Element extends { id: string }>({
 }: {
   nom: string;
   libelle: string;
+  aide?: string | undefined;
   adresse: string;
   droit?: string;
   titre: string;
@@ -294,7 +297,7 @@ export function ChampLien<Element extends { id: string }>({
     <Entourage
       nom={nom}
       libelle={libelle}
-      aide={permis ? undefined : `Vous n'avez pas le droit de voir « ${titre} ».`}
+      aide={permis ? aide : `Vous n'avez pas le droit de voir « ${titre} ».`}
     >
       {(attaches) => (
         <>

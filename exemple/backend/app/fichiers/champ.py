@@ -120,11 +120,12 @@ async def joindre(
             continue
         # Le même fichier deux fois ne compte qu'une fois.
         voulus = list(dict.fromkeys(demandes))
-        if len(voulus) > champ.nombre:
-            refus[nom] = f"{champ.nombre} fichier{'s' * (champ.nombre > 1)} au plus."
-            continue
         siens = sa.select(table).where(table.element_id == element, table.champ == nom)
         avant = {joint.fichier_id: joint for joint in await session.scalars(siens)}
+        # L'équipe a baissé la limite depuis : ce qui est déjà joint reste, et rien ne s'y ajoute.
+        if len(voulus) > champ.nombre and not avant.keys() >= set(voulus):
+            refus[nom] = f"{champ.nombre} fichier{'s' * (champ.nombre > 1)} au plus."
+            continue
         neufs = await _trouver_les_neufs(
             session, table, champ, [id for id in voulus if id not in avant]
         )

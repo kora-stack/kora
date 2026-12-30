@@ -47,6 +47,7 @@ interface Ligne {
  * @param props - Propriétés du champ.
  * @param props.nom - Nom de la valeur, celui du contrat de l'API.
  * @param props.libelle - Texte au-dessus du champ.
+ * @param props.aide - Précision sous le champ, avant ce qu'il accepte.
  * @param props.adresse - Où envoyer, comme « /api/factures/fichiers/facture_scannee ».
  * @param props.valeur - Les fichiers déjà joints à l'élément.
  * @returns Le champ.
@@ -63,11 +64,13 @@ interface Ligne {
 export function ChampFichiers({
   nom,
   libelle,
+  aide,
   adresse,
   valeur,
 }: {
   nom: string;
   libelle: string;
+  aide?: string;
   adresse: string;
   valeur?: readonly FichierJoint[] | null | undefined;
 }) {
@@ -277,7 +280,7 @@ export function ChampFichiers({
   const plein = regles !== undefined && lignes.length >= regles.nombre;
   const prend = regles !== undefined && !plein;
   const photographie = regles?.genres.some(({ mime }) => mime === "image/jpeg");
-  const aide = regles && (plein ? `${montrerNombre(regles.nombre)} au plus.` : dire(regles));
+  const accepte = regles && (plein ? `${montrerNombre(regles.nombre)} au plus.` : dire(regles));
   const proprietes = {
     type: "file",
     className: "peer sr-only",
@@ -379,7 +382,10 @@ export function ChampFichiers({
             multiple={regles !== undefined && regles.nombre > 1}
             accept={regles && proposer(regles)}
             aria-invalid={refus !== undefined}
-            aria-describedby={cn(refus && `${id}-refus`, aide && `${id}-aide`) || undefined}
+            aria-describedby={
+              cn(refus && `${id}-refus`, aide && `${id}-aide`, accepte && `${id}-accepte`) ||
+              undefined
+            }
           />
           <Etiquette pour={id} active={prend}>
             {regles?.nombre === 1 ? "Choisir un fichier" : "Choisir des fichiers"}
@@ -403,6 +409,11 @@ export function ChampFichiers({
       {aide && (
         <p id={`${id}-aide`} className="text-sm text-muted-foreground">
           {aide}
+        </p>
+      )}
+      {accepte && (
+        <p id={`${id}-accepte`} className="text-sm text-muted-foreground">
+          {accepte}
         </p>
       )}
       {panne !== undefined && (
@@ -605,15 +616,46 @@ function empecher(lignes: readonly Ligne[]): string {
     : "Attendez la fin de l'envoi des fichiers.";
 }
 
+/** Genres que la page réunit sous un seul mot, quand le champ les accepte tous. */
+const FAMILLES: readonly [nom: string, mimes: readonly string[]][] = [
+  ["photo", ["image/jpeg", "image/png", "image/webp"]],
+  [
+    "Word",
+    [
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.oasis.opendocument.text",
+    ],
+  ],
+  [
+    "Excel",
+    [
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.oasis.opendocument.spreadsheet",
+    ],
+  ],
+  ["texte", ["text/plain", "text/csv"]],
+];
+
 /**
- * Dit ce qu'un champ accepte.
+ * Dit ce qu'un champ accepte. `ReglesDeFichier`, dans internal/module/reglesfichier.go, écrit la
+ * même phrase pour la page « Aide ».
  *
  * @param regles - Ses limites.
- * @returns Par exemple « PDF, image JPEG. 20 Mo au plus par fichier. »
+ * @returns Par exemple « PDF ou photo, 5 Mo au plus par fichier, 2 fichiers au plus. »
  */
 function dire(regles: ReglesDeFichier): string {
-  const genres = regles.genres.map(({ nom }) => nom).join(", ");
-  return `${genres}. ${montrerTaille(regles.taille)} au plus${regles.nombre > 1 ? " par fichier" : ""}.`;
+  const mimes = regles.genres.map(({ mime }) => mime);
+  const entieres = FAMILLES.filter(([, siens]) => siens.every((mime) => mimes.includes(mime)));
+  const noms = new Set(
+    regles.genres.map(
+      ({ nom, mime }) => entieres.find(([, siens]) => siens.includes(mime))?.[0] ?? nom,
+    ),
+  );
+  const genres = new Intl.ListFormat("fr", { type: "disjunction" }).format(noms);
+  const debut = `${genres.charAt(0).toUpperCase()}${genres.slice(1)}, ${montrerTaille(regles.taille)} au plus`;
+  return regles.nombre > 1
+    ? `${debut} par fichier, ${montrerNombre(regles.nombre)} au plus.`
+    : `${debut}.`;
 }
 
 /**

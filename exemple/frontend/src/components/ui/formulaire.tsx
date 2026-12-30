@@ -660,6 +660,7 @@ export function PlusieursChoix({
  * @param props - Propriétés de la case.
  * @param props.nom - Nom de la valeur, celui du contrat de l'API.
  * @param props.libelle - Texte à côté de la case.
+ * @param props.aide - Précision sous la case.
  * @param props.cochee - Vrai si elle est cochée au départ.
  * @returns La case.
  * @example
@@ -670,14 +671,17 @@ export function PlusieursChoix({
 export function Coche({
   nom,
   libelle,
+  aide,
   cochee = false,
 }: {
   nom: string;
   libelle: string;
+  aide?: string;
   cochee?: boolean | undefined;
 }) {
   const id = useId();
   const refus = useRefus(nom);
+  const precisions = [refus && `${id}-refus`, aide && `${id}-aide`].filter(Boolean).join(" ");
   return (
     <div className="flex flex-col gap-1.5">
       <label className="flex items-start gap-2 text-sm font-medium">
@@ -686,14 +690,19 @@ export function Coche({
           name={nom}
           defaultChecked={cochee}
           aria-invalid={refus !== undefined}
-          aria-describedby={refus && id}
+          aria-describedby={precisions || undefined}
           className="mt-0.5 size-4 shrink-0 accent-primary"
         />
         <span className="min-w-0 wrap-anywhere">{libelle}</span>
       </label>
       {refus && (
-        <p id={id} className="text-sm text-destructive">
+        <p id={`${id}-refus`} className="text-sm text-destructive">
           {refus.message}
+        </p>
+      )}
+      {aide && (
+        <p id={`${id}-aide`} className="text-sm text-muted-foreground">
+          {aide}
         </p>
       )}
     </div>

@@ -37,6 +37,7 @@ async function ouvrir() {
         <ChampPersonne
           nom="mecanicien"
           libelle="Mécanicien"
+          aide="Celui qui répond au client."
           valeur={["k1", "Koffi (compte désactivé)"]}
           required
         />
@@ -51,6 +52,7 @@ it("garde la personne d'avant, puis en choisit une autre par son nom", async () 
   expect(champ.value).toBe("Koffi (compte désactivé)");
   // Aucun droit de plus à demander : le champ se change.
   expect(champ.readOnly).toBe(false);
+  expect(screen.getByText("Celui qui répond au client.")).toBeDefined();
   await cliquer("Enregistrer");
   proposer(ADRESSE, "", [MOUSSA]);
   await choisirLien("Mécanicien", "Moussa");

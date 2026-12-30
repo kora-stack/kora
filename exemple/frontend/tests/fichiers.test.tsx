@@ -68,7 +68,13 @@ function Facture({ valeur }: { valeur?: FichierJoint[] }) {
         effacer();
       }}
     >
-      <ChampFichiers nom="scan" libelle="Scan" adresse={ADRESSE} valeur={valeur} />
+      <ChampFichiers
+        nom="scan"
+        libelle="Scan"
+        aide="Les deux côtés de la facture."
+        adresse={ADRESSE}
+        valeur={valeur}
+      />
     </Formulaire>
   );
 }
@@ -115,9 +121,37 @@ describe("un champ de fichiers", () => {
     });
   });
 
+  it("dit son aide, puis ce qu'il accepte, à qui voit la page comme à qui l'écoute", async () => {
+    essai.reponses[`GET ${ADRESSE}`] = json({
+      taille: 5_242_880,
+      nombre: 1,
+      genres: [
+        ...REGLES.genres,
+        { nom: "image PNG", mime: "image/png", extensions: [".png"] },
+        { nom: "image WebP", mime: "image/webp", extensions: [".webp"] },
+      ],
+    });
+    await ouvrir();
+    await screen.findByText("PDF ou photo, 5 Mo au plus.");
+    const lus = screen.getByLabelText(/^Scan/).getAttribute("aria-describedby") ?? "";
+    expect(lus.split(" ").map((id) => document.getElementById(id)?.textContent)).toEqual([
+      "Les deux côtés de la facture.",
+      `PDF ou photo, ${montrerTaille(5_242_880)} au plus.`,
+    ]);
+  });
+
+  it("commence par une majuscule, même pour des photos seules", async () => {
+    essai.reponses[`GET ${ADRESSE}`] = json({
+      ...REGLES,
+      genres: [{ nom: "image JPEG", mime: "image/jpeg", extensions: [".jpg"] }],
+    });
+    await ouvrir();
+    await screen.findByText(/^Image JPEG, 2 Mo au plus par fichier, 3 fichiers au plus\.$/);
+  });
+
   it("dit ce qu'il accepte, et ne propose jamais le HEIC à l'iPhone", async () => {
     await ouvrir();
-    await screen.findByText("PDF, image JPEG. 2 Mo au plus par fichier.");
+    await screen.findByText("PDF ou image JPEG, 2 Mo au plus par fichier, 3 fichiers au plus.");
     const champ = screen.getByLabelText(/^Scan/);
     expect(champ.getAttribute("accept")).toBe("application/pdf,.pdf,image/jpeg,.jpg,.jpeg");
     expect(screen.getByLabelText("Prendre une photo").getAttribute("capture")).toBe("environment");

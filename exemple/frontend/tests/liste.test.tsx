@@ -760,12 +760,23 @@ describe("Coche", () => {
           return Promise.reject(new ErreurApi("Non.", probleme));
         }}
       >
-        <Coche nom="payee" libelle="Payée" cochee />
+        <Coche nom="payee" libelle="Payée" aide="Une fois l'argent reçu." cochee />
       </Formulaire>,
     );
     const coche = screen.getByLabelText<HTMLInputElement>("Payée");
+    /**
+     * Donne ce qu'un lecteur d'écran lit après le nom de la case.
+     *
+     * @returns Les phrases.
+     */
+    const lus = () =>
+      (coche.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent);
+    expect(lus()).toEqual(["Une fois l'argent reçu."]);
     await cliquer("Enregistrer");
     expect(await screen.findByText("Pas encore.")).toBeDefined();
+    expect(lus()).toEqual(["Pas encore.", "Une fois l'argent reçu."]);
     // Le curseur bouge juste après l'affichage du refus.
     await waitFor(() => {
       expect(document.activeElement).toBe(coche);

@@ -410,6 +410,28 @@ def test_supprimer_un_element_ne_demande_pas_le_droit_du_champ(
     assert chef.get(adresse).status_code == 404
 
 
+def test_baisser_le_nombre_ne_bloque_pas_ce_qui_est_deja_joint(
+    chef: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    un, deux, trois = (envoyer(chef, "contrat", f"{n}.pdf").json()["id"] for n in range(3))
+    bail = chef.post(ADRESSE, json={"photo": [], "contrat": [un, deux]}).json()
+    adresse = f"{ADRESSE}/{bail['id']}"
+    monkeypatch.setitem(FICHIERS, "contrat", Champ(f"{TABLE}.contrat", nombre=1))
+    # La page renvoie toute la fiche : corriger autre chose ne demande pas de retirer un fichier.
+    for garde in ([un, deux], [deux, un]):
+        reponse = chef.put(adresse, json={"photo": [], "contrat": garde})
+        assert (reponse.status_code, reponse.json()["contrat"]) == (200, garde), reponse.text
+    for trop in ([un, deux, trois], [un, trois]):
+        refus = chef.put(adresse, json={"photo": [], "contrat": trop})
+        assert refus.json()["erreurs"] == [
+            {"champ": "body.contrat", "message": "1 fichier au plus."}
+        ]
+    # Une fiche neuve suit la nouvelle limite.
+    quatre = [envoyer(chef, "contrat", f"n{n}.pdf").json()["id"] for n in range(2)]
+    assert chef.post(ADRESSE, json={"photo": [], "contrat": quatre}).status_code == 422
+    assert chef.put(adresse, json={"photo": [], "contrat": [deux]}).json()["contrat"] == [deux]
+
+
 def test_l_application_joint_elle_meme_un_fichier_reserve(chef: TestClient, scene: Scene) -> None:
     bail = signer(chef)
 

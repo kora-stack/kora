@@ -250,7 +250,8 @@ def _differente(forme: Mapping[str, Any], numero: int) -> int | str:
         "date": jour,
         "date-time-local": f"{jour}T08:00",
         "decimal": f"{numero}.5",
-        "telephone": f"07{numero:08}",
+        # Avec l'indicatif, il convient aussi à un champ qui a un autre pays.
+        "telephone": f"+22507{numero:08}",
         "email": f"awa{numero}@exemple.ci",
         "web": f"https://exemple.ci/{numero}",
     }

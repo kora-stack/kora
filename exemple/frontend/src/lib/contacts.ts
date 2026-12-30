@@ -82,25 +82,154 @@ function longueur(texte: string): number {
   return Array.from(texte).length;
 }
 
+/** Ce qu'il faut savoir des numéros d'un pays. */
+interface Pays {
+  /** Ce qui se compose après le « + ». */
+  readonly indicatif: string;
+  /**
+   * Taille de chaque groupe de chiffres, comme on les lit dans le pays. Leur somme est le nombre de
+   * chiffres : une ligne par longueur permise.
+   */
+  readonly groupes: readonly (readonly number[])[];
+  /** Un numéro qui n'est à personne, tel qu'on l'écrit dans le pays. */
+  readonly exemple: string;
+  /** Vrai si un 0 s'écrit devant dans le pays, et disparaît après l'indicatif. */
+  readonly zero?: true;
+}
+
+const PAR_DEUX = [2, 2, 2, 2] as const;
+
 /**
- * Lit un numéro de téléphone, sans changer la façon dont il est écrit.
+ * La règle de chaque pays, la même que dans l'API. Seule la longueur est contrôlée : un opérateur
+ * reçoit de nouveaux débuts de numéro. Pour ajouter un pays, écrivez sa ligne dans les deux.
+ */
+export const PAYS = {
+  BF: { indicatif: "226", groupes: [PAR_DEUX], exemple: "70 00 00 00" },
+  BJ: { indicatif: "229", groupes: [[2, ...PAR_DEUX]], exemple: "01 00 00 00 00" },
+  CI: { indicatif: "225", groupes: [[2, ...PAR_DEUX]], exemple: "07 00 00 00 00" },
+  CM: { indicatif: "237", groupes: [[1, ...PAR_DEUX]], exemple: "6 00 00 00 00" },
+  FR: { indicatif: "33", groupes: [[1, ...PAR_DEUX]], exemple: "06 39 98 00 00", zero: true },
+  GH: { indicatif: "233", groupes: [[2, 3, 4]], exemple: "010 000 0000", zero: true },
+  GN: { indicatif: "224", groupes: [[3, 2, 2, 2], PAR_DEUX], exemple: "620 00 00 00" },
+  GW: { indicatif: "245", groupes: [[3, 3, 3]], exemple: "950 000 000" },
+  ML: { indicatif: "223", groupes: [PAR_DEUX], exemple: "70 00 00 00" },
+  NE: { indicatif: "227", groupes: [PAR_DEUX], exemple: "90 00 00 00" },
+  SN: { indicatif: "221", groupes: [[2, 3, 2, 2]], exemple: "77 000 00 00" },
+  TG: { indicatif: "228", groupes: [PAR_DEUX], exemple: "90 00 00 00" },
+} as const satisfies Record<string, Pays>;
+
+/** Pays dont Kora connaît la règle, en deux lettres. */
+export type CodePays = keyof typeof PAYS;
+
+/**
+ * Additionne la taille des groupes d'un numéro.
+ *
+ * @param groupes - Leurs tailles.
+ * @returns Le nombre de chiffres.
+ */
+function compter(groupes: readonly number[]): number {
+  return groupes.reduce((somme, taille) => somme + taille, 0);
+}
+
+/**
+ * Lit un numéro de téléphone.
  *
  * @param texte - Ce qui a été saisi.
+ * @param code - Pays du champ, comme « CI ». Un numéro n'a alors qu'une écriture, avec son
+ * indicatif, et doit avoir le nombre de chiffres du pays. Un numéro étranger passe avec son « + ».
+ * Sans pays, le numéro garde la façon dont il est écrit.
  * @returns Le numéro, une seule espace entre deux groupes, ou `null` si ce n'en est pas un.
  * @example
  * ```ts
  * lireTelephone(" +225 07  00 00 00 00 "); // « +225 07 00 00 00 00 »
+ * lireTelephone("07.00.00.00.00", "CI"); // « +225 07 00 00 00 00 »
+ * lireTelephone("07 00 00 00", "CI"); // null : il manque deux chiffres
  * ```
  */
-export function lireTelephone(texte: string): string | null {
+export function lireTelephone(texte: string, code?: CodePays): string | null {
   const numero = nettoyer(texte).replaceAll(/\s+/g, " ");
-  const chiffres = numero.replaceAll(/\D/g, "").length;
-  const convient =
-    /^\(?\+?[0-9 .()-]+$/.test(numero) &&
-    chiffres >= 6 &&
-    chiffres <= 15 &&
-    longueur(numero) <= LONGUEURS.telephone;
-  return convient ? numero : null;
+  if (!/^\(?\+?[0-9 .()-]+$/.test(numero) || longueur(numero) > LONGUEURS.telephone) return null;
+  if (code !== undefined) return lireDansUnPays(numero, PAYS[code]);
+  return bonCompte(numero.replaceAll(/\D/g, "").length) ? numero : null;
+}
+
+/**
+ * Dit si un numéro de n'importe quel pays peut avoir ce nombre de chiffres.
+ *
+ * @param chiffres - Leur nombre.
+ * @returns Vrai de 6, ceux d'un petit pays, à 15, ceux d'un numéro international.
+ */
+function bonCompte(chiffres: number): boolean {
+  return chiffres >= 6 && chiffres <= 15;
+}
+
+/**
+ * Écrit un numéro de la seule façon que le champ garde.
+ *
+ * @param numero - Des chiffres et les signes permis entre eux.
+ * @param pays - Le pays du champ.
+ * @returns Le numéro avec son indicatif, ou `null` si le compte des chiffres n'est pas bon.
+ */
+function lireDansUnPays(numero: string, pays: Pays): string | null {
+  let chiffres = numero.replaceAll(/\D/g, "");
+  let reste = numero;
+  if (!numero.includes("+")) {
+    // D'abord le numéro du pays : dix chiffres qui commencent par 00 en sont peut-être un.
+    const ici = grouperParPays(chiffres, pays, pays.zero ?? false);
+    if (ici !== null) return ici;
+    if (!chiffres.startsWith("00")) {
+      // « 225 07 00 00 00 00 » : le + est oublié, mais le compte est exact.
+      return chiffres.startsWith(pays.indicatif)
+        ? grouperParPays(chiffres.slice(pays.indicatif.length), pays)
+        : null;
+    }
+    chiffres = chiffres.slice(2);
+    reste = numero.replace(/^\D*0\D*0/, "");
+  }
+  const connu = Object.values<Pays>(PAYS).find(({ indicatif }) => chiffres.startsWith(indicatif));
+  if (connu) return grouperParPays(chiffres.slice(connu.indicatif.length), connu);
+  // Le « (0) » de « +44 (0)20 » se lit, mais ne se compose pas depuis l'étranger.
+  const groupes = reste.replace("(0)", " ").match(/\d+/g) ?? [];
+  if (chiffres.startsWith("0") || !bonCompte(groupes.join("").length)) return null;
+  return `+${groupes.join(" ")}`;
+}
+
+/**
+ * Écrit un numéro d'un pays connu, avec son indicatif et ses groupes.
+ *
+ * @param chiffres - Ses chiffres, sans l'indicatif.
+ * @param pays - Son pays.
+ * @param avecZero - Vrai si le 0 du pays doit être là, faux s'il n'existe pas. Sans rien, il peut
+ * être là ou non : « +33 (0)6 » et « +33 6 » se lisent tous deux.
+ * @returns Le numéro, ou `null` si le compte des chiffres n'est pas bon.
+ */
+function grouperParPays(
+  chiffres: string,
+  pays: Pays,
+  avecZero = (pays.zero ?? false) && chiffres.startsWith("0"),
+): string | null {
+  if (avecZero && !chiffres.startsWith("0")) return null;
+  const suite = avecZero ? chiffres.slice(1) : chiffres;
+  // « 0033 6 12 34 5 » : un numéro international trop court, et non un numéro du pays.
+  if (avecZero && suite.startsWith("0")) return null;
+  const groupes = pays.groupes.find((tailles) => compter(tailles) === suite.length);
+  if (!groupes) return null;
+  let place = 0;
+  const ecrits = groupes.map((taille) => suite.slice(place, (place += taille)));
+  return [`+${pays.indicatif}`, ...ecrits].join(" ");
+}
+
+/**
+ * Dit à une personne comment écrire un numéro.
+ *
+ * @param code - Pays du champ, s'il en a un.
+ * @returns La phrase à montrer sous le champ, la même que celle de l'API.
+ */
+export function direLeTelephone(code?: CodePays): string {
+  if (code === undefined) return "Écrivez un numéro de téléphone, comme +225 07 00 00 00 00.";
+  const { groupes, exemple, zero }: Pays = PAYS[code];
+  const combien = groupes.map((tailles) => String(compter(tailles) + (zero ? 1 : 0))).join(" ou ");
+  return `Écrivez les ${combien} chiffres du numéro, comme ${exemple}, ou un numéro étranger avec son +.`;
 }
 
 /**

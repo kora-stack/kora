@@ -239,6 +239,105 @@ async def test_le_nom_reste_en_tete_quand_un_champ_s_ajoute(patients: Adresses) 
     assert lire(patients, acme, f"select kora_recherche from {TABLE}") == [("t\nn\nv",)]  # noqa: S608
 
 
+@pytest.mark.anyio
+async def test_un_numero_se_trouve_sans_ses_espaces_ni_ses_signes(patients: Adresses) -> None:
+    acme = creer_client(patients, "acme")
+    jouer(patients, lambda: chercher_dans(TABLE, "note", sans_signes=["note"]))
+    async with ouverte(patients.application) as base:
+        async with base.session(acme) as session:
+            session.add_all(
+                [
+                    Patient(nom="Awa", note="+225 07 00 12 34 56"),
+                    Patient(nom="Paul", note="+33 6 12 34 56 78"),
+                    Patient(nom="Kofi", note="+233 24 123 4567"),
+                    Patient(nom="Issa", note="+225 07 22 44 55 66"),
+                    Patient(nom="Bureau", note="+225 27 22 44 55 66"),
+                    Patient(nom="Garage 12", note="AA-123-BB"),
+                    Patient(nom="Sans rien", ville="1203"),
+                ]
+            )
+        for recherche, attendus in {
+            "0700123456": ["Awa"],
+            "07.00.12.34.56": ["Awa"],
+            "07 00 12 34 56": ["Awa"],
+            "0700 123456": ["Awa"],
+            "awa 0700-12-34-56": ["Awa"],
+            "00225 0700123456": ["Awa"],
+            "(+225) 07.00.12.34.56": ["Awa"],
+            "\u202d+2250700123456\u202c": ["Awa"],
+            "07\u201100\u201112\u201134\u201156": ["Awa"],
+            "0700123457": [],
+            "paul 0700123456": [],
+            # Le 0 du pays n'est pas gardé après l'indicatif.
+            "06 12 34 56 78": ["Paul"],
+            "0612345678": ["Paul"],
+            # Dès les premiers chiffres, pendant que la personne écrit.
+            "06": ["Paul"],
+            "0612": ["Paul"],
+            "06 12": ["Paul"],
+            "06.12": ["Paul"],
+            "06 12 34": ["Paul"],
+            "061234": ["Paul"],
+            "+33612": ["Paul"],
+            "0033612": ["Paul"],
+            "0033 6 12": ["Paul"],
+            "024 123": ["Kofi"],
+            "0241234567": ["Kofi"],
+            # 07 et 27 ne diffèrent que par leur début : un numéro complet n'en trouve qu'un.
+            "0722445566": ["Issa"],
+            "07 22 44 55 66": ["Issa"],
+            "2722445566": ["Bureau"],
+            "+33 (0)6 12 34 56 78": ["Paul"],
+            "aa123bb": ["Garage 12"],
+            "AA 123 BB": ["Garage 12"],
+            "aa/123/bb 12": ["Garage 12"],
+            "aa-124-bb": [],
+            # Trop court pour un numéro : ce sont deux mots.
+            "12 03": ["Sans rien"],
+            "12-03": [],
+            "000000": [],
+        }.items():
+            assert await trouver(base, acme, recherche) == attendus, recherche
+
+
+@pytest.mark.anyio
+async def test_sans_signes_suit_les_autres_changements(patients: Adresses) -> None:
+    acme = creer_client(patients, "acme")
+    async with ouverte(patients.application) as base, base.session(acme) as session:
+        session.add(Patient(nom="Awa", ville="B-1", note="C-2"))
+    garde = f"select kora_recherche from {TABLE}"  # noqa: S608
+
+    def renommer() -> None:
+        """Donne à la colonne un nom qu'il faut écrire entre guillemets."""
+        op.alter_column(TABLE, "note", new_column_name="order")
+
+    jouer(patients, lambda: chercher_dans(TABLE, "note", sans_signes=["note"]))
+    assert lire(patients, acme, garde) == [("awa\nb-1\nc-2\nc2",)]
+    # Une migration d'après, qui ne sait rien de ce réglage, ne le perd pas.
+    jouer(patients, renommer, lambda: ne_plus_chercher_dans(TABLE, "ville"))
+    assert lire(patients, acme, garde) == [("awa\nc-2\nc2",)]
+    jouer(patients, lambda: chercher_dans(TABLE, "ville", sans_signes=["ville"]))
+    assert lire(patients, acme, garde) == [("awa\nc-2\nb-1\nc2\nb1",)]
+    jouer(patients, lambda: ne_plus_chercher_dans(TABLE, "order"))
+    assert lire(patients, acme, garde) == [("awa\nb-1\nb1",)]
+
+
+def test_sans_signes_ne_vaut_que_pour_un_champ_cherche(patients: Adresses) -> None:
+    with pytest.raises(ValueError, match="« vile »"):
+        jouer(patients, lambda: chercher_dans(TABLE, "note", sans_signes=["vile"]))
+
+
+@pytest.mark.anyio
+async def test_le_plus_d_un_numero_est_garde_mais_pas_celui_d_un_code(patients: Adresses) -> None:
+    acme = creer_client(patients, "acme")
+    async with ouverte(patients.application) as base, base.session(acme) as session:
+        session.add(Patient(nom="+225 07", note="C+12"))
+    jouer(patients, lambda: ne_plus_chercher_dans(TABLE, "nom", "ville"))
+    jouer(patients, lambda: chercher_dans(TABLE, "nom", "note", sans_signes=["nom", "note"]))
+    garde = f"select kora_recherche from {TABLE}"  # noqa: S608
+    assert lire(patients, acme, garde) == [("+225 07\nc+12\n+22507\nc12",)]
+
+
 def test_retirer_une_colonne_ou_l_on_cherchait(patients: Adresses) -> None:
     def retirer() -> None:
         """Retire un champ, comme le « downgrade » de la migration qui l'a ajouté."""

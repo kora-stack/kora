@@ -29,6 +29,8 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - `proxy.logiciel` et `proxy.port` disent derrière quel serveur web est une installation, et sur quel port de `127.0.0.1`. Ils se lisent avec `config get`, et seule la commande `proxy` les change. Une version fabriquée avec un Kora plus ancien ne les connaît pas : lancez `proxy retirer` avant d'y revenir.
 - Si un autre programme a pris le port que le serveur web connaît, l'application ne démarre pas et le dit comme une urgence : il recevrait les mots de passe à sa place. `doctor` le dit en premier, et `kora-wrapper proxy` répare.
 - Le message « port déjà pris » nomme le programme qui tient le port. Si c'est un serveur web, il propose de le partager.
+- Un téléphone peut avoir un pays : `Mobile:telephone:pays=CI`, ou `mobile telephone [pays: 'CI']` dans un schéma. La page, l'API et l'import comptent alors les chiffres, et le numéro n'est gardé que d'une façon, avec son indicatif : une valeur unique reconnaît le même, écrit avec ou sans `+225`. Un numéro étranger passe avec son `+`. Douze pays : BF, BJ, CI, CM, FR, GH, GN, GW, ML, NE, SN et TG. Sans pays, rien ne change.
+- `chercher_dans(…, sans_signes=[…])`, dans une migration, fait trouver une valeur sans ses espaces ni ses signes. Un téléphone qui a un pays s'en sert.
 - `kora-wrapper doctor` prévient d'une version retirée, et dit si une plus récente attend. `status` montre la version installée, son canal et la dernière recherche.
 
 ### Corrigé

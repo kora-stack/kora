@@ -8,6 +8,8 @@ import type { ErreurDeChamp, Suivi } from "@/contrats/commun";
 import { ErreurApi } from "@/lib/api";
 import { nomDeLaCase } from "@/lib/cases";
 import {
+  type CodePays,
+  direLeTelephone,
   estEfface,
   estInvisible,
   estTropLong,
@@ -77,6 +79,26 @@ class Borne<Genre extends Chiffres> {
   }
 }
 
+/** Les genres de champs qui sont des téléphones. */
+type Telephones = Extract<keyof Genres, `telephone${"" | "?"}`>;
+
+/** Un téléphone qui a un pays. {@link duPays} en fait. */
+class DuPays<Genre extends Telephones> {
+  readonly genre: Genre;
+  readonly pays: CodePays;
+
+  /**
+   * Garde ce que l'on attend du numéro.
+   *
+   * @param genre - Son genre.
+   * @param pays - Son pays, comme « CI ».
+   */
+  constructor(genre: Genre, pays: CodePays) {
+    this.genre = genre;
+    this.pays = pays;
+  }
+}
+
 /** Des cases où cocher plusieurs choix. {@link plusieurs} en fait. */
 class Plusieurs<Liste extends Noms, Vide extends boolean> {
   readonly liste: Liste;
@@ -96,7 +118,12 @@ class Plusieurs<Liste extends Noms, Vide extends boolean> {
 
 /** Ce que l'on attend d'un champ simple : son genre, ou la liste où il se choisit. */
 type Simple =
-  keyof Genres | Borne<Chiffres> | Plusieurs<Noms, boolean> | Noms | readonly [Noms, "?"];
+  | keyof Genres
+  | Borne<Chiffres>
+  | DuPays<Telephones>
+  | Plusieurs<Noms, boolean>
+  | Noms
+  | readonly [Noms, "?"];
 
 /** Les champs de chaque ligne d'un `ChampLignes`. {@link lignes} en fait. */
 class Lignes<Forme extends Record<string, Simple>> {
@@ -119,15 +146,18 @@ type Attendu = Simple | Lignes<Record<string, Simple>>;
 type Lu<Champ extends Attendu> =
   Champ extends Lignes<infer Forme>
     ? ({ id: string | null } & { -readonly [Nom in keyof Forme]: Lu<Forme[Nom]> })[]
-    : Champ extends Borne<infer Genre>
+    : // Une branche par classe : « Borne<infer Genre> | DuPays<infer Genre> » ne reconnaît ni l'une ni l'autre.
+      Champ extends Borne<infer Genre>
       ? Genres[Genre]
-      : Champ extends Plusieurs<infer Liste, infer Vide>
-        ? (keyof Liste)[] | (Vide extends true ? null : never)
-        : Champ extends keyof Genres
-          ? Genres[Champ]
-          : Champ extends readonly [infer Liste, "?"]
-            ? keyof Liste | null
-            : keyof Champ;
+      : Champ extends DuPays<infer Genre>
+        ? Genres[Genre]
+        : Champ extends Plusieurs<infer Liste, infer Vide>
+          ? (keyof Liste)[] | (Vide extends true ? null : never)
+          : Champ extends keyof Genres
+            ? Genres[Champ]
+            : Champ extends readonly [infer Liste, "?"]
+              ? keyof Liste | null
+              : keyof Champ;
 
 /** Une valeur lue, ou la raison de la refuser. */
 type Lecture = { valeur: string | number | boolean | string[] | null } | { raison: string };
@@ -164,6 +194,28 @@ export function lignes<const Forme extends Record<string, Simple>>(forme: Forme)
  */
 export function borne<const Genre extends Chiffres>(genre: Genre, limites: Limites): Borne<Genre> {
   return new Borne(genre, limites);
+}
+
+/**
+ * Donne un pays à un téléphone que lit {@link lireSaisie}.
+ *
+ * Le nombre de chiffres est alors contrôlé, et le numéro n'a qu'une écriture, avec son indicatif.
+ * L'API fait la même chose : ici, la personne l'apprend avant d'envoyer.
+ *
+ * @typeParam Genre - Le genre du champ.
+ * @param genre - « telephone », avec « ? » s'il peut rester vide.
+ * @param pays - Le pays, en deux lettres. `PAYS`, dans `lib/contacts`, a ceux que Kora connaît.
+ * @returns Le genre du champ.
+ * @example
+ * ```ts
+ * lireSaisie(valeurs, { mobile: duPays("telephone", "CI") });
+ * ```
+ */
+export function duPays<const Genre extends Telephones>(
+  genre: Genre,
+  pays: CodePays,
+): DuPays<Genre> {
+  return new DuPays(genre, pays);
 }
 
 /**
@@ -254,15 +306,17 @@ function lireLaForme(
     const lecture =
       attendu instanceof Borne
         ? lireEntreBornes(texte, attendu)
-        : attendu instanceof Plusieurs
-          ? lireLesCases(champ, valeurs, attendu)
-          : typeof attendu !== "string"
-            ? lireChoix(texte, attendu)
-            : attendu === "lien" || attendu === "lien?"
-              ? lireLien(texte, valeurs[nomDuLien(champ)] ?? "", attendu)
-              : attendu === "fichiers"
-                ? lireLesFichiers(champ, valeurs)
-                : lireChamp(texte, attendu);
+        : attendu instanceof DuPays
+          ? lireChamp(texte, attendu.genre, attendu.pays)
+          : attendu instanceof Plusieurs
+            ? lireLesCases(champ, valeurs, attendu)
+            : typeof attendu !== "string"
+              ? lireChoix(texte, attendu)
+              : attendu === "lien" || attendu === "lien?"
+                ? lireLien(texte, valeurs[nomDuLien(champ)] ?? "", attendu)
+                : attendu === "fichiers"
+                  ? lireLesFichiers(champ, valeurs)
+                  : lireChamp(texte, attendu);
     if ("raison" in lecture) erreurs.push({ champ: `body.${champ}`, message: lecture.raison });
     else lues[nom] = lecture.valeur;
   }
@@ -414,11 +468,13 @@ const CONTACT = /^(telephone|email|web)\??$/;
  *
  * @param texte - Ce que la personne a rempli.
  * @param genre - Son genre.
+ * @param pays - Pays d'un téléphone, s'il en a un.
  * @returns La valeur, ou la raison de la refuser.
  */
 function lireChamp(
   texte: string,
   genre: Exclude<keyof Genres, "lien" | "lien?" | "fichiers">,
+  pays?: CodePays,
 ): Lecture {
   // Le navigateur n'envoie rien d'une case vide.
   if (genre === "oui-non") return { valeur: texte !== "" };
@@ -473,11 +529,7 @@ function lireChamp(
       return { valeur: nombre.slice(0, 16) };
     case "telephone":
     case "telephone?":
-      return (
-        garde(lireTelephone(texte)) ?? {
-          raison: "Écrivez un numéro de téléphone, comme +225 07 00 00 00 00.",
-        }
-      );
+      return garde(lireTelephone(texte, pays)) ?? { raison: direLeTelephone(pays) };
     case "email":
     case "email?":
       return (

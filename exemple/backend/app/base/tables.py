@@ -18,7 +18,7 @@ Example:
 
 import hashlib
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 import sqlalchemy as sa
 from alembic import op
@@ -652,7 +652,7 @@ def ne_plus_rendre_unique(table: str, colonne: str) -> None:
     op.drop_index(index_unique(table, colonne), table)
 
 
-def chercher_dans(table: str, *colonnes: str) -> None:
+def chercher_dans(table: str, *colonnes: str, sans_signes: Collection[str] = ()) -> None:
     """Fait trouver une ligne par ces champs de texte, sans tenir compte des accents.
 
     À appeler dans une migration, une fois les colonnes créées. PostgreSQL garde alors leur texte,
@@ -669,10 +669,13 @@ def chercher_dans(table: str, *colonnes: str) -> None:
     Args:
         table: Nom de la table.
         *colonnes: Noms des colonnes de texte. Elles s'ajoutent à celles où l'on cherchait déjà.
+        sans_signes: Celles qui se trouvent aussi sans leurs espaces ni leurs signes, comme un
+            téléphone qui a un pays : « 0700000000 » trouve « +225 07 00 00 00 00 ». Elles sont
+            aussi dans « colonnes ».
 
     Raises:
-        ValueError: L'un de ces champs est réservé à un droit. Le trouver par sa valeur la dirait à
-            qui ne peut pas la voir.
+        ValueError: L'un de ces champs est réservé à un droit : le trouver par sa valeur la dirait à
+            qui ne peut pas la voir. Ou un nom de « sans_signes » n'est pas dans « colonnes ».
 
     Example:
         Un champ où l'on cherche, ajouté à un module qui existe::
@@ -686,9 +689,19 @@ def chercher_dans(table: str, *colonnes: str) -> None:
                 ne_plus_chercher_dans("factures", "objet")
                 op.drop_column("factures", "objet")
     """
+    for nom in sans_signes:
+        if nom not in colonnes:
+            raise ValueError(
+                f"« {nom} » est dans sans_signes, mais pas parmi les champs à chercher"
+            )
     reserves = op.get_bind().scalars(_RESERVES, {"table": citer(table)})
     _refuser_un_champ_reserve({nom.removeprefix("kora_reserver_") for nom in reserves}, [*colonnes])
-    _tenir_la_recherche(table, [*dict.fromkeys([*_cherchees(table), *colonnes])])
+    deja, colles = _cherchees(table), _cherchees_sans_signes(table)
+    _tenir_la_recherche(
+        table,
+        [*dict.fromkeys([*deja, *colonnes])],
+        [*dict.fromkeys([*colles, *sans_signes])],
+    )
 
 
 def ne_plus_chercher_dans(table: str, *colonnes: str) -> None:
@@ -701,7 +714,11 @@ def ne_plus_chercher_dans(table: str, *colonnes: str) -> None:
         table: Nom de la table.
         *colonnes: Noms des colonnes. Les autres se cherchent toujours.
     """
-    _tenir_la_recherche(table, [c for c in _cherchees(table) if c not in colonnes])
+    _tenir_la_recherche(
+        table,
+        [c for c in _cherchees(table) if c not in colonnes],
+        [c for c in _cherchees_sans_signes(table) if c not in colonnes],
+    )
 
 
 def _cherchees(table: str) -> list[str]:
@@ -723,6 +740,25 @@ def _cherchees(table: str) -> list[str]:
     return sorted(places, key=lambda nom: places[nom])
 
 
+def _cherchees_sans_signes(table: str) -> list[str]:
+    """Lit dans la base les colonnes qui se cherchent aussi sans leurs signes.
+
+    Args:
+        table: Nom de la table.
+
+    Returns:
+        Leurs noms, dans l'ordre où la recherche les garde.
+    """
+    lues = op.get_bind().execute(_CHERCHEES, {"table": citer(table), "recherche": RECHERCHE})
+    places: dict[str, int] = {}
+    for nom, cite, calcul in lues:
+        # PostgreSQL réécrit le calcul à sa façon : des parenthèses ou un type en plus.
+        place = re.search(rf'regexp_replace\(+COALESCE\({re.escape(cite)}(?![\w"])', calcul)
+        if place is not None:
+            places[nom] = place.start()
+    return sorted(places, key=lambda nom: places[nom])
+
+
 def _refuser_un_champ_reserve(reserves: set[str], cherches: list[str]) -> None:
     """Refuse qu'un champ soit réservé et cherché à la fois.
 
@@ -741,12 +777,13 @@ def _refuser_un_champ_reserve(reserves: set[str], cherches: list[str]) -> None:
             )
 
 
-def _tenir_la_recherche(table: str, colonnes: list[str]) -> None:
+def _tenir_la_recherche(table: str, colonnes: list[str], sans_signes: list[str]) -> None:
     """Refait la colonne « kora_recherche » d'une table.
 
     Args:
         table: Nom de la table.
         colonnes: Colonnes où chercher. Aucune : la colonne s'en va.
+        sans_signes: Celles qui se cherchent aussi sans espace ni signe.
     """
     # Créée ici, comme « kora_suivre » : à jour quel que soit le numéro de la migration.
     op.execute(_SANS_ACCENT)
@@ -754,7 +791,14 @@ def _tenir_la_recherche(table: str, colonnes: list[str]) -> None:
     if not colonnes:
         return
     # Un retour à la ligne entre deux champs : un mot ne peut pas être à cheval sur les deux.
-    texte = " || E'\\n' || ".join(f"coalesce({citer(colonne)}, '')" for colonne in colonnes)
+    lignes = [f"coalesce({citer(colonne)}, '')" for colonne in colonnes]
+    # À la fin : la première ligne reste ce qui nomme l'élément. Le « + » du début reste : après
+    # lui vient l'indicatif, et la recherche s'en sert pour retrouver « 06 » dans « +33 6 ».
+    lignes += [
+        rf"regexp_replace(coalesce({citer(colonne)}, ''), '(^\+)|[^0-9A-Za-z]', '\1', 'g')"
+        for colonne in sans_signes
+    ]
+    texte = " || E'\\n' || ".join(lignes)
     op.execute(
         f"alter table {citer(table)} add column {RECHERCHE} text not null "
         f"generated always as (public.kora_sans_accent({texte})) stored"

@@ -7,6 +7,7 @@ from typing import cast
 
 import pytest
 
+from app.contacts import PAYS, CodePays, lire_un_telephone
 from outils.exemples import Champ, Tirage
 
 JOUR = datetime.date(2026, 12, 26)
@@ -287,6 +288,17 @@ def test_une_heure_est_celle_d_un_lieu_ouvert() -> None:
         jour, _, heure = str(valeur).partition("T")
         assert JOUR - datetime.timedelta(days=90) <= datetime.date.fromisoformat(jour) <= JOUR
         assert re.fullmatch(r"[0-9]{2}:[0-9]{2}", heure)
+
+
+@pytest.mark.parametrize("pays", PAYS)
+def test_un_telephone_suit_la_regle_de_son_pays(pays: CodePays) -> None:
+    for unique in (False, True):
+        tirees = [
+            str(v) for v in valeurs(Champ("x", "Mobile", "telephone", unique=unique, pays=pays))
+        ]
+        # Déjà écrit comme l'API le garde : elle ne le change pas.
+        assert [lire_un_telephone(tiree, pays) for tiree in tirees] == tirees
+        assert not unique or len(set(tirees)) == len(tirees)
 
 
 @pytest.mark.parametrize(

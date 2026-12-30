@@ -6,7 +6,7 @@
 import pytest
 
 from app.base.tables import EFFACE
-from app.contacts import LONGUEURS, lire_un_email, lire_un_lien, lire_un_telephone
+from app.contacts import LONGUEURS, PAYS, CodePays, lire_un_email, lire_un_lien, lire_un_telephone
 from app.saisie import Controle, SaisieRefuseeError
 
 
@@ -36,6 +36,105 @@ def test_un_telephone_garde_son_ecriture(saisi: str, garde: str) -> None:
 )  # fmt: skip
 def test_ce_qui_n_est_pas_un_telephone(faux: str) -> None:
     assert lire_un_telephone(faux) is None
+
+
+@pytest.mark.parametrize(
+    ("pays", "saisi", "garde"),
+    [
+        ("CI", "0700000000", "+225 07 00 00 00 00"),
+        ("CI", "07.00-00 00 00", "+225 07 00 00 00 00"),
+        ("CI", "+2250700000000", "+225 07 00 00 00 00"),
+        ("CI", "(+225) 07 00 00 00 00", "+225 07 00 00 00 00"),
+        ("CI", "00225 07 00 00 00 00", "+225 07 00 00 00 00"),
+        ("CI", "0 0225 07 00 00 00 00", "+225 07 00 00 00 00"),
+        ("CI", "225 07 00 00 00 00", "+225 07 00 00 00 00"),
+        ("CI", "\u202d+225\u00a007\u202f00000000\u202c", "+225 07 00 00 00 00"),
+        # Dix chiffres : c'est d'abord un numéro du pays, même s'il commence par 00.
+        ("CI", "0022600000", "+225 00 22 60 00 00"),
+        ("SN", "770000000", "+221 77 000 00 00"),
+        ("BJ", "0190000000", "+229 01 90 00 00 00"),
+        ("GN", "620000000", "+224 620 00 00 00"),
+        ("GN", "30 24 00 00", "+224 30 24 00 00"),
+        # Le 0 du pays ne se compose pas après l'indicatif.
+        ("FR", "06 12 34 56 78", "+33 6 12 34 56 78"),
+        ("FR", "+33 6 12 34 56 78", "+33 6 12 34 56 78"),
+        ("FR", "+33 (0)6 12 34 56 78", "+33 6 12 34 56 78"),
+        ("FR", "0033 06 12 34 56 78", "+33 6 12 34 56 78"),
+        ("GH", "024 123 4567", "+233 24 123 4567"),
+        # Un numéro d'ailleurs garde ses groupes. Celui d'un pays connu reçoit les siens.
+        ("CI", "+44 (0)20-7946  0000", "+44 20 7946 0000"),
+        ("CI", "0044 20 7946 0000", "+44 20 7946 0000"),
+        ("CI", "+1 (202) 555.0100", "+1 202 555 0100"),
+        ("CI", "+33612345678", "+33 6 12 34 56 78"),
+        ("FR", "+2250700000000", "+225 07 00 00 00 00"),
+        ("CI", "00 123456789012345", "+123456789012345"),
+    ],
+)
+def test_avec_un_pays_un_numero_n_a_qu_une_ecriture(pays: CodePays, saisi: str, garde: str) -> None:
+    assert lire_un_telephone(saisi, pays) == garde
+    # Rouvrir la fiche et l'enregistrer ne change rien.
+    assert lire_un_telephone(garde, pays) == garde
+
+
+@pytest.mark.parametrize(
+    ("pays", "faux"),
+    [
+        ("CI", "07 00 00 00"),
+        ("CI", "07 00 00 00 00 0"),
+        ("CI", "+225 07 00 00 00"),
+        # Excel a mangé le zéro : le deviner pourrait appeler quelqu'un d'autre.
+        ("CI", "700000000"),
+        ("CI", "44 20 7946 0000"),
+        ("CI", "+0700000000"),
+        ("CI", "+00225 0700000000"),
+        ("CI", "+44 123"),
+        ("CI", "+1234567890123456"),
+        ("CI", "07 00 OO 00 00"),
+        ("FR", "612345678"),
+        ("FR", "0033612345"),
+        ("FR", "+33 00 12 34 56 78"),
+        ("FR", "0000000000"),
+        ("GH", "0023324123"),
+        ("FR", "+33 6 12 34 56"),
+        ("FR", "+225 07 00 00 00"),
+        ("GN", "6200000000"),
+    ],
+)
+def test_avec_un_pays_le_compte_des_chiffres_est_exact(pays: CodePays, faux: str) -> None:
+    assert lire_un_telephone(faux, pays) is None
+
+
+@pytest.mark.parametrize("pays", PAYS)
+def test_l_exemple_d_un_pays_suit_sa_regle(pays: CodePays) -> None:
+    exemple = PAYS[pays].exemple
+    garde = lire_un_telephone(exemple, pays)
+    assert garde is not None
+    assert garde.startswith(f"+{PAYS[pays].indicatif} ")
+    assert exemple.removeprefix("0") in garde
+
+
+@pytest.mark.parametrize(
+    ("pays", "raison"),
+    [
+        ("CI", "Écrivez les 10 chiffres du numéro, comme 07 00 00 00 00, "
+               "ou un numéro étranger avec son +."),
+        ("FR", "Écrivez les 10 chiffres du numéro, comme 06 39 98 00 00, "
+               "ou un numéro étranger avec son +."),
+        ("GN", "Écrivez les 9 ou 8 chiffres du numéro, comme 620 00 00 00, "
+               "ou un numéro étranger avec son +."),
+    ],
+)  # fmt: skip
+def test_le_controle_dit_combien_de_chiffres_ecrire(pays: CodePays, raison: str) -> None:
+    for methode in ("telephone", "telephone_facultatif"):
+        controle = Controle()
+        getattr(controle, methode)("mobile", "07 00", pays)
+        with pytest.raises(SaisieRefuseeError) as refus:
+            controle.finir()
+        assert refus.value.refus == {"mobile": raison}
+    controle = Controle()
+    assert controle.telephone("mobile", EFFACE, pays) == EFFACE
+    assert controle.telephone_facultatif("mobile", " ", pays) is None
+    controle.finir()
 
 
 @pytest.mark.parametrize(

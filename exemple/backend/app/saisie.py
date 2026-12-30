@@ -13,7 +13,15 @@ from enum import Enum
 from typing import overload
 
 from app import horloge
-from app.contacts import est_efface, lire_un_email, lire_un_lien, lire_un_telephone
+from app.contacts import (
+    PAYS,
+    CodePays,
+    compter_les_chiffres,
+    est_efface,
+    lire_un_email,
+    lire_un_lien,
+    lire_un_telephone,
+)
 
 CHIFFRES = 14
 """Chiffres d'un nombre à virgule, décimales comprises : ceux que la base garde."""
@@ -144,34 +152,41 @@ class Controle:
         une_ligne = self.texte_facultatif(champ, lignes.replace("\n", " ").replace("\t", " "))
         return None if une_ligne is None else lignes
 
-    def telephone(self, champ: str, valeur: str) -> str:
+    def telephone(self, champ: str, valeur: str, pays: CodePays | None = None) -> str:
         """Contrôle un numéro de téléphone obligatoire.
 
         Args:
             champ: Nom du champ.
             valeur: Ce qui a été saisi.
+            pays: Pays du champ, comme « CI » : le nombre de chiffres est alors contrôlé, et le
+                numéro n'a qu'une écriture. Sans lui, un numéro de n'importe quel pays passe.
 
         Returns:
-            Le numéro, écrit comme la personne l'a écrit.
+            Le numéro, écrit comme la personne l'a écrit, ou avec son indicatif si le champ a un
+            pays.
         """
-        return self._obligatoire(champ, self.telephone_facultatif(champ, valeur))
+        return self._obligatoire(champ, self.telephone_facultatif(champ, valeur, pays))
 
-    def telephone_facultatif(self, champ: str, valeur: str | None) -> str | None:
+    def telephone_facultatif(
+        self, champ: str, valeur: str | None, pays: CodePays | None = None
+    ) -> str | None:
         """Contrôle un numéro de téléphone qui peut manquer.
 
         Args:
             champ: Nom du champ.
             valeur: Ce qui a été saisi.
+            pays: Pays du champ, comme pour « telephone ».
 
         Returns:
             La même chose, ou None s'il n'y a rien de visible.
         """
-        return self._contact(
-            champ,
-            valeur,
-            lire_un_telephone,
-            "Écrivez un numéro de téléphone, comme +225 07 00 00 00 00.",
-        )
+        phrase = "Écrivez un numéro de téléphone, comme +225 07 00 00 00 00."
+        if pays is not None:
+            phrase = (
+                f"Écrivez les {compter_les_chiffres(pays)} chiffres du numéro, "
+                f"comme {PAYS[pays].exemple}, ou un numéro étranger avec son +."
+            )
+        return self._contact(champ, valeur, lambda texte: lire_un_telephone(texte, pays), phrase)
 
     def email(self, champ: str, valeur: str) -> str:
         """Contrôle une adresse e-mail obligatoire.

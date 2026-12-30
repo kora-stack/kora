@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ErreurApi } from "@/lib/api";
 import {
   borne,
+  duPays,
   lignes,
   lireSaisie,
   montrerArgent,
@@ -367,6 +368,21 @@ describe("montrer", () => {
     expect(lu.replaceAll("\u00a0", " ")).toBe(
       `Supprimée par Koffi hier à 9 h 10. Effacée pour de bon ${quand}.`,
     );
+  });
+
+  it("garde le type de chaque champ, qu'il ait des bornes, un pays, ou rien", () => {
+    // Le type annoncé compte autant que la valeur : `pnpm typecheck` le vérifie.
+    const lue: { froid: number | null; places: number; mobile: string; fixe: string | null } =
+      lireSaisie(
+        { froid: "", places: "4", mobile: "07 01 02 03 04", fixe: "" },
+        {
+          froid: borne("entier?", { min: "0" }),
+          places: borne("entier", { min: "1" }),
+          mobile: duPays("telephone", "CI"),
+          fixe: duPays("telephone?", "CI"),
+        },
+      );
+    expect(lue).toEqual({ froid: null, places: 4, mobile: "+225 07 01 02 03 04", fixe: null });
   });
 
   it("ce qui se relit sans changer", () => {

@@ -14,6 +14,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from app.contacts import PAYS, CodePays, lire_un_telephone
+
 LIGNES_AU_PLUS = 3
 """Lignes qu'un élément inventé reçoit, au plus : comme les billets d'une réservation."""
 
@@ -103,6 +105,7 @@ class Champ:
         unique: Vrai si deux éléments n'ont jamais la même valeur.
         minimum: Pour un nombre, le plus petit admis, comme « 36.5 ». Vide sans lui.
         maximum: Pour un nombre, le plus grand admis. Vide sans lui.
+        pays: Pour un téléphone, le pays dont il suit la règle, comme « CI ».
     """
 
     nom: str
@@ -118,6 +121,7 @@ class Champ:
     unique: bool = False
     minimum: str = ""
     maximum: str = ""
+    pays: CodePays | None = None
 
 
 @dataclass
@@ -297,7 +301,7 @@ class Tirage:
             case _:
                 texte = self._texte(champ, dit, rang, personne, debut.year)
                 # Un numéro ou un courriel le porte déjà ; une ville ou un nom, non.
-                propre = re.search(rf"(?<!\d)0*{rang}(?!\d)", texte.replace(" ", ""))
+                propre = champ.pays or re.search(rf"(?<!\d)0*{rang}(?!\d)", texte.replace(" ", ""))
                 return texte if propre else f"{texte[:190]} {rang}"
 
     def _entre_les_bornes(self, champ: Champ, dit: str, rang: int) -> object:
@@ -473,6 +477,8 @@ class Tirage:
                 return f"{nom}{rang}@exemple.test"
             case "web":
                 return f"https://exemple.test/{_initiales(self.element).lower()}/{rang}"
+            case "telephone" if champ.pays:
+                return _numero_de(champ.pays, rang)
             case "telephone":
                 # « 00 » : aucun opérateur ne donne ces numéros.
                 return f"00 00 00 {rang // 100:02d} {rang % 100:02d}"
@@ -518,6 +524,24 @@ def simplifier(texte: str) -> str:
     """
     separe = unicodedata.normalize("NFD", texte)
     return "".join(c for c in separe if not unicodedata.combining(c)).lower()
+
+
+def _numero_de(pays: CodePays, rang: int) -> str:
+    """Invente un numéro de téléphone d'un pays, que personne n'a.
+
+    Args:
+        pays: Le pays.
+        rang: Numéro de l'élément, à la fin du téléphone.
+
+    Returns:
+        Le numéro, écrit comme l'API le garde. Il commence par des zéros, ce qu'aucun opérateur ne
+        donne. Là où un 0 se retire après l'indicatif, il suit l'exemple du pays.
+    """
+    regle = PAYS[pays]
+    chiffres = "0" * sum(regle.groupes[0])
+    if regle.zero:
+        chiffres = regle.exemple.replace(" ", "")[1:]
+    return lire_un_telephone(f"+{regle.indicatif}{chiffres[:-4]}{rang % 10_000:04}", pays) or ""
 
 
 def _initiales(element: str) -> str:

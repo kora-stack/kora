@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ErreurApi } from "@/lib/api";
 import {
   borne,
+  deLaForme,
   duPays,
   lignes,
   lireSaisie,
@@ -370,19 +371,34 @@ describe("montrer", () => {
     );
   });
 
-  it("garde le type de chaque champ, qu'il ait des bornes, un pays, ou rien", () => {
+  it("garde le type de chaque champ, qu'il ait des bornes, un pays ou une forme", () => {
     // Le type annoncé compte autant que la valeur : `pnpm typecheck` le vérifie.
-    const lue: { froid: number | null; places: number; mobile: string; fixe: string | null } =
-      lireSaisie(
-        { froid: "", places: "4", mobile: "07 01 02 03 04", fixe: "" },
-        {
-          froid: borne("entier?", { min: "0" }),
-          places: borne("entier", { min: "1" }),
-          mobile: duPays("telephone", "CI"),
-          fixe: duPays("telephone?", "CI"),
-        },
-      );
-    expect(lue).toEqual({ froid: null, places: 4, mobile: "+225 07 01 02 03 04", fixe: null });
+    const lue: {
+      froid: number | null;
+      places: number;
+      mobile: string;
+      fixe: string | null;
+      plaque: string;
+      carte: string | null;
+    } = lireSaisie(
+      { froid: "", places: "4", mobile: "07 01 02 03 04", fixe: "", plaque: "ab123cd", carte: "" },
+      {
+        froid: borne("entier?", { min: "0" }),
+        places: borne("entier", { min: "1" }),
+        mobile: duPays("telephone", "CI"),
+        fixe: duPays("telephone?", "CI"),
+        plaque: deLaForme("texte", "AA-000-AA"),
+        carte: deLaForme("texte?", "CI-0000"),
+      },
+    );
+    expect(lue).toEqual({
+      froid: null,
+      places: 4,
+      mobile: "+225 07 01 02 03 04",
+      fixe: null,
+      plaque: "AB-123-CD",
+      carte: null,
+    });
   });
 
   it("ce qui se relit sans changer", () => {

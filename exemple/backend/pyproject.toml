@@ -108,12 +108,14 @@ source_modules = [
     "app.contrats",
     "app.courriel",
     "app.demarrage",
+    "app.departs",
     "app.diagnostic",
     "app.direct",
     "app.droits",
     "app.erreurs",
     "app.fichiers",
     "app.forme",
+    "app.formes",
     "app.front",
     "app.horloge",
     "app.impression",
@@ -148,8 +150,8 @@ forbidden_modules = ["alembic", "asyncpg", "fastapi", "httpx2", "sqlalchemy", "s
 [tool.ruff]
 line-length = 100
 target-version = "py314"
-# Fichiers issus des contrats : ils se régénèrent, ils ne se relisent pas.
-extend-exclude = ["app/contrats"]
+# Fichiers issus des contrats et de roles.yaml : ils se régénèrent, ils ne se relisent pas.
+extend-exclude = ["app/contrats", "app/departs.py"]
 
 [tool.ruff.lint]
 # Entre autres : S pour la sécurité, ANN pour les types, DTZ pour les dates sans

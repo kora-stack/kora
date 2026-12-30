@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app import horloge as heure
-from app.travaux.rythme import Jour, Mois, Rythme, Semaine
+from app.travaux.rythme import Jour, Jours, Minutes, Mois, Rythme, Semaine
 from tests.donnees import Horloge
 
 ABIDJAN = ZoneInfo("Africa/Abidjan")
@@ -41,6 +41,21 @@ def le(jour: str) -> datetime:
         # Le dernier jour, même en février.
         (Mois(jour=31, heure=18), "2026-02-02 08:00", "2026-02-28 18:00"),
         (Mois(jour=31, heure=18), "2026-02-28 18:00", "2026-03-31 18:00"),
+        # Aux mêmes minutes de chaque heure, quelle que soit celle du démarrage.
+        (Minutes(15), "2026-03-02 08:00", "2026-03-02 08:15"),
+        (Minutes(15), "2026-03-02 08:07:31.5", "2026-03-02 08:15"),
+        (Minutes(15), "2026-03-02 08:14:59.999999", "2026-03-02 08:15"),
+        (Minutes(5), "2026-12-31 23:58", "2027-01-01 00:00"),
+        (Minutes(60), "2026-03-02 08:00", "2026-03-02 09:00"),
+        (Minutes(60), "2026-03-02 08:59", "2026-03-02 09:00"),
+        # Le 6 mars 2026 est un vendredi.
+        (Jours(du=1, au=5, heure=8), "2026-03-02 07:00", "2026-03-02 08:00"),
+        (Jours(du=1, au=5, heure=8), "2026-03-05 08:00", "2026-03-06 08:00"),
+        (Jours(du=1, au=5, heure=8), "2026-03-06 08:00", "2026-03-09 08:00"),
+        (Jours(du=1, au=5, heure=8), "2026-03-07 07:00", "2026-03-09 08:00"),
+        # Du dimanche au jeudi : la semaine tourne.
+        (Jours(du=7, au=4, heure=8, minute=30), "2026-03-05 08:30", "2026-03-08 08:30"),
+        (Jours(du=7, au=4, heure=8, minute=30), "2026-03-08 08:30", "2026-03-09 08:30"),
     ],
 )
 def test_la_prochaine_fois(rythme: Rythme, apres: str, attendu: str) -> None:
@@ -63,6 +78,30 @@ def test_une_heure_vecue_deux_fois_ne_donne_qu_un_travail() -> None:
     assert Jour(2, 30).suivant(premiere, PARIS) == le("2026-10-26 01:30")
 
 
+def test_les_minutes_sont_celles_du_lieu() -> None:
+    # À Katmandou, il est 5 h 45 de plus : 8 h 00 là-bas tombe à 2 h 15 universelles.
+    katmandou = ZoneInfo("Asia/Kathmandu")
+    assert Minutes(30).suivant(le("2026-03-02 02:00"), katmandou) == le("2026-03-02 02:15")
+    assert Minutes(60).suivant(le("2026-03-02 02:15"), katmandou) == le("2026-03-02 03:15")
+
+
+def test_les_minutes_se_suivent_quand_l_heure_change() -> None:
+    # À Paris, 2 h devient 3 h le 29 mars, et 3 h redevient 2 h le 25 octobre : aucun trou, aucun
+    # doublon.
+    for moment in (le("2026-03-29 00:45"), le("2026-10-25 00:45")):
+        fois = moment
+        for _ in range(8):
+            suivante = Minutes(15).suivant(fois, PARIS)
+            assert suivante - fois == timedelta(minutes=15)
+            fois = suivante
+
+
+def test_du_lundi_au_vendredi_selon_le_jour_du_lieu() -> None:
+    # Vendredi 6 mars à 23 heures universelles : déjà samedi à Tokyo.
+    semaine = Jours(du=1, au=5, heure=9)
+    assert semaine.suivant(le("2026-03-06 23:00"), ZoneInfo("Asia/Tokyo")) == le("2026-03-09 00:00")
+
+
 def test_le_jour_est_celui_du_lieu() -> None:
     # Lundi 2 mars à 23 heures à Londres : déjà mardi à Tokyo.
     tokyo = ZoneInfo("Asia/Tokyo")
@@ -77,8 +116,20 @@ def test_refuse_ce_qui_n_existe_pas() -> None:
         lambda: Semaine(jour=8, heure=7),
         lambda: Mois(jour=32, heure=7),
         lambda: Mois(jour=1, heure=-1),
+        lambda: Jours(du=1, au=5, heure=24),
+        lambda: Jours(du=0, au=5, heure=8),
+        lambda: Jours(du=1, au=8, heure=8),
+        # Un seul jour, ou tous : « Semaine » et « Jour » le disent mieux.
+        lambda: Jours(du=3, au=3, heure=8),
+        lambda: Jours(du=1, au=7, heure=8),
+        lambda: Jours(du=3, au=2, heure=8),
+        lambda: Minutes(0),
+        lambda: Minutes(1),
+        lambda: Minutes(7),
+        lambda: Minutes(45),
+        lambda: Minutes(120),
     ):
-        with pytest.raises(ValueError, match=r"must be|jour va de"):
+        with pytest.raises(ValueError, match=r"must be|jour va de|Semaine|Jour\(|minutes"):
             faux()
 
 

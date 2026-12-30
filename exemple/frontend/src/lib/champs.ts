@@ -19,6 +19,7 @@ import {
   LONGUEURS,
 } from "@/lib/contacts";
 import { lireFichiers, nomDeLEnvoi, PAS_PARTI } from "@/lib/fichiers";
+import { direLaForme, lireUneForme } from "@/lib/formes";
 import { nomDuLien, retenirNom } from "@/lib/liens";
 import { lireLignes } from "@/lib/lignes";
 
@@ -99,6 +100,26 @@ class DuPays<Genre extends Telephones> {
   }
 }
 
+/** Les genres de champs qui sont un texte d'une ligne. */
+type Textes = Extract<keyof Genres, `texte${"" | "?"}`>;
+
+/** Un texte qui suit une forme. {@link deLaForme} en fait. */
+class DeLaForme<Genre extends Textes> {
+  readonly genre: Genre;
+  readonly modele: string;
+
+  /**
+   * Garde ce que l'on attend du texte.
+   *
+   * @param genre - Son genre.
+   * @param modele - Sa forme, comme « AA-000-AA ».
+   */
+  constructor(genre: Genre, modele: string) {
+    this.genre = genre;
+    this.modele = modele;
+  }
+}
+
 /** Des cases où cocher plusieurs choix. {@link plusieurs} en fait. */
 class Plusieurs<Liste extends Noms, Vide extends boolean> {
   readonly liste: Liste;
@@ -121,6 +142,7 @@ type Simple =
   | keyof Genres
   | Borne<Chiffres>
   | DuPays<Telephones>
+  | DeLaForme<Textes>
   | Plusieurs<Noms, boolean>
   | Noms
   | readonly [Noms, "?"];
@@ -151,13 +173,15 @@ type Lu<Champ extends Attendu> =
       ? Genres[Genre]
       : Champ extends DuPays<infer Genre>
         ? Genres[Genre]
-        : Champ extends Plusieurs<infer Liste, infer Vide>
-          ? (keyof Liste)[] | (Vide extends true ? null : never)
-          : Champ extends keyof Genres
-            ? Genres[Champ]
-            : Champ extends readonly [infer Liste, "?"]
-              ? keyof Liste | null
-              : keyof Champ;
+        : Champ extends DeLaForme<infer Genre>
+          ? Genres[Genre]
+          : Champ extends Plusieurs<infer Liste, infer Vide>
+            ? (keyof Liste)[] | (Vide extends true ? null : never)
+            : Champ extends keyof Genres
+              ? Genres[Champ]
+              : Champ extends readonly [infer Liste, "?"]
+                ? keyof Liste | null
+                : keyof Champ;
 
 /** Une valeur lue, ou la raison de la refuser. */
 type Lecture = { valeur: string | number | boolean | string[] | null } | { raison: string };
@@ -216,6 +240,28 @@ export function duPays<const Genre extends Telephones>(
   pays: CodePays,
 ): DuPays<Genre> {
   return new DuPays(genre, pays);
+}
+
+/**
+ * Donne une forme à un texte que lit {@link lireSaisie}, comme une plaque.
+ *
+ * La personne tape « ab123cd » ou « AB 123 CD » : le champ vaut « AB-123-CD ». L'API fait la même
+ * chose : ici, la personne l'apprend avant d'envoyer.
+ *
+ * @typeParam Genre - Le genre du champ.
+ * @param genre - « texte », avec « ? » s'il peut rester vide.
+ * @param modele - La forme : « A » est une lettre, « 0 » un chiffre, le reste s'écrit tel quel.
+ * @returns Le genre du champ.
+ * @example
+ * ```ts
+ * lireSaisie(valeurs, { plaque: deLaForme("texte", "AA-000-AA") });
+ * ```
+ */
+export function deLaForme<const Genre extends Textes>(
+  genre: Genre,
+  modele: string,
+): DeLaForme<Genre> {
+  return new DeLaForme(genre, modele);
 }
 
 /**
@@ -308,19 +354,36 @@ function lireLaForme(
         ? lireEntreBornes(texte, attendu)
         : attendu instanceof DuPays
           ? lireChamp(texte, attendu.genre, attendu.pays)
-          : attendu instanceof Plusieurs
-            ? lireLesCases(champ, valeurs, attendu)
-            : typeof attendu !== "string"
-              ? lireChoix(texte, attendu)
-              : attendu === "lien" || attendu === "lien?"
-                ? lireLien(texte, valeurs[nomDuLien(champ)] ?? "", attendu)
-                : attendu === "fichiers"
-                  ? lireLesFichiers(champ, valeurs)
-                  : lireChamp(texte, attendu);
+          : attendu instanceof DeLaForme
+            ? lireSelonLaForme(texte, attendu)
+            : attendu instanceof Plusieurs
+              ? lireLesCases(champ, valeurs, attendu)
+              : typeof attendu !== "string"
+                ? lireChoix(texte, attendu)
+                : attendu === "lien" || attendu === "lien?"
+                  ? lireLien(texte, valeurs[nomDuLien(champ)] ?? "", attendu)
+                  : attendu === "fichiers"
+                    ? lireLesFichiers(champ, valeurs)
+                    : lireChamp(texte, attendu);
     if ("raison" in lecture) erreurs.push({ champ: `body.${champ}`, message: lecture.raison });
     else lues[nom] = lecture.valeur;
   }
   return lues;
+}
+
+/**
+ * Lit un texte qui suit une forme.
+ *
+ * @param texte - Ce que la personne a rempli.
+ * @param attendu - Le genre du champ et sa forme.
+ * @returns La valeur, écrite comme la forme le demande, ou la raison de la refuser.
+ */
+function lireSelonLaForme(texte: string, { genre, modele }: DeLaForme<Textes>): Lecture {
+  if (estInvisible(texte)) {
+    return genre === "texte?" ? { valeur: null } : { raison: "Ce champ est obligatoire." };
+  }
+  if (estEfface(texte)) return { valeur: texte };
+  return garde(lireUneForme(texte, modele)) ?? { raison: direLaForme(modele) };
 }
 
 /**
@@ -453,7 +516,7 @@ function lireLesFichiers(champ: string, valeurs: Record<string, string>): Lectur
 /**
  * Range une valeur lue, s'il y en a une.
  *
- * @param valeur - Ce qu'une règle de `lib/contacts` a gardé, ou `null` si elle refuse.
+ * @param valeur - Ce qu'une règle de `lib/contacts` ou de `lib/formes` a gardé, ou `null` si elle refuse.
  * @returns La lecture, ou `undefined` : il reste alors à dire pourquoi.
  */
 function garde(valeur: string | null): Lecture | undefined {

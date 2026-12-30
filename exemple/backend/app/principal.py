@@ -5,18 +5,20 @@ route à l'API avant l'assemblage.
 """
 
 import asyncio
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from uuid import UUID
 
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import ASGIApp
 
-from app import alertes, erreurs, horloge, recherche_rapide, services, systeme
+from app import alertes, departs, erreurs, horloge, recherche_rapide, services, systeme
 from app.activite import Activite, titres_de_l_api, titres_des_pages
 from app.audit import droits as droits_du_journal
 from app.audit import routes as routes_du_journal
 from app.base.connexion import Base, OuvrirSession
+from app.base.portees import Limites
 from app.circuits import routes as routes_des_circuits
 from app.circuits.avis import Avis
 from app.circuits.demandes import AVIS
@@ -30,6 +32,7 @@ from app.comptes import (
     routes_roles,
     routes_utilisateurs,
 )
+from app.comptes.departs import poser_les_roles, signaler_les_ecarts
 from app.comptes.droits import DROITS
 from app.comptes.oubli import OUBLI
 from app.courriel.poste import POSTE, Poste
@@ -209,7 +212,24 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     base.apports = {POSTE: poste, AVIS: avis.arriver}
     travaux = [poste.travail, OUBLI, avis.travail]
     travaux += [travail for module in branches for travail in module.travaux]
-    ouvriers = Ouvriers(base, travaux, reglages.fuseau, garder=reglages.developpement)
+    # Un test du socle, sans les modules du projet, n'a pas non plus leurs rôles.
+    de_depart: Mapping[str, Limites] = departs.ROLES if modules is None else {}
+
+    async def accueillir(session: AsyncSession) -> None:
+        """Pose chez un client les rôles de départ qui lui manquent.
+
+        Avec « kora dev », dit aussi lesquels ne suivent plus roles.yaml.
+
+        Args:
+            session: Session de la base, ouverte sur lui.
+        """
+        await poser_les_roles(session, catalogue, de_depart)
+        if reglages.developpement:
+            await signaler_les_ecarts(session, catalogue, de_depart)
+
+    ouvriers = Ouvriers(
+        base, travaux, reglages.fuseau, garder=reglages.developpement, accueil=accueillir
+    )
     # Un test y appelle « tout_faire », et la page y lit le titre de chaque travail.
     api.state.ouvriers = ouvriers
     # Le nom de chaque partie de l'API, pour la surveillance en direct.

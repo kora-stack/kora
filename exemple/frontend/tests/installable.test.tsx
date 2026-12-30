@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BarreDuCompte } from "@/components/barre-du-compte";
@@ -144,7 +144,13 @@ describe("les menus d'un téléphone", () => {
     const dire = vi.spyOn(console, "error").mockReturnValue();
     poser({});
     await afficher([], { installable: true, menus: ["/ventes/", "/vente/", "/aide/"] });
-    expect(dire).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("« /vente/ »"));
+    // React l'écrit un peu après l'affichage, et peut y écrire aussi ses propres remarques.
+    await waitFor(() => {
+      const dites = dire.mock.calls.flat().map(String);
+      expect(dites.filter((texte) => texte.startsWith("MENUS_DU_TELEPHONE"))).toEqual([
+        expect.stringContaining("« /vente/ »"),
+      ]);
+    });
   });
 
   it("ferme « Plus » avec Échap", async () => {

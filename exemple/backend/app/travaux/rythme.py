@@ -1,4 +1,4 @@
-"""Quand un travail régulier se fait : chaque jour, chaque semaine, chaque mois.
+"""Quand un travail régulier se fait : toutes les quelques minutes, chaque jour, chaque mois.
 
 Les heures sont celles du lieu (« fuseau », dans les réglages de l'application), pas celles du
 serveur : un rappel de 7 heures part à 7 heures pour qui le reçoit, même si l'heure d'été change.
@@ -7,8 +7,11 @@ serveur : un rappel de 7 heures part à 7 heures pour qui le reçoit, même si l
 import calendar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Protocol
+from typing import Final, Protocol
 from zoneinfo import ZoneInfo
+
+_MINUTES: Final = (5, 6, 10, 12, 15, 20, 30, 60)
+"""Ce que « Minutes » accepte : ce qui partage une heure en parts égales."""
 
 
 class Rythme(Protocol):
@@ -25,6 +28,54 @@ class Rythme(Protocol):
             La première date qui convient, plus tard que « apres ».
         """
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class Minutes:
+    """Plusieurs fois par heure, toujours aux mêmes minutes.
+
+    La fois suivante n'est prévue qu'à la fin de celle-ci : un travail plus long que son rythme
+    saute un tour, et un tour ne commence jamais avant la fin du précédent.
+
+    Attributes:
+        toutes: Nombre de minutes entre deux fois : 5, 6, 10, 12, 15, 20, 30 ou 60. Plus souvent, le
+            code lance plutôt le travail quand il le faut.
+
+    Example:
+        À 8 h 00, 8 h 15, 8 h 30 et 8 h 45::
+
+            Minutes(15)
+    """
+
+    toutes: int
+
+    def __post_init__(self) -> None:
+        """Refuse ce qui ne tomberait pas aux mêmes minutes chaque heure.
+
+        Raises:
+            ValueError: Le nombre de minutes n'est pas permis.
+        """
+        if self.toutes not in _MINUTES:
+            permis = ", ".join(map(str, _MINUTES[:-1]))
+            raise ValueError(f"choisissez {permis} ou {_MINUTES[-1]} minutes")
+
+    def suivant(self, apres: datetime, fuseau: ZoneInfo) -> datetime:
+        """Donne la prochaine fois.
+
+        Args:
+            apres: Date après laquelle chercher.
+            fuseau: Fuseau du lieu. Certains ont une demi-heure d'écart : 8 h 00 y tombe à la
+                demie, à l'heure universelle.
+
+        Returns:
+            La prochaine de ces minutes.
+        """
+        ici = apres.astimezone(fuseau)
+        passe = timedelta(
+            minutes=ici.minute % self.toutes, seconds=ici.second, microseconds=ici.microsecond
+        )
+        # À l'heure universelle, qui ne saute jamais, même quand celle du lieu change.
+        return apres.astimezone(UTC) - passe + timedelta(minutes=self.toutes)
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +159,70 @@ class Semaine:
         while (fois := _a(jour, self.heure, self.minute, fuseau)) <= apres:
             jour += timedelta(days=7)
         return fois
+
+
+@dataclass(frozen=True, slots=True)
+class Jours:
+    """Chaque jour d'une partie de la semaine, à la même heure.
+
+    Les jours fériés ne sont pas connus : la fonction s'arrête elle-même s'il le faut.
+
+    Attributes:
+        du: Premier jour, de 1 pour lundi à 7 pour dimanche.
+        au: Dernier jour, compris. Il peut être avant dans la semaine : du dimanche au jeudi.
+        heure: Heure, de 0 à 23.
+        minute: Minute.
+
+    Example:
+        Du lundi au vendredi à 8 heures::
+
+            Jours(du=1, au=5, heure=8)
+    """
+
+    du: int
+    au: int
+    heure: int
+    minute: int = 0
+
+    def __post_init__(self) -> None:
+        """Refuse un jour ou une heure qui n'existe pas, et ce qu'un autre rythme dit mieux.
+
+        Raises:
+            ValueError: Un jour n'est pas entre 1 et 7, l'heure n'existe pas, ou ces jours sont un
+                seul, ou toute la semaine.
+        """
+        time(self.heure, self.minute)
+        if not (1 <= self.du <= 7 and 1 <= self.au <= 7):
+            raise ValueError("le jour va de 1, lundi, à 7, dimanche")
+        if self.du == self.au:
+            raise ValueError("pour un seul jour, prenez Semaine(jour=…)")
+        if self._duree() == 7:
+            raise ValueError("pour toute la semaine, prenez Jour(heure=…)")
+
+    def _duree(self) -> int:
+        """Compte les jours, du premier au dernier compris.
+
+        Returns:
+            Leur nombre.
+        """
+        return (self.au - self.du) % 7 + 1
+
+    def suivant(self, apres: datetime, fuseau: ZoneInfo) -> datetime:
+        """Donne la prochaine fois.
+
+        Args:
+            apres: Date après laquelle chercher.
+            fuseau: Fuseau du lieu.
+
+        Returns:
+            Le prochain de ces jours dont l'heure n'est pas passée.
+        """
+        jour = apres.astimezone(fuseau).date()
+        while True:
+            voulu = (jour.isoweekday() - self.du) % 7 < self._duree()
+            if voulu and (fois := _a(jour, self.heure, self.minute, fuseau)) > apres:
+                return fois
+            jour += timedelta(days=1)
 
 
 @dataclass(frozen=True, slots=True)

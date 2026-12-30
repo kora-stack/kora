@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from app.contacts import PAYS, CodePays, lire_un_telephone
+from app.formes import numeroter_une_forme
 
 LIGNES_AU_PLUS = 3
 """Lignes qu'un élément inventé reçoit, au plus : comme les billets d'une réservation."""
@@ -106,6 +107,7 @@ class Champ:
         minimum: Pour un nombre, le plus petit admis, comme « 36.5 ». Vide sans lui.
         maximum: Pour un nombre, le plus grand admis. Vide sans lui.
         pays: Pour un téléphone, le pays dont il suit la règle, comme « CI ».
+        forme: Pour un texte, celle qu'il suit, comme « AA-000-AA ». Vide sans elle.
     """
 
     nom: str
@@ -122,6 +124,7 @@ class Champ:
     minimum: str = ""
     maximum: str = ""
     pays: CodePays | None = None
+    forme: str = ""
 
 
 @dataclass
@@ -301,7 +304,11 @@ class Tirage:
             case _:
                 texte = self._texte(champ, dit, rang, personne, debut.year)
                 # Un numéro ou un courriel le porte déjà ; une ville ou un nom, non.
-                propre = champ.pays or re.search(rf"(?<!\d)0*{rang}(?!\d)", texte.replace(" ", ""))
+                propre = (
+                    champ.pays
+                    or champ.forme
+                    or re.search(rf"(?<!\d)0*{rang}(?!\d)", texte.replace(" ", ""))
+                )
                 return texte if propre else f"{texte[:190]} {rang}"
 
     def _entre_les_bornes(self, champ: Champ, dit: str, rang: int) -> object:
@@ -467,6 +474,10 @@ class Tirage:
             Le texte. Un libellé inconnu y est repris, avec le numéro de l'élément.
         """
         hasard = self._hasard
+        if champ.forme:
+            # Des sauts, pour que deux plaques ne se suivent pas. Ils sont d'un nombre premier : la
+            # suite passe par toutes les valeurs avant d'en redonner une.
+            return numeroter_une_forme(champ.forme, rang * 982_451_653)
         # Le type d'abord : un champ « Contact » de type « telephone » reçoit un numéro.
         genre = {"telephone": "telephone", "email": "courriel", "web": "web"}.get(
             champ.type

@@ -22,6 +22,7 @@ from app.contacts import (
     lire_un_lien,
     lire_un_telephone,
 )
+from app.formes import decrire_une_forme, exemple_de_forme, lire_une_forme
 
 CHIFFRES = 14
 """Chiffres d'un nombre à virgule, décimales comprises : ceux que la base garde."""
@@ -188,6 +189,33 @@ class Controle:
             )
         return self._contact(champ, valeur, lambda texte: lire_un_telephone(texte, pays), phrase)
 
+    def forme(self, champ: str, valeur: str, forme: str) -> str:
+        """Contrôle un texte obligatoire qui suit une forme, comme une plaque.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi.
+            forme: La forme, comme « AA-000-AA » : « A » est une lettre, « 0 » un chiffre.
+
+        Returns:
+            Le texte, en majuscules et avec les séparateurs de la forme.
+        """
+        return self._obligatoire(champ, self.forme_facultative(champ, valeur, forme))
+
+    def forme_facultative(self, champ: str, valeur: str | None, forme: str) -> str | None:
+        """Contrôle un texte qui suit une forme, et qui peut manquer.
+
+        Args:
+            champ: Nom du champ.
+            valeur: Ce qui a été saisi.
+            forme: La forme, comme pour « forme ».
+
+        Returns:
+            La même chose, ou None s'il n'y a rien de visible.
+        """
+        phrase = f"Écrivez-le comme {exemple_de_forme(forme)} : {decrire_une_forme(forme)}."
+        return self._contact(champ, valeur, lambda texte: lire_une_forme(texte, forme), phrase)
+
     def email(self, champ: str, valeur: str) -> str:
         """Contrôle une adresse e-mail obligatoire.
 
@@ -289,12 +317,13 @@ class Controle:
     def _contact(
         self, champ: str, valeur: str | None, lire: Callable[[str], str | None], phrase: str
     ) -> str | None:
-        """Lit un téléphone, une adresse ou un lien.
+        """Lit un téléphone, une adresse, un lien, ou un texte qui suit une forme.
 
         Args:
             champ: Nom du champ.
             valeur: Ce qui a été saisi.
-            lire: Sa règle (app/contacts.py), qui rend None pour ce qui ne convient pas.
+            lire: Sa règle (app/contacts.py ou app/formes.py), qui rend None pour ce qui ne
+                convient pas.
             phrase: Ce qu'il faut écrire, pour la personne.
 
         Returns:

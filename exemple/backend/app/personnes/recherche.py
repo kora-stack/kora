@@ -43,6 +43,9 @@ le « 0 » du début disparaît aussi derrière « +33 »."""
 
 journal = logging.getLogger("app")
 
+_SIGNES = " ./_#-"
+"""Ce qui sépare les groupes d'une plaque ou d'une référence. Une personne l'oublie souvent."""
+
 _NUMERO = re.compile(r"(?<!\S)[+(]*\d[\d\s.()/-]*(?!\S)", re.ASCII)
 
 _COLONNES = sa.text("""
@@ -201,7 +204,8 @@ async def chercher(session: AsyncSession, fouilles: Sequence[Fouille], recherche
         session: Session de la base.
         fouilles: Les tables, telles que « ou_chercher » les donne.
         recherche: Mots à trouver. Tous doivent être dans les champs personnels d'une même fiche,
-            sans compter les accents. Un numéro se trouve aussi sans ses espaces ni son indicatif.
+            sans compter les accents. Un numéro se trouve aussi sans ses espaces ni son indicatif,
+            et une plaque sans ses signes.
 
     Returns:
         Ce qui a été trouvé. Une table en panne ne prive pas des autres.
@@ -274,7 +278,7 @@ def _comprendre(recherche: str) -> tuple[str, dict[str, object]]:
         """Écrit qu'un texte est dans une fiche.
 
         Args:
-            ou: « t.texte », ou « n.chiffres ».
+            ou: « t.texte », « s.serre » ou « n.chiffres ».
             quoi: Le texte.
 
         Returns:
@@ -297,6 +301,10 @@ def _comprendre(recherche: str) -> tuple[str, dict[str, object]]:
         return [
             f"({contient('t.texte', mot)} or {contient('n.chiffres', chiffres)})"
             if (chiffres := _chiffres(mot))
+            # « ci-1234 » aussi : sans ses signes, il est encore dans la fiche sans les siens. Une
+            # seule comparaison, car lire deux fois chaque fiche doublerait l'attente.
+            else contient("s.serre", serre)
+            if (serre := _serrer(mot))
             else contient("t.texte", mot)
             for mot in dict.fromkeys(texte.split())
             # Un accent seul ne laisse rien à chercher : il trouverait tout le monde.
@@ -312,6 +320,21 @@ def _comprendre(recherche: str) -> tuple[str, dict[str, object]]:
             f"({contient('n.chiffres', entier)} or {morceaux})" if entier else morceaux
         )
     return " and ".join(conditions), valeurs
+
+
+def _serrer(mot: str) -> str:
+    """Donne une plaque ou une référence sans ses signes.
+
+    Args:
+        mot: Comme « ab-123-cd ».
+
+    Returns:
+        « ab123cd ». Vide s'il n'y a pas à la fois une lettre et un chiffre : « Ella Ba » se
+        trouverait sinon en tapant « laba ».
+    """
+    serre = mot.translate(dict.fromkeys(map(ord, _SIGNES)))
+    lettre, chiffre = (any(genre(s) for s in serre) for genre in (str.isalpha, str.isdigit))
+    return serre if lettre and chiffre else ""
 
 
 def _chiffres(texte: str) -> str:
@@ -366,8 +389,8 @@ async def _lire(
     Args:
         session: Session de la base.
         fouille: La table.
-        condition: Condition SQL, où « e » est la fiche, « t.texte » ses champs sans accents, et
-            « n.chiffres » leurs chiffres.
+        condition: Condition SQL, où « e » est la fiche, « t.texte » ses champs sans accents,
+            « s.serre » les mêmes sans leurs signes, et « n.chiffres » leurs chiffres.
         valeurs: Paramètres de la condition.
         nombre: Combien de fiches, au plus.
 
@@ -407,6 +430,8 @@ async def _lire(
         f"select e.id, {nom}, {supprimee}{''.join(f', e.{n}' for n in noms)}"  # noqa: S608
         f" from {citer(fouille.table)} e cross join lateral (select public.kora_sans_accent("
         f"concat_ws(E'\\n', {', '.join(textes) or 'null'})) as texte) t"
+        # Un retour à la ligne reste entre deux champs : un mot n'est jamais à cheval sur les deux.
+        f" cross join lateral (select translate(t.texte, '{_SIGNES}', '') as serre) s"
         f" cross join lateral (select concat_ws(' ', {', '.join(chiffres) or 'null'})"
         " as chiffres) n"
         f" where {condition} order by 2, 1 limit :nombre"

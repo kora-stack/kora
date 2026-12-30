@@ -95,13 +95,31 @@ async def creer(
         La clé du rôle.
     """
     donnes = _reunir(auteur, catalogue, droits, limites or {})
-    role = Role(nom=await _nom_libre(auteur.session, nom))
-    auteur.session.add(role)
-    await auteur.session.flush()
-    await _donner(auteur.session, role.id, donnes)
-    _garder(auteur.session, role, 1, donnes)
+    role = await enregistrer(auteur.session, await _nom_libre(auteur.session, nom), donnes)
     auteur.noter(f"rôle « {role.nom} » ({role.id}) créé : {_en_clair(donnes)}")
     return str(role.id)
+
+
+async def enregistrer(session: AsyncSession, nom: str, droits: Limites) -> Role:
+    """Écrit un nouveau rôle dans la base, avec sa première version. Ne contrôle rien.
+
+    « creer » l'appelle après avoir contrôlé la personne et le nom, et « poser_les_roles »
+    (app/comptes/departs.py) pour l'application elle-même.
+
+    Args:
+        session: Session de la base, qui réserve les droits du client.
+        nom: Nom que personne ne porte chez lui.
+        droits: La portée de chaque droit, « toutes » comprise.
+
+    Returns:
+        Le rôle.
+    """
+    role = Role(nom=nom)
+    session.add(role)
+    await session.flush()
+    await _donner(session, role.id, droits)
+    _garder(session, role, 1, droits)
+    return role
 
 
 async def modifier(

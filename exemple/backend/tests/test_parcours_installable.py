@@ -197,7 +197,7 @@ def test_une_saisie_en_cours_survit_a_la_coupure(ecran: Ecran) -> None:
     ecran.entrer(ADMINISTRATEUR)
     ecran.suivre("Rôles")
     ecran.cliquer("Créer un rôle")
-    ecran.remplir({"Nom du rôle": "Caisse du soir"})
+    ecran.remplir({"Nom du rôle": "Caisse (essai)"})
     saisie = ecran.page.get_by_label("Nom du rôle", exact=True)
     with ecran.sans_connexion():
         ecran.cliquer("Enregistrer")
@@ -205,12 +205,12 @@ def test_une_saisie_en_cours_survit_a_la_coupure(ecran: Ecran) -> None:
         # Plus long que l'attente de la page « Pas de connexion » : rien ne prend la place du
         # formulaire tant que la personne ne change pas de page.
         ecran.page.wait_for_timeout(6_000)
-        assert saisie.input_value() == "Caisse du soir"
+        assert saisie.input_value() == "Caisse (essai)"
     ecran.page.wait_for_timeout(1_000)
-    assert saisie.input_value() == "Caisse du soir"
+    assert saisie.input_value() == "Caisse (essai)"
     ecran.cliquer("Enregistrer")
     ecran.attendre("Rôle créé.")
-    ecran.attendre("Caisse du soir")
+    ecran.attendre("Caisse (essai)")
 
 
 def test_l_administrateur_met_son_icone(ecran: Ecran) -> None:

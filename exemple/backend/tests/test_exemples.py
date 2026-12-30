@@ -8,6 +8,7 @@ from typing import cast
 import pytest
 
 from app.contacts import PAYS, CodePays, lire_un_telephone
+from app.formes import lire_une_forme
 from outils.exemples import Champ, Tirage
 
 JOUR = datetime.date(2026, 12, 26)
@@ -288,6 +289,16 @@ def test_une_heure_est_celle_d_un_lieu_ouvert() -> None:
         jour, _, heure = str(valeur).partition("T")
         assert JOUR - datetime.timedelta(days=90) <= datetime.date.fromisoformat(jour) <= JOUR
         assert re.fullmatch(r"[0-9]{2}:[0-9]{2}", heure)
+
+
+@pytest.mark.parametrize("forme", ["AA-000-AA", "CI-0000", "00", "AAAA 0"])
+def test_un_texte_suit_sa_forme(forme: str) -> None:
+    for unique in (False, True):
+        # Le libellé dit « numéro » : la forme compte d'abord.
+        champ = Champ("x", "Numéro de plaque", "texte", unique=unique, forme=forme)
+        tirees = [str(valeur) for valeur in valeurs(champ)]
+        assert [lire_une_forme(tiree, forme) for tiree in tirees] == tirees
+        assert len(set(tirees)) == len(tirees)
 
 
 @pytest.mark.parametrize("pays", PAYS)

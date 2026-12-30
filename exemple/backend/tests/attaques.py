@@ -18,6 +18,7 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
+from app.formes import numeroter_une_forme
 from tests.conformite import Operation, operations, suivre
 from tests.fichiers import fichier_d_essai
 
@@ -81,6 +82,9 @@ true ». Chaque exemple en reçoit alors une autre, sinon le second serait refus
 MINIMUM, MAXIMUM = "x-minimum", "x-maximum"
 """Mots qu'un contrat ajoute à un nombre qui a des bornes, comme « x-minimum: "36.5" ». Le code du
 module les contrôle : un exemple en dehors serait refusé avant d'atteindre ce qu'il attaque."""
+
+FORME = "x-forme"
+"""Mot qu'un contrat ajoute à un texte qui suit une forme, comme « x-forme: "AA-000-AA" »."""
 
 GENRE = "genre de"
 """Devant l'adresse d'un envoi, le genre de fichier que son champ accepte."""
@@ -245,6 +249,8 @@ def _differente(forme: Mapping[str, Any], numero: int) -> int | str:
     if "integer" in forme.get("type", ()):
         bas = max(1, forme.get("minimum", 1))
         return bas + numero % (forme.get("maximum", bas + numero) - bas + 1)
+    if FORME in forme:
+        return numeroter_une_forme(forme[FORME], numero)
     jour = (date(2026, 1, 31) + timedelta(days=numero)).isoformat()
     ecrits = {
         "date": jour,
@@ -323,6 +329,8 @@ def _texte(forme: Mapping[str, Any]) -> str:
     Returns:
         Le texte.
     """
+    if FORME in forme:
+        return numeroter_une_forme(forme[FORME], 1)
     ecrits = {
         "uuid": str(UUID(int=1)),
         "date": "2026-01-31",

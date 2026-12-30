@@ -11,6 +11,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import horloge as heure
 from app import projet, services
 from app.base import connexion, migrer
 from app.base.connexion import Base, agir_pour
@@ -27,7 +28,7 @@ from app.travaux.ouvriers import (
     TROP_LONG,
     Ouvriers,
 )
-from app.travaux.rythme import Jour, Mois, Rythme
+from app.travaux.rythme import Jour, Minutes, Mois, Rythme
 from app.travaux.tables import Etat, LigneDeTravail
 from app.travaux.travail import Travail, TravailMalDeclareError, TravailRefuseError
 from tests.donnees import Adresses, Horloge, creer_client, creer_compte, executer, ouverte
@@ -849,6 +850,184 @@ async def test_un_travail_regulier_revient_meme_apres_un_echec(
         rate, suivant = await file(base, acme)
     assert (rate.etat, suivant.etat) == (Etat.ECHEC, Etat.ATTENTE)
     assert suivant.a_faire_le == datetime(2026, 1, 7, 7, tzinfo=UTC)
+
+
+async def test_un_travail_de_quinze_minutes_ne_se_double_pas(
+    documents: Adresses, horloge: Horloge
+) -> None:
+    acme = creer_client(documents, "acme")
+    # Une seule fois : l'horloge n'avance que chez lui.
+    executer(documents, "update kora.tenants set actif = false where identifiant <> 'acme'")
+
+    async def trainer(session: AsyncSession, donnees: Nom) -> None:
+        """Prend vingt minutes, plus que son rythme.
+
+        Args:
+            session: Session de la base.
+            donnees: Nom du document.
+        """
+        horloge.avancer(timedelta(minutes=20))
+        await ajouter(session, donnees.nom)
+
+    async with application(documents, travail(trainer, chaque=Minutes(15))) as (base, ouvriers):
+        await ouvriers.tout_faire()
+        assert (await seul(base, acme)).a_faire_le == datetime(2026, 1, 5, 8, 15, tzinfo=UTC)
+        horloge.avancer(timedelta(minutes=15))
+        # Il finit à 8 h 35 : le tour de 8 h 30 est sauté, et non fait en retard.
+        assert await ouvriers.tout_faire() == 1
+        assert (await file(base, acme))[-1].a_faire_le == datetime(2026, 1, 5, 8, 45, tzinfo=UTC)
+
+
+async def test_un_travail_frequent_qui_echoue_reprend_a_son_rythme(
+    documents: Adresses, horloge: Horloge
+) -> None:
+    acme = creer_client(documents, "acme")
+    executer(documents, "update kora.tenants set actif = false where identifiant <> 'acme'")
+
+    async def refuser(_: AsyncSession, __: Nom) -> None:
+        """Refuse le travail, comme un laboratoire qui ne répond pas.
+
+        Args:
+            _: Session de la base.
+            __: Données du travail.
+
+        Raises:
+            TravailRefuseError: Toujours.
+        """
+        raise TravailRefuseError("Le laboratoire ne répond pas.")
+
+    async with application(documents, travail(refuser, chaque=Minutes(15))) as (base, equipe):
+        await equipe.tout_faire()
+        horloge.avancer(timedelta(minutes=15))
+        essais: list[datetime] = []
+        for _ in range(6):
+            await equipe.tout_faire()
+            attente = next(e for e in await file(base, acme) if e.etat == Etat.ATTENTE)
+            essais.append(attente.a_faire_le)
+            horloge.avancer(attente.a_faire_le - heure.maintenant())
+        # Une minute, cinq minutes, puis à chaque quart d'heure : jamais six heures.
+        minutes = [(8, 16), (8, 21), (8, 30), (8, 45), (9, 0), (9, 15)]
+        assert essais == [datetime(2026, 1, 5, h, m, tzinfo=UTC) for h, m in minutes]
+        # Une nuit de panne : un seul échec à lire, le dernier.
+        for _ in range(12):
+            await equipe.tout_faire()
+            attente = next(e for e in await file(base, acme) if e.etat == Etat.ATTENTE)
+            horloge.avancer(attente.a_faire_le - heure.maintenant())
+        assert [e.etat for e in await file(base, acme)].count(Etat.ECHEC) == 1
+
+
+async def test_ce_que_le_code_lance_garde_ses_echecs_et_ses_attentes(
+    documents: Adresses, horloge: Horloge
+) -> None:
+    acme = creer_client(documents, "acme")
+    executer(documents, "update kora.tenants set actif = false where identifiant <> 'acme'")
+
+    async def refuser(_: AsyncSession, donnees: Nom) -> None:
+        """Refuse le travail.
+
+        Args:
+            _: Session de la base.
+            donnees: Données du travail.
+
+        Raises:
+            TravailRefuseError: Toujours.
+        """
+        raise TravailRefuseError(donnees.nom)
+
+    releve = travail(refuser, chaque=Minutes(15), essais=3)
+    async with application(documents, releve) as (base, equipe):
+        await equipe.tout_faire()
+        async with base.session(acme) as session:
+            for nom in ("analyse 12", "analyse 13"):
+                await releve.lancer(session, Nom(nom=nom))
+        # 1 minute, 5 minutes, puis les tours continuent.
+        for _ in range(8):
+            await equipe.tout_faire()
+            horloge.avancer(timedelta(minutes=5))
+        rates = [e.erreur for e in await file(base, acme) if e.etat == Etat.ECHEC]
+    # Aucun tour ne refera ces deux analyses : leurs échecs restent, à côté du dernier tour raté.
+    assert sorted(map(str, rates)) == ["analyse 12", "analyse 13", "chaque jour"]
+
+
+async def test_un_travail_frequent_interrompu_au_dernier_essai_revient_au_tour_suivant(
+    documents: Adresses, horloge: Horloge
+) -> None:
+    acme = creer_client(documents, "acme")
+    executer(documents, "update kora.tenants set actif = false where identifiant <> 'acme'")
+    async with application(documents, travail(chaque=Minutes(15), essais=1)) as (base, ouvriers):
+        await ouvriers.tout_faire()
+        for _ in range(3):
+            attente = next(e for e in await file(base, acme) if e.etat == Etat.ATTENTE)
+            horloge.avancer(attente.a_faire_le - heure.maintenant())
+            # L'application s'arrête au milieu.
+            async with base.session(acme) as session:
+                await session.execute(
+                    sa.update(LigneDeTravail)
+                    .where(LigneDeTravail.id == attente.id)
+                    .values(essais=1, commence_le=heure.maintenant())
+                )
+            horloge.avancer(REPRISE)
+            await ouvriers.tout_faire()
+            (rate, suivant) = await file(base, acme)
+            assert (rate.etat, rate.erreur) == (Etat.ECHEC, INTERROMPU)
+            assert suivant.a_faire_le - heure.maintenant() <= timedelta(minutes=15)
+
+
+async def test_un_nouvel_essai_suit_le_rythme_de_la_nouvelle_version(
+    documents: Adresses, horloge: Horloge
+) -> None:
+    acme = creer_client(documents, "acme")
+    executer(documents, "update kora.tenants set actif = false where identifiant <> 'acme'")
+
+    async def refuser(_: AsyncSession, __: Nom) -> None:
+        """Refuse le travail.
+
+        Args:
+            _: Session de la base.
+            __: Données du travail.
+
+        Raises:
+            TravailRefuseError: Toujours.
+        """
+        raise TravailRefuseError("Le laboratoire ne répond pas.")
+
+    async with application(documents, travail(refuser, chaque=Jour(9))) as (base, equipe):
+        await equipe.tout_faire()
+        for _ in range(4):
+            attente = await seul(base, acme)
+            horloge.avancer(attente.a_faire_le - heure.maintenant())
+            await equipe.tout_faire()
+        assert (await seul(base, acme)).a_faire_le - heure.maintenant() == timedelta(hours=2)
+    async with application(documents, travail(refuser, chaque=Minutes(15))) as (base, equipe):
+        await equipe.tout_faire()
+        assert (await seul(base, acme)).a_faire_le - heure.maintenant() <= timedelta(minutes=15)
+
+
+async def test_un_travail_frequent_ne_remplit_pas_la_page(
+    documents: Adresses, horloge: Horloge
+) -> None:
+    acme = creer_client(documents, "acme")
+    executer(documents, "update kora.tenants set actif = false where identifiant <> 'acme'")
+
+    async def relever(_: AsyncSession, __: Nom) -> None:
+        """Ne laisse rien : seul le passage compte.
+
+        Args:
+            _: Session de la base.
+            __: Données du travail.
+        """
+
+    souvent = travail(relever, nom="essais.souvent", chaque=Minutes(60))
+    chaque_jour = travail(relever, nom="essais.chaque-jour", chaque=Jour(7))
+    async with application(documents, souvent, chaque_jour) as (base, ouvriers):
+        for _ in range(49):
+            await ouvriers.tout_faire()
+            horloge.avancer(timedelta(hours=1))
+        await ouvriers.tout_faire()
+        finis = [e.genre for e in await file(base, acme) if e.etat == Etat.FINI]
+        # Un jour de réussites pour l'un, les sept jours habituels pour l'autre.
+        assert 24 <= finis.count(souvent.nom) <= 25
+        assert finis.count(chaque_jour.nom) == 2
 
 
 async def test_un_travail_regulier_retire_du_code_disparait(

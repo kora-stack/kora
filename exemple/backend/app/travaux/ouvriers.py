@@ -13,7 +13,7 @@ import asyncio
 import contextlib
 import logging
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -29,6 +29,7 @@ from app import horloge
 from app.base.connexion import Base, BaseIndisponibleError, ClientFermeError, agir_pour
 from app.base.portees import sans_limite
 from app.services import ServiceNonRegleError, masquer
+from app.travaux.rythme import Minutes
 from app.travaux.tables import Etat, LigneDeTravail
 from app.travaux.travail import Travail, TravailMalDeclareError, TravailRefuseError
 
@@ -61,6 +62,10 @@ GARDE = {
     Etat.ABANDONNE: timedelta(days=90),
 }
 """Temps où un travail terminé reste visible."""
+
+GARDE_FREQUENT = timedelta(days=1)
+"""La même chose pour une réussite d'un travail qui revient plusieurs fois par heure : une semaine
+en ferait des centaines, et cacherait les autres."""
 
 INCONNU = "L'application ne connaît plus ce travail : son module a été retiré ou renommé."
 ILLISIBLE = "Ce travail a été demandé par une version qui l'écrivait autrement."
@@ -113,6 +118,7 @@ class Ouvriers:
         fuseau: ZoneInfo,
         *,
         garder: bool = False,
+        accueil: Callable[[AsyncSession], Awaitable[object]] | None = None,
     ) -> None:
         """Prépare les ouvriers, sans les lancer.
 
@@ -122,6 +128,8 @@ class Ouvriers:
             fuseau: Fuseau du lieu, pour ceux qui reviennent à heure fixe.
             garder: Vrai pour garder les données d'un travail fini, afin de les lire en développant.
                 Sinon elles s'effacent avec lui : elles peuvent nommer une personne.
+            accueil: Ce que l'application prépare chez chaque client en y arrivant, puis chaque
+                heure. Il reçoit une session chez lui, et ne refait pas ce qui l'est déjà.
 
         Raises:
             TravailMalDeclareError: Deux travaux ont le même nom.
@@ -134,6 +142,7 @@ class Ouvriers:
         self._base = base
         self._fuseau = fuseau
         self._garder = garder
+        self._accueil = accueil
         self._reveil = asyncio.Event()
         self._places = asyncio.Semaphore(ENSEMBLE)
         self._chez: Counter[UUID] = Counter()
@@ -182,6 +191,7 @@ class Ouvriers:
         faits = 0
         for client in await self._clients():
             await self._preparer(client)
+            await self._installer(client)
             while await self._en_faire_un(client):
                 faits += 1
         return faits
@@ -234,8 +244,27 @@ class Ouvriers:
             raise
         except Exception:
             journal.exception("✗ Travaux de fond : ceux qui reviennent, chez le client %s", client)
+        try:
+            await self._installer(client)
+        except ClientFermeError:
+            return False
+        except BaseIndisponibleError:
+            raise
+        except Exception:
+            # À part : ses travaux se font même s'il lui manque un rôle.
+            journal.exception("✗ Ce que l'application prépare, chez le client %s", client)
         self._accueillis.add(client)
         return True
+
+    async def _installer(self, client: UUID) -> None:
+        """Prépare chez un client ce que l'application lui donne au départ.
+
+        Args:
+            client: Le client.
+        """
+        if self._accueil is not None:
+            async with self._base.session(client) as session:
+                await self._accueil(session)
 
     async def _clients(self) -> Sequence[UUID]:
         """Donne tous les clients actifs.
@@ -349,6 +378,9 @@ class Ouvriers:
             if ligne is None:
                 return False
             pris = self._prendre(ligne)
+            travail = self.connus.get(ligne.genre)
+            if ligne.etat == Etat.ECHEC and travail is not None:
+                await self._apres_un_echec(session, ligne, travail)
         if pris is not None:
             await self._essayer(client, pris)
         return True
@@ -469,12 +501,40 @@ class Ouvriers:
         """
         if definitif or pris.essai >= pris.travail.essais:
             _finir(ligne, Etat.ECHEC, raison)
-            # Celui de demain a peut-être sa chance.
-            await self._prevoir(session, pris.travail, ligne.a_faire_le)
+            await self._apres_un_echec(session, ligne, pris.travail)
             return
         ligne.erreur, ligne.commence_le = raison, None
         delai = DELAIS[min(pris.essai, len(DELAIS)) - 1]
-        ligne.a_faire_le = horloge.maintenant() + delai
+        maintenant = horloge.maintenant()
+        ligne.a_faire_le = maintenant + delai
+        if isinstance(pris.travail.chaque, Minutes) and _est_un_tour(ligne, pris.travail):
+            # Attendre six heures ferait sauter des dizaines de tours : il reprend au prochain.
+            tour = pris.travail.chaque.suivant(maintenant, self._fuseau)
+            ligne.a_faire_le = min(ligne.a_faire_le, tour)
+
+    async def _apres_un_echec(
+        self, session: AsyncSession, ligne: LigneDeTravail, travail: Travail[Any]
+    ) -> None:
+        """Prévoit la fois suivante d'un travail régulier qui vient d'échouer pour de bon.
+
+        Args:
+            session: Session chez le client.
+            ligne: Le travail, verrouillé.
+            travail: Sa déclaration.
+        """
+        if isinstance(travail.chaque, Minutes) and _est_un_tour(ligne, travail):
+            # Une nuit de panne en laisserait des dizaines, tous à décider : le dernier suffit. Ce
+            # que le code a lancé avec ses propres données reste : aucun tour ne le refera.
+            await session.execute(
+                sa.delete(LigneDeTravail).where(
+                    LigneDeTravail.genre == ligne.genre,
+                    LigneDeTravail.donnees == ligne.donnees,
+                    LigneDeTravail.etat == Etat.ECHEC,
+                    LigneDeTravail.id != ligne.id,
+                )
+            )
+        # Celui de demain a peut-être sa chance.
+        await self._prevoir(session, travail, ligne.a_faire_le)
 
     async def _preparer(self, client: UUID) -> None:
         """Prévoit les travaux réguliers d'un client, et efface les anciens.
@@ -484,6 +544,9 @@ class Ouvriers:
         """
         maintenant = horloge.maintenant()
         reguliers = [travail.nom for travail in self.connus.values() if travail.chaque]
+        frequents = [
+            travail.nom for travail in self.connus.values() if isinstance(travail.chaque, Minutes)
+        ]
         async with self._base.session(client) as session:
             for etat, garde in GARDE.items():
                 await session.execute(
@@ -491,6 +554,14 @@ class Ouvriers:
                         LigneDeTravail.etat == etat, LigneDeTravail.fini_le < maintenant - garde
                     )
                 )
+            await session.execute(
+                sa.delete(LigneDeTravail).where(
+                    LigneDeTravail.genre.in_(frequents),
+                    LigneDeTravail.regulier,
+                    LigneDeTravail.etat == Etat.FINI,
+                    LigneDeTravail.fini_le < maintenant - GARDE_FREQUENT,
+                )
+            )
             # Le code ne le demande plus : il n'a pas échoué, il n'a plus lieu d'être. Une copie
             # d'avant le fait peut-être encore : elle finira sans que celle-ci l'attende.
             retires = (
@@ -523,6 +594,13 @@ class Ouvriers:
         await session.flush()
         maintenant = horloge.maintenant()
         suivant = travail.chaque.suivant(max(maintenant, derniere), self._fuseau)
+        a_corriger = sa.and_(LigneDeTravail.essais == 0, LigneDeTravail.a_faire_le != suivant)
+        if isinstance(travail.chaque, Minutes):
+            # Revenait-il chaque jour avant cette version ? Son nouvel essai est peut-être dans six
+            # heures.
+            a_corriger |= sa.and_(
+                LigneDeTravail.commence_le.is_(None), LigneDeTravail.a_faire_le > suivant
+            )
         # Le fuseau du lieu ou le rythme ont pu changer. Une date déjà passée reste : ce travail
         # manqué est à faire.
         await session.execute(
@@ -531,9 +609,8 @@ class Ouvriers:
                 LigneDeTravail.genre == travail.nom,
                 LigneDeTravail.regulier,
                 LigneDeTravail.etat == Etat.ATTENTE,
-                LigneDeTravail.essais == 0,
                 LigneDeTravail.a_faire_le > maintenant,
-                LigneDeTravail.a_faire_le != suivant,
+                a_corriger,
             )
             .values(a_faire_le=suivant)
         )
@@ -578,6 +655,19 @@ async def _retrouver(session: AsyncSession, pris: _Pris) -> LigneDeTravail | Non
         )
         .with_for_update()
     )
+
+
+def _est_un_tour(ligne: LigneDeTravail, travail: Travail[Any]) -> bool:
+    """Dit si un travail est un de ceux qui reviennent d'eux-mêmes, même relancé à la main.
+
+    Args:
+        ligne: Le travail.
+        travail: Sa déclaration.
+
+    Returns:
+        Faux si le code l'a lancé avec ses propres données : aucun tour ne le remplacera.
+    """
+    return ligne.donnees == travail.forme().model_dump(mode="json")
 
 
 def _finir(ligne: LigneDeTravail, etat: Etat, erreur: str | None) -> None:

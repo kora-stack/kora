@@ -359,6 +359,14 @@ def test_une_personne_se_trouve_dans_tous_les_modules(scene: Scene, chef: TestCl
         ("00225 0708091011", True),
         ("+225 07 08 09 10 12", False),
         ("1990 0708091011", True),
+        # Une plaque ou une carte grise se trouve sans ses signes, ou avec d'autres.
+        ("ci1234", True),
+        ("CI.1234", True),
+        ("fatou ci-1234", True),
+        ("ci1235", False),
+        # Mais jamais deux mots qui se suivent par hasard.
+        ("fatoudiop", False),
+        ("diop1234", False),
         # Un accent seul n'est pas un mot.
         ("\u0301\u0301", False),
         # « ORL » n'est pas coché, et « % » n'a pas de sens à part.
@@ -373,7 +381,7 @@ def test_ce_qui_trouve_une_fiche(scene: Scene, chef: TestClient, mots: str, trou
     fatou = inscrire(
         scene, "Fatou Diop", telephone="07 08 09 10 11", naissance=date(1990, 5, 4), service="ORL"
     )
-    joindre(scene, fatou, "ordonnance", "ordonnance de Fatou.pdf", b"%PDF")
+    joindre(scene, fatou, "ordonnance", "ordonnance de Fatou, CI-1234.pdf", b"%PDF")
     assert noms(chercher(chef, mots)) == ["Fatou Diop"] * trouvee
 
 

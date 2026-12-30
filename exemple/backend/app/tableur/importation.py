@@ -17,11 +17,12 @@ from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import islice
 from typing import Any, cast, get_origin
-from uuid import UUID
+from uuid import UUID, uuid7
 
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.base.boucles import SOI_MEME
 from app.base.liens import ABSENT, INTERDIT, Designer, Lien
 from app.base.modeles import Modele
 from app.base.periodes import (
@@ -54,6 +55,7 @@ from app.tableur.cases import (
     ecrire_la_case,
     est_vide,
     lire_un_texte,
+    sans_accent,
     simplifier,
 )
 from app.tableur.classeur import NUMERO, Classeur, Colonne, forme_des_lignes, nommer_les_feuilles
@@ -264,6 +266,11 @@ class _Element[Saisie: Forme]:
         valeurs: Ses champs, tels qu'ils sont donnés au contrat.
         saisie: Ce que le contrat en fait, puis ce que le module en garde. None si le contrat le
             refuse.
+        id: Ce qui le désigne dans le fichier.
+        enregistre: Celui que la base lui donne en l'ajoutant. None avant.
+        vers: L'élément du fichier qu'il désigne lui-même, comme son responsable.
+        etage: Combien le séparent, dans le fichier, de celui qui ne désigne personne, lui compris.
+            Zéro : pas encore compté.
     """
 
     ligne: _Ligne
@@ -271,6 +278,10 @@ class _Element[Saisie: Forme]:
     refuse: bool = False
     valeurs: Mapping[str, object] = field(default_factory=dict[str, object])
     saisie: Saisie | None = None
+    id: UUID = field(default_factory=uuid7)
+    enregistre: UUID | None = None
+    vers: _Element[Saisie] | None = None
+    etage: int = 0
 
 
 class Lot[Saisie: Forme]:
@@ -295,15 +306,61 @@ class Lot[Saisie: Forme]:
         self._numeros_du_fichier: list[str] = []
         self._noms: dict[Designer, set[str]] = {}
         self._trouves: dict[Designer, Mapping[str, Sequence[UUID]]] = {}
+        # Un élément du fichier peut en désigner un autre : son champ, et ceux qui portent un nom.
+        self._soi = next(
+            (entree for entree in self._visibles[_ELEMENT] if entree.lien and entree.lien.soi), None
+        )
+        self._nommes: dict[str, list[_Element[Saisie]]] = {}
+        # Le nom de ceux que le fichier désigne et qui existent déjà.
+        self._enregistres: Mapping[UUID, str] = {}
 
     @property
     def saisies(self) -> list[Saisie]:
-        """Les éléments prêts, dans l'ordre du fichier."""
-        return [
-            element.saisie
-            for element in self._elements
-            if element.saisie is not None and not element.refuse
-        ]
+        """Les éléments prêts, dans l'ordre où les ajouter : voir « prets »."""
+        return [element.saisie for element in self.prets if element.saisie is not None]
+
+    @property
+    def prets(self) -> list[_Element[Saisie]]:
+        """Les éléments qui n'ont rien à corriger, dans l'ordre du fichier.
+
+        Si l'un en désigne un autre, celui-ci vient d'abord : il faut l'enregistrer avant.
+        """
+        prets = [element for element in self._elements if not element.refuse]
+        if self._soi is None:
+            return prets
+        return sorted(prets, key=lambda element: element.etage)
+
+    def relier(self, element: _Element[Saisie]) -> Saisie:
+        """Donne la saisie d'un élément, au moment de l'ajouter.
+
+        Args:
+            element: L'un de « prets ».
+
+        Returns:
+            La saisie. Si elle désigne un autre élément du fichier, c'est par l'identifiant que la
+            base vient de donner à celui-ci : voir « retenir ».
+        """
+        saisie = cast("Saisie", element.saisie)
+        if self._soi is None or element.vers is None:
+            return saisie
+        return saisie.model_copy(update={self._soi.champ: element.vers.enregistre})
+
+    def retenir(self, element: _Element[Saisie], ajoute: object) -> None:
+        """Note l'identifiant qu'un élément vient de recevoir, pour ceux qui le désignent.
+
+        Args:
+            element: L'un de « prets ».
+            ajoute: Ce que la fonction qui l'a ajouté a rendu.
+
+        Raises:
+            TypeError: Elle ne rend pas l'élément enregistré, avec son « id ».
+        """
+        if self._soi is None:
+            return
+        id = getattr(ajoute, "id", None)
+        if not isinstance(id, UUID):
+            raise TypeError("la fonction qui ajoute doit rendre l'élément enregistré, avec son id")
+        element.enregistre = id
 
     def lire(self, feuilles: Mapping[str, Feuille]) -> None:
         """Lit toutes les cases du fichier.
@@ -364,10 +421,18 @@ class Lot[Saisie: Forme]:
                 self._noms.setdefault(entree.lien.designer, set()).update(noms)
         for designer, noms in self._noms.items():
             self._trouves[designer] = await designer(session, noms)
+        if self._soi and (lien := self._soi.lien) and lien.designer:
+            trouves = self._trouves.get(lien.designer, {}).values()
+            self._enregistres = await lien.nommer(session, {id for ids in trouves for id in ids})
         await self._remarquer_les_noms(session)
 
     def controler(self) -> None:
         """Contrôle chaque élément comme s'il venait de la page."""
+        if self._soi is not None:
+            nommante = self._import.classeur.colonnes[0].champ
+            for element in self._elements:
+                if (nom := element.ligne.valeurs.get(nommante)) is not None:
+                    self._nommes.setdefault(sans_accent(str(nom)), []).append(element)
         for element in self._elements:
             valeurs = self._remplir(self._import.tables[0], element.ligne, element)
             for table in self._import.tables[1:]:
@@ -376,6 +441,8 @@ class Lot[Saisie: Forme]:
                     for ligne in element.lignes.get(table.champ, [])
                 ]
             self._verifier(element, valeurs)
+            self._suivre_le_module(element)
+        self._refuser_les_boucles()
 
     async def comparer(self, session: AsyncSession) -> None:
         """Refuse une valeur unique qu'un élément enregistré a déjà, ou une ligne plus haut.
@@ -511,16 +578,15 @@ class Lot[Saisie: Forme]:
             remarques=self._remarques,
         )
 
-    def situer(self, rang: int, refus: Mapping[str, str]) -> None:
+    def situer(self, element: _Element[Saisie], refus: Mapping[str, str]) -> None:
         """Note le refus d'un élément au moment de l'ajouter.
 
         Args:
-            rang: Son rang dans « saisies ».
+            element: L'un de « prets ».
             refus: Ce qui ne va pas, par champ, comme dans « SaisieRefuseeError ».
         """
-        prets = [element for element in self._elements if not element.refuse]
         for champ, raison in refus.items():
-            self._situer(prets[rang], champ.split("."), raison)
+            self._situer(element, champ.split("."), raison)
 
     def _lignes(self, table: Table) -> Iterable[_Ligne]:
         """Parcourt les lignes d'une feuille.
@@ -797,6 +863,14 @@ class Lot[Saisie: Forme]:
             if entree.lien is None or entree.lien.designer is None or nom is None:
                 continue
             trouves = self._trouves.get(entree.lien.designer, {}).get(str(nom), ())
+            if entree.lien.soi:
+                trouves, element.vers = self._trouver_ici_aussi(str(nom), trouves)
+            if element.vers is element:
+                # Son propre nom, et personne d'autre ne le porte.
+                element.vers, valeurs[entree.champ] = None, None
+                ligne.refusees.add(entree.champ)
+                self._refuser(table, ligne.rang, entree.titre, SOI_MEME)
+                continue
             if len(trouves) == 1:
                 valeurs[entree.champ] = trouves[0]
                 continue
@@ -815,6 +889,69 @@ class Lot[Saisie: Forme]:
             )
         element.refuse |= bool(ligne.refusees)
         return valeurs
+
+    def _trouver_ici_aussi(
+        self, nom: str, enregistres: Sequence[UUID]
+    ) -> tuple[Sequence[UUID], _Element[Saisie] | None]:
+        """Cherche un nom dans le fichier, en plus de la base, selon la règle de « designer ».
+
+        Args:
+            nom: Le nom écrit.
+            enregistres: Ceux que la base a trouvés.
+
+        Returns:
+            Ceux qui le portent, d'où qu'ils viennent. Accents et majuscules ne comptent pas, sauf
+            si un seul a le nom exact. Puis celui du fichier, si c'est lui, et lui seul.
+        """
+        nommante = self._import.classeur.colonnes[0].champ
+        portes = {id: self._enregistres.get(id) for id in enregistres}
+        voisins = {voisin.id: voisin for voisin in self._nommes.get(sans_accent(nom), [])}
+        portes |= {id: str(voisin.ligne.valeurs[nommante]) for id, voisin in voisins.items()}
+        exacts = [id for id, porte in portes.items() if porte == nom]
+        trouves = exacts if len(exacts) == 1 else list(portes)
+        return trouves, voisins.get(trouves[0]) if len(trouves) == 1 else None
+
+    def _suivre_le_module(self, element: _Element[Saisie]) -> None:
+        """Oublie le lien d'un élément si « verifier » du module l'a retiré ou changé.
+
+        Args:
+            element: L'élément, vérifié.
+        """
+        if self._soi is None or element.vers is None or element.saisie is None:
+            return
+        if getattr(element.saisie, self._soi.champ) != element.vers.id:
+            element.vers = None
+
+    def _refuser_les_boucles(self) -> None:
+        """Compte qui dépend de qui dans le fichier, et refuse une fois chaque tour qui se ferme."""
+        for element in self._elements:
+            chaine: list[_Element[Saisie]] = []
+            haut: _Element[Saisie] | None = element
+            # Chacun n'est compté qu'une fois, même au bout d'une longue chaîne.
+            while haut is not None and haut.etage == 0:
+                haut.etage = -1
+                chaine.append(haut)
+                haut = haut.vers
+            if haut is not None and haut.etage == -1:
+                self._refuser_un_tour(chaine[chaine.index(haut) :])
+            etage = haut.etage if haut is not None and haut.etage > 0 else 0
+            for etage_du_dessous, autre in enumerate(reversed(chaine), etage + 1):
+                autre.etage = etage_du_dessous
+
+    def _refuser_un_tour(self, tour: Sequence[_Element[Saisie]]) -> None:
+        """Refuse des éléments qui dépendent l'un de l'autre, à la dernière de leurs lignes.
+
+        Args:
+            tour: Ces éléments. Le dernier désigne le premier.
+        """
+        dernier = max(tour, key=lambda element: element.ligne.rang)
+        designe = dernier.vers
+        if designe is None or self._soi is None:
+            return
+        nommante = self._import.classeur.colonnes[0].champ
+        lui, elle = (element.ligne.valeurs[nommante] for element in (designe, dernier))
+        raison = f"« {lui} » dépend déjà de « {elle} » : voyez la ligne {designe.ligne.rang}."
+        self._situer(dernier, [self._soi.champ], raison)
 
     def _verifier(self, element: _Element[Saisie], valeurs: Mapping[str, object]) -> None:
         """Passe un élément par le contrat, puis par les règles du module.

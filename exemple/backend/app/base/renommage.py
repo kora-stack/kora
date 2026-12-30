@@ -14,6 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 from app.base.audit import renommer_au_journal
+from app.base.boucles import renommer_dans_les_boucles
 from app.base.numeros import renommer_le_numero
 from app.base.periodes import renommer_dans_les_periodes
 from app.base.tables import (
@@ -128,6 +129,7 @@ def renommer_une_colonne(table: str, ancien: str, nouveau: str) -> None:
             )
     _suivre_les_uniques(table, ancien, nouveau)
     renommer_dans_les_periodes(table, ancien, nouveau)
+    renommer_dans_les_boucles(table, ancien, nouveau)
     if reserve := _arguments(table, f"kora_reserver_{ancien}"):
         ne_plus_reserver(table, ancien)
         reserver(table, nouveau, droit=reserve[0])

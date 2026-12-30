@@ -277,7 +277,8 @@ def test_chaque_demande_est_un_nouvel_envoi() -> None:
 
 def test_un_lien_vers_soi_meme_ne_tourne_pas_sans_fin(monkeypatch: pytest.MonkeyPatch) -> None:
     # Écrit à la main, « le dossier parent » mène à la liste où le dossier s'ajoute.
-    forme = {"properties": {"parent": {"type": "string", "format": "uuid", LIEN: "/api/dossiers"}}}
+    parent: dict[str, Any] = {"type": "string", "format": "uuid", LIEN: "/api/dossiers"}
+    forme = {"properties": {"parent": parent}}
     corps = {"requestBody": {"content": {"application/json": {"schema": forme}}}}
     routes = [
         Operation("commun.yaml", "POST", "/api/dossiers", corps),
@@ -295,7 +296,14 @@ def test_un_lien_vers_soi_meme_ne_tourne_pas_sans_fin(monkeypatch: pytest.Monkey
         return {"id": "d1"}
 
     api.post("/api/dossiers")(ajouter)
-    assert existants(TestClient(api), routes[1])["id"] == "d1"
+    connues = existants(TestClient(api), routes[1])
+    assert connues["id"] == "d1"
+    # S'il peut manquer, il manque : le premier dossier n'a pas de parent, et aucun n'est le sien.
+    parent["type"] = ["string", "null"]
+    for route in routes:
+        assert ordinaire(route, connues | {f"{LIEN} /api/dossiers": "d1"}).corps == (
+            b'{"parent": null}'
+        )
 
 
 def test_un_champ_de_fichiers_recoit_un_vrai_fichier(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -176,7 +176,7 @@ def _recuperable(table: type[Jetable]) -> sa.ColumnElement[bool]:
 
 
 async def que_rien_ne_designe(
-    session: AsyncSession, table: type[DuClient]
+    session: AsyncSession, table: type[DuClient], *, sauf_elle_meme: bool = False
 ) -> list[sa.ColumnElement[bool]]:
     """Choisit les lignes qu'aucune autre ne désigne, d'après les clés étrangères de la base.
 
@@ -186,6 +186,7 @@ async def que_rien_ne_designe(
     Args:
         session: Session de la base.
         table: Modèle de la table.
+        sauf_elle_meme: Vrai pour ne pas compter les lignes de cette même table.
 
     Returns:
         Les conditions, à donner toutes à « where ».
@@ -194,11 +195,76 @@ async def que_rien_ne_designe(
     libres: list[sa.ColumnElement[bool]] = []
     nom = f"public.{citer(cible.name)}"
     for lien in await session.execute(_LIENS, {"table": nom}):
+        if sauf_elle_meme and (lien.schema, lien.nom) == ("public", cible.name):
+            continue
         autre = sa.table(lien.nom, *map(sa.column, lien.de), schema=lien.schema).alias()
         paires: list[tuple[str, str]] = list(zip(lien.de, lien.vers, strict=True))
         meme: list[sa.ColumnElement[bool]] = [autre.c[de] == cible.c[vers] for de, vers in paires]
         libres.append(~sa.exists().where(*meme))
     return libres
+
+
+async def _trouver_les_tours(session: AsyncSession, table: type[Jetable]) -> list[UUID]:
+    """Trouve les lignes trop anciennes qui ne sont plus désignées que l'une par l'autre.
+
+    Dans une table reliée à elle-même, Awa peut dépendre de Koffi, et Koffi d'Awa, une fois les deux
+    dans la corbeille : la règle des boucles ne regarde que ce qui n'y est pas. Chacun garderait
+    l'autre pour toujours.
+
+    Args:
+        session: Session de la base, où la corbeille est ouverte.
+        table: Modèle de la table.
+
+    Returns:
+        Leurs identifiants, à effacer d'un seul ordre. Rien si la table n'est pas reliée à
+        elle-même, ou si une autre ligne en désigne encore une, de près ou de loin.
+    """
+    cible = cast("sa.Table", sa.inspect(table).local_table)
+    liens = await session.execute(_LIENS, {"table": f"public.{citer(cible.name)}"})
+    siens = [lien for lien in liens if (lien.schema, lien.nom) == ("public", cible.name)]
+    if not siens:
+        return []
+    dessous, dessus = cible.alias("dessous"), cible.alias("dessus")
+    paires: list[list[tuple[str, str]]] = [
+        list(zip(lien.de, lien.vers, strict=True)) for lien in siens
+    ]
+
+    def designe(haut: sa.FromClause) -> sa.ColumnElement[bool]:
+        """Dit que « dessous » désigne une ligne.
+
+        Args:
+            haut: La table de cette ligne.
+
+        Returns:
+            La condition.
+        """
+        egales = (sa.and_(*(dessous.c[de] == haut.c[vers] for de, vers in lien)) for lien in paires)
+        return sa.or_(*egales)
+
+    limite = sa.func.now() - DUREE
+    libres = await que_rien_ne_designe(session, table, sauf_elle_meme=True)
+    recente = sa.or_(dessous.c.supprime_le.is_(None), dessous.c.supprime_le > limite)
+    # Ceux qu'il faut garder, puis tous ceux dont ils dépendent.
+    gardes = (
+        sa.select(cible.c.id)
+        .where(
+            cible.c.supprime_le <= limite,
+            sa.or_(*(~libre for libre in libres), sa.exists().where(designe(cible), recente)),
+        )
+        .cte("gardes", recursive=True)
+    )
+    gardes = gardes.union(
+        sa.select(dessus.c.id)
+        .join(dessous, designe(dessus))
+        .join(gardes, gardes.c.id == dessous.c.id)
+        .where(dessus.c.supprime_le <= limite)
+    )
+    tours = (
+        sa.select(table.id)
+        .where(table.supprime_le <= limite, table.id.not_in(sa.select(gardes.c.id)))
+        .with_for_update(skip_locked=True)
+    )
+    return list(await session.scalars(tours))
 
 
 async def _faire_le_menage(session: AsyncSession, table: type[Jetable]) -> None:
@@ -221,7 +287,7 @@ async def _faire_le_menage(session: AsyncSession, table: type[Jetable]) -> None:
         # Une ligne que quelqu'un remet, ou qu'un autre ménage efface, est laissée.
         .with_for_update(skip_locked=True)
     )
-    choisies = list(await session.scalars(anciennes))
+    choisies = list(await session.scalars(anciennes)) or await _trouver_les_tours(session, table)
     if not choisies:
         return
     # Une ligne désignée à l'instant même fait tout remettre à la suppression suivante.

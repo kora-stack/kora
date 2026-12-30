@@ -142,6 +142,9 @@ class _Modele:
             ("Feuille", "Colonne", "Obligatoire", "Ce qu'il faut écrire")
         ):
             feuille.write_string(rang, place, titre, self._entete)
+        # Un numéro que la base donne n'a pas de colonne : rien ne nomme alors une ligne du fichier.
+        nommante = attendu.classeur.colonnes[0].champ
+        relie = any(entree.champ == nommante for entree in attendu.visibles(premiere))
         for table in attendu.tables:
             for entree in attendu.visibles(table):
                 rang += 1
@@ -149,7 +152,7 @@ class _Modele:
                 feuille.write_string(rang, 0, table.nom, self._texte)
                 feuille.write_string(rang, 1, entree.titre, self._gras)
                 feuille.write_string(rang, 2, obligatoire, self._texte)
-                feuille.write_string(rang, 3, _conseiller(entree), self._texte)
+                feuille.write_string(rang, 3, _conseiller(entree, relie=relie), self._texte)
 
     def ranger_les_choix(self) -> None:
         """Ajoute la feuille où les listes à dérouler prennent leurs choix.
@@ -198,15 +201,18 @@ def _lister(entree: Entree) -> tuple[str, ...]:
     return _OUI_NON if bool in entree.admis else ()
 
 
-def _conseiller(entree: Entree) -> str:
+def _conseiller(entree: Entree, *, relie: bool) -> str:
     """Dit quoi écrire dans une colonne.
 
     Args:
         entree: La colonne.
+        relie: Vrai si une ligne du fichier peut en désigner une autre par son nom.
 
     Returns:
         La phrase.
     """
+    if entree.lien and entree.lien.soi and relie:
+        return "Le nom d'une autre ligne de ce fichier, ou d'un élément qui existe déjà."
     if entree.lien:
         return "Le nom d'un élément qui existe déjà, écrit comme à la page."
     if entree.plusieurs:

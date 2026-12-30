@@ -383,7 +383,7 @@ def lire_les_modules(racine: Path) -> tuple[list[ModuleAExemples], list[str]]:
             ) from erreur
         lus[module.identifiant] = module
     ordre = TopologicalSorter(
-        {nom: sorted(module.cibles & lus.keys()) for nom, module in lus.items()}
+        {nom: sorted(module.cibles & lus.keys() - {nom}) for nom, module in lus.items()}
     )
     try:
         return [lus[nom] for nom in ordre.static_order()], sans_description
@@ -521,6 +521,9 @@ def _remplir_un_module(visite: Visite, module: ModuleAExemples, nombre: int, fai
         return
     champs = _avec_leurs_codes(visite.api, module)
     liens = {cible: _a_designer(visite, cible) for cible in module.cibles}
+    # Un salarié et son responsable : un exemple n'en désigne qu'un autre, ajouté avant lui.
+    voisins = liens.get(module.identifiant, [])
+    voisins[:] = [id for id in voisins if id in elements]
     for champ in champs:
         if champ.cible and not champ.facultatif and not liens[champ.cible]:
             fait.raison = (
@@ -539,6 +542,7 @@ def _remplir_un_module(visite: Visite, module: ModuleAExemples, nombre: int, fai
             reponse = visite.navigateur.post(f"/api/{module.identifiant}", json=saisie)
             if reponse.is_success:
                 elements.append(reponse.json()["id"])
+                voisins.append(elements[-1])
                 # Noté tout de suite : arrêtée en chemin, la commande sait encore tout retirer.
                 visite.carnet.ecrire(module.identifiant, elements)
                 fait.ajoutes += 1
@@ -752,23 +756,28 @@ async def _retirer(
         DBAPIError: La base a refusé pour une autre raison : le module a été changé à la main.
     """
     table = sa.table(nom, sa.column("id", sa.Uuid))
-    gardes, tenus = list[str](), list[str]()
+    tenus = list[str]()
     async with (
         base.session(client) as session,
         sans_limite(session),
         ouvrir_la_corbeille(session),
     ):
-        for id in elements:
-            try:
-                async with session.begin_nested():
-                    await session.execute(sa.delete(table).where(table.c.id == UUID(id)))
-            except DBAPIError as erreur:
-                if refus_du_verrou(erreur) is not None:
-                    tenus.append(id)
-                elif isinstance(erreur, IntegrityError):
-                    gardes.append(id)
-                else:
-                    raise
+        # À l'envers : un salarié part avant son responsable, ajouté plus tôt. Une personne a pu
+        # changer cet ordre depuis : ce qui reste est donc essayé de nouveau, tant qu'il en part.
+        gardes, restants = list(reversed(elements)), -1
+        while gardes and len(gardes) != restants:
+            essayes, restants, gardes = gardes, len(gardes), list[str]()
+            for id in essayes:
+                try:
+                    async with session.begin_nested():
+                        await session.execute(sa.delete(table).where(table.c.id == UUID(id)))
+                except DBAPIError as erreur:
+                    if refus_du_verrou(erreur) is not None:
+                        tenus.append(id)
+                    elif isinstance(erreur, IntegrityError):
+                        gardes.append(id)
+                    else:
+                        raise
     return gardes, tenus
 
 

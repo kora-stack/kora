@@ -32,7 +32,8 @@ interface Proposes<Element> extends Trouves<Element> {
 }
 
 /**
- * Champ d'un `Formulaire` qui désigne un élément d'un autre module, comme le client d'une facture.
+ * Champ d'un `Formulaire` qui désigne un élément d'un autre module, comme le client d'une facture,
+ * ou du même, comme le responsable d'un salarié.
  *
  * La personne tape quelques lettres, et choisit dans ce que la liste de l'autre module trouve.
  * `lireSaisie` le lit avec le genre « lien ». À placer sous `Connecte`.
@@ -49,6 +50,8 @@ interface Proposes<Element> extends Trouves<Element> {
  * @param props.nommer - Donne le nom d'un élément.
  * @param props.preciser - Donne de quoi distinguer deux éléments de même nom.
  * @param props.valeur - L'élément désigné au départ : son identifiant et son nom.
+ * @param props.sauf - Élément à ne pas proposer : celui que la personne change, s'il en désigne un du
+ * même module.
  * @param props.required - Vrai si le champ ne peut pas rester vide.
  * @param props.choisir - Reçoit chaque élément choisi, et le champ se vide pour le suivant. Pour en
  * désigner plusieurs : à la page d'en garder la liste. Le formulaire peut encore partir avec un
@@ -78,6 +81,7 @@ export function ChampLien<Element extends { id: string }>({
   nommer,
   preciser,
   valeur,
+  sauf,
   required = false,
   choisir: prendre,
 }: {
@@ -90,6 +94,7 @@ export function ChampLien<Element extends { id: string }>({
   nommer: (element: Element) => string;
   preciser?: (element: Element) => string | null;
   valeur?: readonly [id: string | null, nom: string | null] | undefined;
+  sauf?: string | undefined;
   required?: boolean;
   choisir?: (element: Element) => void;
 }) {
@@ -181,7 +186,7 @@ export function ChampLien<Element extends { id: string }>({
           `${adresse}?${demande.toString()}`,
           abandon.signal,
         );
-        if (!abandon.signal.aborted) recevoir({ ...rendus, voulu });
+        if (!abandon.signal.aborted) recevoir({ ...retirer(rendus, sauf), voulu });
       } catch (refus) {
         if (!(refus instanceof ErreurApi)) throw refus;
         if (!abandon.signal.aborted) setPanne(refus.message);
@@ -192,7 +197,7 @@ export function ChampLien<Element extends { id: string }>({
       clearTimeout(attente);
       abandon.abort();
     };
-  }, [adresse, cherche]);
+  }, [adresse, cherche, sauf]);
 
   /** Ferme la liste. */
   function fermer() {
@@ -407,6 +412,21 @@ export function ChampLien<Element extends { id: string }>({
  */
 function comparer(nom: string): string {
   return nom.trim().normalize("NFC").toLocaleLowerCase("fr");
+}
+
+/**
+ * Retire un élément de ce que la recherche a trouvé.
+ *
+ * @param trouves - Ce que l'API a rendu.
+ * @param sauf - Identifiant de l'élément. Absent : rien n'est retiré.
+ * @returns Les autres, et leur nombre.
+ */
+function retirer<Element extends { id: string }>(
+  { total, elements }: Trouves<Element>,
+  sauf: string | undefined,
+): Trouves<Element> {
+  const autres = elements.filter((element) => element.id !== sauf);
+  return { total: total - (elements.length - autres.length), elements: autres };
 }
 
 /**

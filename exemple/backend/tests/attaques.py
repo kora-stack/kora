@@ -625,8 +625,14 @@ def _corps(operation: Operation, connues: Mapping[str, str] | None = None) -> An
     montre = _montre(contrat, contenu)
     if isinstance(montre, dict):
         montre = cast("dict[str, Any]", montre)
-        for champ, liste in _designes(operation, LIEN).items():
-            if element := (connues or {}).get(f"{LIEN} {liste}"):
+        for champ, forme in _champs_avec(operation, LIEN).items():
+            element = (connues or {}).get(f"{LIEN} {forme[LIEN]}")
+            # Vers la même liste, comme un responsable : le premier ajouté n'a personne à désigner,
+            # et aucun ne se désigne lui-même.
+            ici = operation.chemin.split("/{")[0] == forme[LIEN]
+            if (ici or not element) and "null" in forme.get("type", ()):
+                _remplacer(montre, champ, None)
+            elif element:
                 _remplacer(montre, champ, element)
         for champ, adresse in _designes(operation, FICHIERS).items():
             # Un fichier inventé serait refusé, et la demande avec lui.
@@ -683,6 +689,19 @@ def _designes(operation: Operation, mot: str) -> dict[Chemin, str]:
     Returns:
         L'adresse où se trouve ce qui est désigné, pour chaque champ, ceux des lignes compris.
     """
+    return {champ: forme[mot] for champ, forme in _champs_avec(operation, mot).items()}
+
+
+def _champs_avec(operation: Operation, mot: str) -> dict[Chemin, Mapping[str, Any]]:
+    """Cherche les champs dont la forme porte un mot.
+
+    Args:
+        operation: La route.
+        mot: LIEN ou FICHIERS.
+
+    Returns:
+        La forme de chaque champ trouvé, ceux des lignes compris.
+    """
     if "requestBody" not in operation.description:
         return {}
     contrat, corps = suivre(operation.contrat, operation.description["requestBody"])
@@ -695,7 +714,7 @@ def _chercher_le_mot(
     forme: Any,  # noqa: ANN401
     mot: str,
     debut: Chemin = (),
-) -> Iterator[tuple[Chemin, str]]:
+) -> Iterator[tuple[Chemin, Mapping[str, Any]]]:
     """Cherche un mot dans les champs d'une forme, et dans ceux des lignes de ses listes.
 
     Args:
@@ -706,7 +725,7 @@ def _chercher_le_mot(
             n'en a, et une forme peut se contenir elle-même.
 
     Yields:
-        Chaque champ qui porte le mot, et ce que le mot dit.
+        Chaque champ qui porte le mot, et sa forme.
     """
     if not isinstance(forme, Mapping):
         return
@@ -715,7 +734,7 @@ def _chercher_le_mot(
         if not isinstance(champ, Mapping):
             continue
         if mot in champ:
-            yield (*debut, nom), champ[mot]
+            yield (*debut, nom), cast("Mapping[str, Any]", champ)
         elif not debut and "items" in champ:
             yield from _chercher_le_mot(contrat, champ["items"], mot, (nom,))
 

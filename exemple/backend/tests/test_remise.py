@@ -44,6 +44,9 @@ from tests.donnees import (
     vider,
 )
 from tests.scene import Scene, connecter
+from tests.test_boucles import TABLE as AGENTS
+from tests.test_boucles import creer_la_regle as interdire_les_tours
+from tests.test_boucles import creer_la_table as creer_les_agents
 from tests.test_circuits import TABLE as DEPENSES
 from tests.test_circuits_routes import DEMANDES, ouvrir_la_clinique, poser
 from tests.test_effacement import effacer, lire, revenir_en_arriere
@@ -417,6 +420,32 @@ def test_des_tables_qui_se_citent_l_une_l_autre(scene: Scene, essai: Adresses) -
     remettre(scene, essai)
     assert lire(scene, salles) == avant
     assert len(avant) == 2
+
+
+def test_une_hierarchie_retournee_depuis_revient(scene: Scene, essai: Adresses) -> None:
+    """La sauvegarde dit qu'Awa dépend de Koffi. Depuis, c'est l'inverse : aucun tour en chemin."""
+    for adresses in (scene.adresses, essai):
+        jouer(adresses, creer_les_agents, interdire_les_tours)
+    awa, koffi, mariam = (f"0198c0de-0000-7000-8000-00000000001{n}" for n in (1, 2, 3))
+    chez(
+        scene,
+        scene.acme,
+        f"insert into {AGENTS} (id, nom, chef) values"  # noqa: S608
+        f" ('{mariam}', 'Mariam', '{awa}'), ('{awa}', 'Awa', '{koffi}'),"
+        f" ('{koffi}', 'Koffi', null)",
+    )
+    lus = f"select id, nom, chef from {AGENTS} order by id"  # noqa: S608
+    avant = lire(scene, lus)
+    sauvegarder(scene, essai)
+    chez(
+        scene,
+        scene.acme,
+        f"update {AGENTS} set chef = null where id = '{awa}'",  # noqa: S608
+        f"update {AGENTS} set chef = '{mariam}' where id = '{koffi}'",  # noqa: S608
+    )
+    remettre(scene, essai)
+    assert lire(scene, lus) == avant
+    assert len(avant) == 3
 
 
 def test_les_lignes_d_un_element_reviennent_meme_de_la_corbeille(

@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session, SessionTransaction
 
 from app import horloge
 from app.base import duree, isolation, migrer
+from app.base.boucles import refus_de_la_boucle
 from app.base.evenements import ABONNEMENTS, Abonnement
 from app.base.isolation import IsolationIncompleteError
 from app.base.periodes import refus_de_la_periode
@@ -244,6 +245,7 @@ def _refus_dit(
         or refus_de_l_unicite(erreur)
         or refus_de_la_suite(erreur)
         or refus_de_la_periode(erreur)
+        or refus_de_la_boucle(erreur)
     )
 
 

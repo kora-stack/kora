@@ -64,6 +64,34 @@ def simplifier(texte: str) -> str:
     return " ".join(simple.split()).rstrip(" *:")
 
 
+_LETTRES = str.maketrans(
+    dict(zip("øłđɛɔŋɲɩʋɓɗɣ\u2010\u2013\u2019\u2018\u02bc", "oldeonniubdg--'''", strict=True))
+    | {"œ": "oe", "æ": "ae", "ß": "ss"}
+)
+
+
+def sans_accent(texte: str) -> str:
+    """Retire accents et majuscules, comme « kora_sans_accent » le fait dans la base.
+
+    Pour comparer deux noms du même fichier selon la règle qui les comparerait une fois enregistrés.
+    « simplifier » va plus loin : elle réunit les espaces, ce qui convient à un titre, pas à un nom.
+
+    Args:
+        texte: Le nom.
+
+    Returns:
+        Sa clé. Deux noms de même clé se lisent pareil.
+
+    Example:
+        ::
+
+            sans_accent("Élise") == sans_accent("ELISE")
+    """
+    lettres = unicodedata.normalize("NFKD", texte)
+    sans = "".join(lettre for lettre in lettres if not "\u0300" <= lettre <= "\u036f")
+    return sans.lower().translate(_LETTRES)
+
+
 def est_vide(case: object) -> bool:
     """Dit si une case n'a rien, ou seulement des espaces.
 

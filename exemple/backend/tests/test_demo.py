@@ -16,6 +16,7 @@ from alembic import op
 from fastapi import APIRouter
 from sqlalchemy.orm import Mapped
 
+from app.base.boucles import interdire_les_boucles
 from app.base.client import SessionDuClient
 from app.base.connexion import Base
 from app.base.corbeille import jeter
@@ -40,7 +41,7 @@ from outils.demo import ESSAIS, Carnet, DemandeRefuseeError, executer, lire_les_
 from tests.donnees import Adresses, creer_compte, jouer, ouverte
 from tests.donnees import executer as executer_sql
 
-CLIENTS, FACTURES = "essai_clients", "essai_factures"
+CLIENTS, FACTURES, SALARIES = "essai_clients", "essai_factures", "essai_salaries"
 REFUSES: set[str] = set()
 """Fins de numéro que le module des factures refuse. « tous » les refuse tous, « faute » s'arrête
 sur une faute du code."""
@@ -79,6 +80,20 @@ class FactureDEssai(Jetable, Modele):
     montant: Mapped[Decimal]
 
 
+class SalarieDEssai(Jetable, Modele):
+    """Un salarié, qui en désigne un autre.
+
+    Attributes:
+        nom: Son nom.
+        responsable: Celui dont il dépend.
+    """
+
+    __tablename__ = SALARIES
+
+    nom: Mapped[str]
+    responsable: Mapped[UUID | None]
+
+
 class Statut(StrEnum):
     """Codes admis par le contrat."""
 
@@ -90,6 +105,13 @@ class ClientSaisi(Forme):
     """Un client, à remplir."""
 
     nom: str
+
+
+class SalarieSaisi(Forme):
+    """Un salarié, à remplir."""
+
+    nom: str
+    responsable: UUID | None = None
 
 
 class ArticleSaisi(Forme):
@@ -167,8 +189,27 @@ FICHES: dict[str, Any] = {
     "fait_main": None,
 }
 
+RELIE_A_SOI: dict[str, Any] = {
+    "titre": "Salariés",
+    "identifiant": "essai-salaries",
+    "element": "un salarié",
+    "champs": [
+        {"libelle": "Nom", "nom": "nom", "type": "texte"},
+        {
+            "libelle": "Responsable",
+            "nom": "responsable",
+            "type": "lien",
+            "precision": "essai-salaries",
+            "facultatif": True,
+        },
+    ],
+}
+"""Un module dont chaque élément en désigne un autre du même module."""
 
-def module(titre: str, table: type[ClientDEssai | FactureDEssai], saisie: type[Forme]) -> Module:
+
+def module(
+    titre: str, table: type[ClientDEssai | FactureDEssai | SalarieDEssai], saisie: type[Forme]
+) -> Module:
     """Fait un module, avec une liste et de quoi ajouter.
 
     Args:
@@ -300,7 +341,9 @@ async def inscrire(base: Base, role: str = ADMINISTRATEUR) -> UUID:
     return client
 
 
-async def ajouter(base: Base, client: UUID, ligne: ClientDEssai | FactureDEssai) -> UUID:
+async def ajouter(
+    base: Base, client: UUID, ligne: ClientDEssai | FactureDEssai | SalarieDEssai
+) -> UUID:
     """Ajoute une ligne, comme une vraie saisie.
 
     Args:
@@ -494,6 +537,62 @@ def test_un_exemple_modifie_ou_jete_part_aussi(projet: Path, base_a_jour: Adress
     assert demander(projet, base_a_jour, "effacer") == []
 
 
+def creer_la_table_des_salaries() -> None:
+    """Crée une table reliée à elle-même, comme la migration de son module."""
+    creer_table_du_client(
+        SALARIES,
+        sa.Column("nom", sa.Text, nullable=False),
+        sa.Column("responsable", sa.Uuid),
+        sa.Column("version", sa.Integer, nullable=False, server_default="1"),
+    )
+    relier(SALARIES, "responsable", SALARIES)
+    suivre_les_changements(SALARIES)
+    ajouter_une_corbeille(SALARIES)
+    interdire_les_boucles(SALARIES, "responsable")
+
+
+def test_un_module_relie_a_lui_meme_se_remplit_et_se_vide(
+    projet: Path, base_a_jour: Adresses, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jouer(base_a_jour, creer_la_table_des_salaries)
+    salaries = module("Salariés", SalarieDEssai, SalarieSaisi)
+    monkeypatch.setattr(registre, "MODULES", (*registre.MODULES, salaries))
+    dossier = projet / "backend" / "app" / "modules" / SALARIES
+    dossier.mkdir()
+    (dossier / "__init__.py").touch()
+    (dossier / "module.json").write_text(json.dumps(RELIE_A_SOI), "utf-8")
+    client = dans_la_base(base_a_jour, inscrire)
+    a_moi = dans_la_base(base_a_jour, lambda b: ajouter(b, client, SalarieDEssai(nom="À moi")))
+
+    seulement = ("--nombre", "8", "--module", "essai-salaries")
+    assert demander(projet, base_a_jour, "remplir", *seulement) == [fait("Salariés", 8)]
+    lus = dans_la_base(base_a_jour, lambda b: lire(b, client, SalarieDEssai))
+    exemples = {ligne.id for ligne in lus} - {a_moi}
+    chefs = {ligne.responsable for ligne in lus} - {None}
+    # Des exemples entre eux : aucun ne s'accroche au vrai salarié.
+    assert chefs
+    assert chefs <= exemples
+
+    async def retourner(base: Base) -> None:
+        """Met le premier exemple sous le dernier : l'ordre des ajouts ne suffit plus.
+
+        Args:
+            base: La base ouverte.
+        """
+        async with base.session(client) as session:
+            ranges = sa.select(SalarieDEssai).where(SalarieDEssai.id != a_moi)
+            premier, *autres = await session.scalars(ranges.order_by(SalarieDEssai.id))
+            for ligne in autres:
+                ligne.responsable = None
+            await session.flush()
+            premier.responsable = autres[-1].id
+
+    dans_la_base(base_a_jour, retourner)
+    assert demander(projet, base_a_jour, "effacer") == [efface("Salariés", 8)]
+    restent = dans_la_base(base_a_jour, lambda b: lire(b, client, SalarieDEssai))
+    assert [ligne.nom for ligne in restent] == ["À moi"]
+
+
 def test_un_exemple_valide_reste(projet: Path, base_a_jour: Adresses) -> None:
     dans_la_base(base_a_jour, inscrire)
     demander(projet, base_a_jour, "remplir", "--nombre", "3")
@@ -628,15 +727,15 @@ def test_un_carnet_abime_est_nomme(projet: Path, base_a_jour: Adresses, contenu:
                     "identifiant": "essai-clients",
                     "champs": [
                         {
-                            "libelle": "Parrain",
+                            "libelle": "Dernière facture",
                             "nom": "a",
                             "type": "lien",
-                            "precision": "essai-clients",
+                            "precision": "essai-factures",
                         }
                     ],
                 }
             ),
-            "tournent en rond : essai-clients → essai-clients",
+            "tournent en rond : .*essai-clients → essai-factures|essai-factures → essai-clients",
         ),
     ],
 )

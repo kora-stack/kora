@@ -38,14 +38,17 @@ const KONE: Client = { id: "k3", nom: "Koné", ville: null };
  * @param props - Propriétés.
  * @param props.valeur - Client de départ.
  * @param props.facultatif - Vrai si le client peut manquer.
+ * @param props.sauf - Élément à ne pas proposer.
  * @returns Le formulaire.
  */
 function Facture({
   valeur,
   facultatif = false,
+  sauf,
 }: {
   valeur?: readonly [string, string];
   facultatif?: boolean;
+  sauf?: string;
 }) {
   const { brouillon, effacer } = useBrouillon("facture");
   return (
@@ -70,6 +73,7 @@ function Facture({
         nommer={(client) => client.nom}
         preciser={(client) => client.ville}
         valeur={valeur}
+        sauf={sauf}
       />
     </Formulaire>
   );
@@ -300,6 +304,20 @@ describe("champ qui désigne un élément d'un autre module", () => {
     await cliquer("Enregistrer");
     await waitFor(() => {
       expect(envois()).toEqual([{ client: "k3" }]);
+    });
+  });
+
+  it("ne propose pas l'élément à écarter, et ne le compte pas", async () => {
+    const { champ } = await ouvrir({ sauf: "k1", facultatif: true });
+    remplir("Client", "Kouassi");
+    const restants = await screen.findAllByRole("option");
+    expect(restants).toHaveLength(1);
+    expect(screen.getByText("1 trouvé.")).toBeDefined();
+    // Il est le seul de ce nom à pouvoir être désigné : le quitter le choisit.
+    fireEvent.blur(champ);
+    await cliquer("Enregistrer");
+    await waitFor(() => {
+      expect(envois()).toEqual([{ client: "k2" }]);
     });
   });
 

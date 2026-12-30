@@ -174,17 +174,18 @@ class ReceptionExcel:
         await lot.comparer(self._session)
         if lot.dire().refus:
             raise ProblemeError(422, _expliquer(lot.dire()))
-        for rang, saisie in enumerate(lot.saisies):
+        prets = lot.prets
+        for element in prets:
             try:
-                await ajouter(saisie)
+                lot.retenir(element, await ajouter(lot.relier(element)))
             except SaisieRefuseeError as refus:
-                lot.situer(rang, refus.refus)
+                lot.situer(element, refus.refus)
                 raise ProblemeError(422, _expliquer(lot.dire())) from None
             except SuiteRefuseeError as refus:
                 raisons = " ".join(lire_les_raisons(refus))
-                lot.situer(rang, {"": f"« {refus.module} » ne l'accepte pas. {raisons}"})
+                lot.situer(element, {"": f"« {refus.module} » ne l'accepte pas. {raisons}"})
                 raise ProblemeError(422, _expliquer(lot.dire())) from None
-        nombre = len(lot.saisies)
+        nombre = len(prets)
         pluriel = "s" if nombre > 1 else ""
         fait = f"Import Excel dans « {attendu.classeur.titre} » : {nombre} élément{pluriel}"
         await tracer(self._session, self._compte, fait)

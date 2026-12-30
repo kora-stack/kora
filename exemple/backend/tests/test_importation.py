@@ -10,12 +10,14 @@ from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, cast
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
 from pydantic import ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.base.boucles import SOI_MEME
 from app.base.liens import INTERDIT, Lien
 from app.contrats.commun import ControleDImport
 from app.forme import Forme, ouvrir_les_champs, tous_les_champs
@@ -684,3 +686,225 @@ def test_un_champ_peut_s_appeler_numero(
     assert fautes(lot.dire()) == []
     assert [saisie.numero for saisie in lot.saisies] == ["F-12"]
     assert [billet.place for billet in lot.saisies[0].billets] == ["A1"][: len(billets)]
+
+
+class Agent(Forme):
+    """Un agent, tel qu'il se lit."""
+
+    nom: str
+    chef: UUID | None
+
+
+class AgentSaisi(Forme):
+    """Un agent, tel qu'il se remplit."""
+
+    nom: str
+    chef: UUID | None = None
+
+
+PATRON = UUID(int=70)
+"""L'agent « Patron », déjà enregistré."""
+ENREGISTRES = {PATRON: "Patron", UUID(int=71): "Ama", UUID(int=72): "SALI", UUID(int=73): "Chef"}
+"""Les agents déjà enregistrés."""
+
+
+async def nommer_les_agents(_: AsyncSession, ids: Collection[UUID]) -> Mapping[UUID, str]:
+    """Donne le nom d'agents enregistrés.
+
+    Args:
+        _: Session de la base, qui ne sert pas.
+        ids: Leurs identifiants.
+
+    Returns:
+        Leurs noms.
+    """
+    return {id: ENREGISTRES[id] for id in ids}
+
+
+async def chercher_les_agents(_: AsyncSession, noms: Collection[str]) -> Mapping[str, list[UUID]]:
+    """Trouve les agents enregistrés, sans regarder les majuscules.
+
+    Args:
+        _: Session de la base, qui ne sert pas.
+        noms: Noms cherchés.
+
+    Returns:
+        Leurs identifiants, par nom.
+    """
+    connus = {nom.lower(): [id] for id, nom in ENREGISTRES.items()}
+    return {nom: connus[nom.lower()] for nom in noms if nom.lower() in connus}
+
+
+AGENTS = Import(
+    Classeur("Agents", Agent, (Colonne("Nom", "nom"), Colonne("Chef", "chef"))),
+    AgentSaisi,
+    lambda saisie: saisie,
+    liens={"chef": Lien(rien, nommer_les_agents, "agents.lire", chercher_les_agents, soi=True)},
+    designer=chercher_les_agents,
+)
+
+
+def controler_des_agents(
+    *lignes: tuple[str, str], attendu: Import[AgentSaisi] = AGENTS
+) -> Lot[AgentSaisi]:
+    """Contrôle un fichier d'agents.
+
+    Args:
+        *lignes: Le nom de chacun, et celui de son chef.
+        attendu: Ce que le module attend.
+
+    Returns:
+        Le lot, prêt à être ajouté s'il n'a pas de refus.
+    """
+    lot = Lot(attendu)
+    lot.lire(fichier(Agents=[["Nom", "Chef"], *lignes]))
+    asyncio.run(lot.chercher(cast("AsyncSession", None), lambda _: True))
+    lot.controler()
+    asyncio.run(lot.comparer(cast("AsyncSession", None)))
+    return lot
+
+
+def enregistrer(lot: Lot[AgentSaisi]) -> dict[str, str | None]:
+    """Ajoute les agents d'un lot un par un, comme le fait « ReceptionExcel ».
+
+    Args:
+        lot: Un lot sans refus.
+
+    Returns:
+        Pour chacun, dans l'ordre des ajouts, le nom de son chef.
+    """
+    noms: dict[UUID | None, str | None] = {None: None, **ENREGISTRES}
+    fait: dict[str, str | None] = {}
+    for rang, element in enumerate(lot.prets, 100):
+        saisie = lot.relier(element)
+        # Un chef qui n'est pas encore enregistré lèverait ici une KeyError.
+        fait[saisie.nom] = noms[saisie.chef]
+        noms[UUID(int=rang)] = saisie.nom
+        lot.retenir(element, Mock(id=UUID(int=rang)))
+    return fait
+
+
+def test_un_chef_peut_etre_plus_bas_dans_le_fichier() -> None:
+    lot = controler_des_agents(
+        ("Binta", "koffi"), ("Yao", "Binta"), ("Koffi", "Patron"), ("Awa", ""), ("Issa", "Yao")
+    )
+    assert fautes(lot.dire()) == []
+    assert enregistrer(lot) == {
+        "Koffi": "Patron",
+        "Awa": None,
+        "Binta": "Koffi",
+        "Yao": "Binta",
+        "Issa": "Yao",
+    }
+    assert [*enregistrer(lot)] == ["Koffi", "Awa", "Binta", "Yao", "Issa"]
+
+
+@pytest.mark.parametrize(
+    ("lignes", "refus"),
+    [
+        ([("Koffi", "Koffi")], [(2, SOI_MEME)]),
+        (
+            [("Koffi", "Issa"), ("Issa", "Yao"), ("Yao", "Koffi"), ("Awa", "Yao")],
+            [(4, "« Koffi » dépend déjà de « Yao » : voyez la ligne 2.")],
+        ),
+        ([("Yao", ""), ("Yao", ""), ("Issa", "Yao")], [(4, "2 éléments s'appellent « Yao »")]),
+        # L'un est dans le fichier, l'autre déjà enregistré.
+        ([("Ama", ""), ("Issa", "Ama")], [(3, "2 éléments s'appellent « Ama »")]),
+        ([("Issa", "Personne")], [(2, "« Personne » n'existe pas")]),
+    ],
+)
+def test_une_hierarchie_fausse_dit_sa_ligne(
+    lignes: list[tuple[str, str]], refus: list[tuple[int, str]]
+) -> None:
+    dits = fautes(controler_des_agents(*lignes).dire())
+    assert [(ligne, colonne) for _, ligne, colonne, _ in dits] == [(n, "Chef") for n, _ in refus]
+    for (*_, raison), (_, attendue) in zip(dits, refus, strict=True):
+        assert attendue in raison
+
+
+def test_deux_noms_presque_pareils_se_distinguent() -> None:
+    lot = controler_des_agents(("Élise", ""), ("elise", ""), ("Issa", "Élise"), ("Awa", "elise"))
+    assert fautes(lot.dire()) == []
+    assert enregistrer(lot) == {"Élise": None, "elise": None, "Issa": "Élise", "Awa": "elise"}
+
+
+@pytest.mark.parametrize(
+    ("ecrit", "designe", "chef"),
+    [
+        # « Sali » n'est écrit ainsi que dans le fichier, « SALI » que dans la base.
+        ("Sali", "Sali", "Sali"),
+        ("Sali", "SALI", "SALI"),
+        # Une étoile et des espaces font un autre nom, comme dans la base.
+        ("Chef *", "Chef", "Chef"),
+        ("Chef  adjoint", "Chef", "Chef"),
+    ],
+)
+def test_le_nom_exact_l_emporte_ou_qu_il_soit(ecrit: str, designe: str, chef: str) -> None:
+    lot = controler_des_agents((ecrit, ""), ("Issa", designe))
+    assert fautes(lot.dire()) == []
+    assert enregistrer(lot)["Issa"] == chef
+
+
+def test_un_nom_presque_pareil_ne_suffit_pas() -> None:
+    dits = fautes(controler_des_agents(("Koffi *", ""), ("Issa", "Koffi")).dire())
+    assert [(ligne, colonne) for _, ligne, colonne, _ in dits] == [(3, "Chef")]
+
+
+def test_un_chef_que_le_module_retire_ne_revient_pas() -> None:
+    """Comme à la page : ce que « verifier » du module décide vaut aussi pour un fichier."""
+
+    def verifier(saisie: AgentSaisi) -> AgentSaisi:
+        """Retire son chef à la directrice.
+
+        Args:
+            saisie: L'agent.
+
+        Returns:
+            L'agent, tel que le module le garde.
+        """
+        return saisie.model_copy(update={"chef": None}) if saisie.nom == "Directrice" else saisie
+
+    lot = controler_des_agents(
+        ("Directrice", "Awa"), ("Awa", "Directrice"), attendu=replace(AGENTS, verifier=verifier)
+    )
+    # Le tour ne se ferme pas non plus : elle ne désigne plus personne.
+    assert fautes(lot.dire()) == []
+    assert enregistrer(lot) == {"Directrice": None, "Awa": "Directrice"}
+
+
+def test_une_longue_chaine_se_controle_vite() -> None:
+    """Chacun sous le suivant : le pire ordre, et la plus longue chaîne d'un fichier permis."""
+    nombre = 3000
+    lignes = [(f"N{rang}", f"N{rang + 1}") for rang in range(nombre)]
+    lot = controler_des_agents(*lignes, (f"N{nombre}", ""))
+    assert fautes(lot.dire()) == []
+    assert [*enregistrer(lot)][:2] == [f"N{nombre}", f"N{nombre - 1}"]
+
+
+def test_un_ajout_qui_ne_rend_pas_l_element_se_voit() -> None:
+    lot = controler_des_agents(("Koffi", ""))
+    with pytest.raises(TypeError, match="avec son id"):
+        lot.retenir(lot.prets[0], None)
+
+
+@pytest.mark.parametrize(
+    ("numeros", "conseil"),
+    [
+        ((), "Le nom d'une autre ligne de ce fichier"),
+        # Donné par la base : le fichier n'en a pas la colonne, et rien n'y nomme une ligne.
+        ((Colonne("Dossier", "dossier", donnee=True),), "Le nom d'un élément qui existe déjà"),
+    ],
+)
+def test_le_modele_ne_promet_que_ce_que_l_import_sait_relier(
+    numeros: tuple[Colonne, ...], conseil: str
+) -> None:
+    class Affaire(Agent):
+        """Un agent qui a aussi un numéro, donné par la base."""
+
+        dossier: str
+
+    colonnes = (*numeros, Colonne("Nom", "nom"), Colonne("Chef", "chef"))
+    attendu = replace(AGENTS, classeur=Classeur("Agents", Affaire, colonnes))
+    aide = str(relire(ecrire_le_modele(attendu))[AIDE])
+    assert conseil in aide
+    assert ("une autre ligne de ce fichier" in aide) is (not numeros)

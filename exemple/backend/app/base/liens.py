@@ -55,7 +55,7 @@ INTERDIT = "Vous n'avez pas le droit de voir ces éléments : vous ne pouvez pas
 
 @dataclass(frozen=True, slots=True)
 class Lien:
-    """Un champ qui désigne un élément d'un autre module.
+    """Un champ qui désigne un élément d'un autre module, ou du même.
 
     Attributes:
         trouver: « trouver » du « public.py » de l'autre module. Rend None si l'élément n'existe
@@ -67,6 +67,8 @@ class Lien:
         absent: Phrase d'un élément qui ne peut pas être choisi.
         homonymes: Phrase d'un import qui écrit un nom porté par plusieurs éléments. « {nombre} » et
             « {nom} » y sont remplacés.
+        soi: Vrai s'il désigne un élément du même module, comme le responsable d'un salarié : un
+            fichier Excel peut alors donner les deux (app/base/boucles.py).
     """
 
     trouver: Trouver
@@ -75,6 +77,7 @@ class Lien:
     designer: Designer | None = None
     absent: str = ABSENT
     homonymes: str = HOMONYMES
+    soi: bool = False
 
 
 async def nommer(

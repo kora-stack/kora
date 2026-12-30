@@ -5,6 +5,7 @@ n'existe pas pour elle, et ses demandes non plus.
 """
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from decimal import Decimal
 from typing import Annotated, cast
 from uuid import UUID
 
@@ -348,6 +349,7 @@ async def essayer_circuit(
         _lire(recu.tranches),
         recu.valeur,
         recu.compte or moi.compte.id,
+        recu.montant,
     )
     noms = await _nommer(session, {compte for _, comptes in etapes for compte in comptes[:NOMS]})
     return [
@@ -443,6 +445,9 @@ async def lire_le_circuit_de_l_element(
         champ=circuit.libelle,
         valeur=valeur,
         choix=choix,
+        somme=_montrer_la_somme(circuit, getattr(ligne, circuit.somme) if circuit.somme else None),
+        somme_a_remplir=en_place is None
+        and await demandes.attend_la_somme(session, circuit, ligne),
         manquants=[
             contrat.DocumentManquant(nom=circuit.documents[document], etape=etape)
             for document, etape in manquants.items()
@@ -547,16 +552,17 @@ def _resumer(
     Returns:
         Son résumé.
     """
-    valeur, choix = _montrer_la_valeur(circuit, demande.valeur)
+    champ, valeur, choix, somme = _montrer_ce_qui_choisit(circuit, demande)
     return contrat.DemandeEnAttente(
         id=demande.id,
         titre=circuit.titre,
         adresse=circuit.adresse,
         element=demande.element_id,
         nom=demande.nom,
-        champ=circuit.libelle,
+        champ=champ,
         valeur=valeur,
         choix=choix,
+        somme=somme,
         etape=lire_les_etapes(demande.etapes)[demande.etape - 1].nom,
         envoyee_le=demande.envoyee_le,
         envoyee_par=noms.get(demande.envoyee_par),
@@ -897,6 +903,7 @@ async def _decrire_le_circuit(
         choix=None
         if circuit.montant
         else [contrat.Choix(valeur=valeur, nom=nom) for valeur, nom in circuit.choix.items()],
+        somme=circuit.libelle_somme or None,
         documents=[
             contrat.Choix(valeur=champ, nom=nom) for champ, nom in circuit.documents.items()
         ],
@@ -1015,7 +1022,7 @@ async def _decrire(
     peut_rouvrir = droits.permet(moi.roles, circuit.rouvrir)
     rendues: list[contrat.Demande] = []
     for demande in lues:
-        valeur, choix = _montrer_la_valeur(circuit, demande.valeur)
+        champ, valeur, choix, somme = _montrer_ce_qui_choisit(circuit, demande)
         examen = examens.get(demande.id)
         refus = examen.refus(moi.id) if examen else None
         gestes: list[contrat.Geste] = []
@@ -1033,9 +1040,10 @@ async def _decrire(
                 adresse=circuit.adresse,
                 element=demande.element_id,
                 nom=demande.nom,
-                champ=circuit.libelle,
+                champ=champ,
                 valeur=valeur,
                 choix=choix,
+                somme=somme,
                 etat=contrat.Etat(demande.etat),
                 etape=demande.etape,
                 etapes=[etape.nom for etape in lire_les_etapes(demande.etapes)],
@@ -1067,6 +1075,25 @@ async def _decrire(
     return rendues
 
 
+def _montrer_ce_qui_choisit(
+    circuit: Circuit, demande: Demande
+) -> tuple[str, str, bool, contrat.Somme | None]:
+    """Met en clair ce qui a choisi les étapes d'une demande.
+
+    Args:
+        circuit: Le circuit du module, tel qu'il est maintenant.
+        demande: La demande, peut-être partie avant qu'il suive aussi une liste.
+
+    Returns:
+        Le nom du champ, sa valeur, vrai si c'est un choix, puis la somme qui compte en plus.
+    """
+    valeur, choix = _montrer_la_valeur(circuit, demande.valeur)
+    if circuit.somme and not choix:
+        # Partie selon son seul montant : c'est lui qu'il faut montrer, et aucune liste.
+        return circuit.libelle_somme, valeur, False, None
+    return circuit.libelle, valeur, choix, _montrer_la_somme(circuit, demande.montant)
+
+
 def _montrer_la_valeur(circuit: Circuit, gardee: str) -> tuple[str, bool]:
     """Met en clair ce qui choisit les étapes d'un élément.
 
@@ -1082,6 +1109,21 @@ def _montrer_la_valeur(circuit: Circuit, gardee: str) -> tuple[str, bool]:
     if isinstance(valeur, str):
         return circuit.choix.get(valeur, valeur), True
     return gardee, False
+
+
+def _montrer_la_somme(circuit: Circuit, montant: Decimal | None) -> contrat.Somme | None:
+    """Met en clair la somme qui compte en plus d'un choix.
+
+    Args:
+        circuit: Le circuit du module.
+        montant: Celle de l'élément, ou celle qu'une demande garde.
+
+    Returns:
+        Son nom et sa valeur, ou None si le circuit n'en suit pas et que la demande n'en garde pas.
+    """
+    if not circuit.somme and montant is None:
+        return None
+    return contrat.Somme(champ=circuit.libelle_somme or "Montant", valeur=montant)
 
 
 def _lire(tranches: Sequence[contrat.Tranche]) -> Regles:

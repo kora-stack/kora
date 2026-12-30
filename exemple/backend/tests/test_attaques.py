@@ -461,6 +461,8 @@ def test_une_valeur_piegee_est_refusee_ou_sans_effet(
     record_property: Callable[[str, object], None],
 ) -> None:
     scene.inscrire(role=ADMINISTRATEUR)
+    # Quelqu'un d'autre : personne ne se remplace soi-même.
+    scene.inscrire("yao@exemple.ci")
     connecter(visite)
     connues = existants(visite, operation)
     juste = envoyer(visite, ordinaire(operation, connues))

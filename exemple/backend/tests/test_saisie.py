@@ -49,7 +49,7 @@ def test_un_texte_vide_est_refuse_sauf_s_il_est_facultatif(vide: str) -> None:
     assert refus.value.refus == {"numero": "Ce champ est obligatoire."}
 
 
-@pytest.mark.parametrize("saisi", ["a\nb", "a\x00b", "a\tb", "a\x7fb"])
+@pytest.mark.parametrize("saisi", ["a\nb", "a\x00b", "a\tb", "a\x7fb", "a\ud800b"])
 def test_un_caractere_de_controle_est_refuse(saisi: str) -> None:
     controle = Controle()
     controle.texte("numero", saisi)

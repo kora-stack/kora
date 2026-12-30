@@ -19,6 +19,7 @@ import {
   enumerer,
   ETATS,
   GESTES_FAITS,
+  montrerLaSomme,
   montrerLaValeur,
 } from "@/lib/validation";
 
@@ -83,6 +84,7 @@ export function ContenuDeLaDemande({ demande }: { demande: Demande }) {
       <dl className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
         {[
           [demande.champ, montrerLaValeur(demande)],
+          ...(demande.somme?.valeur ? [[demande.somme.champ, montrerLaSomme(demande.somme)]] : []),
           ["État", ETATS[etat]],
           [
             "Envoyée",

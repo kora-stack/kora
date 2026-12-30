@@ -22,6 +22,7 @@ from app.circuits.regles import (
     choisir,
     controler,
     ecrire,
+    exiger_la_somme,
     lire,
     refus,
     suppleants,
@@ -36,6 +37,80 @@ MONTANTS = (
     Tranche((COMPTABILITE, DIRECTION)),
 )
 TYPES = (Tranche((CAISSE,), valeur="Fournitures"), Tranche((DIRECTION,), valeur="Voyage"))
+
+
+DEUX = (
+    Tranche((CAISSE,), jusqu_a=Decimal(500_000), valeur="Materiel"),
+    Tranche((COMPTABILITE, DIRECTION), valeur="Materiel"),
+    Tranche((DIRECTION,), valeur="Voyage"),
+)
+
+
+@pytest.mark.parametrize(
+    ("choix", "montant", "etapes"),
+    [
+        ("Materiel", "500000", ["Caisse"]),
+        ("Materiel", "500000.01", ["Comptabilité", "Direction"]),
+        ("Materiel", "-800000", ["Comptabilité", "Direction"]),
+        ("Voyage", "10", ["Direction"]),
+    ],
+)
+def test_un_choix_et_un_montant_choisissent_les_etapes(
+    choix: str, montant: str, etapes: list[str]
+) -> None:
+    choisies = choisir(DEUX, choix, Decimal(montant))
+    assert choisies is not None
+    assert [etape.nom for etape in choisies] == etapes
+    assert choisir(DEUX, "Formation", Decimal(montant)) is None
+
+
+def test_la_somme_ne_se_demande_que_si_elle_sert() -> None:
+    plafonnee = replace(DIRECTION, sa_saisie=PLAFOND, plafond=Decimal(50_000))
+    assert exiger_la_somme(DEUX, "Materiel")
+    assert not exiger_la_somme(DEUX, "Voyage")
+    assert exiger_la_somme((Tranche((plafonnee,), valeur="Voyage"),), "Voyage")
+    # Réglé quand seule la somme comptait.
+    assert exiger_la_somme(MONTANTS, "Voyage")
+
+
+def test_un_critere_de_plus_ou_de_moins_garde_des_etapes() -> None:
+    # Réglé quand un seul critère comptait : ces étapes valent encore.
+    assert choisir(TYPES, "Voyage", Decimal(800_000)) == (DIRECTION,)
+    assert choisir(MONTANTS, "Voyage", Decimal(800_000)) == (COMPTABILITE, DIRECTION)
+    # Le montant ne compte plus : les étapes les plus exigeantes, jamais les plus légères.
+    assert choisir(DEUX, "Materiel") == (COMPTABILITE, DIRECTION)
+
+
+@pytest.mark.parametrize(
+    ("regles", "champ"),
+    [
+        ((Tranche((CAISSE,)),), "tranches.0.valeur"),
+        ((*DEUX[:1], DEUX[2]), "tranches.0.jusqu_a"),
+        ((DEUX[0], DEUX[0], *DEUX[1:]), "tranches.1.jusqu_a"),
+        ((DEUX[1], DEUX[1], DEUX[2]), "tranches.0.jusqu_a"),
+        # Séparées, on ne voit plus qu'elles se suivent.
+        ((DEUX[0], DEUX[2], DEUX[1]), "tranches.2.valeur"),
+        ((*DEUX, Tranche((CAISSE,), valeur="Formation")), "tranches.3.valeur"),
+    ],
+)
+def test_un_circuit_a_deux_criteres_mal_regle_est_refuse(
+    regles: tuple[Tranche, ...], champ: str
+) -> None:
+    with pytest.raises(SaisieRefuseeError) as refusee:
+        controler(regles, choix=("Materiel", "Voyage"), somme=True)
+    assert champ in refusee.value.refus
+
+
+def test_un_circuit_a_deux_criteres_bien_regle_passe() -> None:
+    plafonnee = replace(DIRECTION, sa_saisie=PLAFOND, plafond=Decimal(50_000))
+    # Chaque choix repart de zéro : la limite d'un voyage peut être plus basse que la précédente.
+    regles = (
+        *DEUX[:2],
+        Tranche((CAISSE,), jusqu_a=Decimal(1000), valeur="Voyage"),
+        Tranche((plafonnee,), valeur="Voyage"),
+    )
+    controler(regles, choix=("Materiel", "Voyage"), somme=True)
+    assert lire(ecrire(regles)) == regles
 
 
 def test_un_circuit_regle_pour_un_choix_ne_dit_rien_d_un_montant() -> None:

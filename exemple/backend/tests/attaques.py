@@ -18,6 +18,8 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
+from app import horloge
+from app.droits.modeles import ADMINISTRATEUR
 from app.formes import numeroter_une_forme
 from tests.conformite import Operation, operations, suivre
 from tests.fichiers import fichier_d_essai
@@ -100,6 +102,10 @@ exemple qui les mettrait dans le désordre serait refusé avant d'atteindre ce q
 
 GENRE = "genre de"
 """Devant l'adresse d'un envoi, le genre de fichier que son champ accepte."""
+
+SAISIE = "saisie de"
+"""Devant l'adresse d'une route, les champs que le contrat seul ne sait pas remplir, en JSON : un
+circuit suit une somme ou une liste, selon le module."""
 
 type Chemin = tuple[str, ...]
 """Où est un champ dans une saisie : « ("client",) », ou « ("billets", "film") » pour une ligne."""
@@ -626,7 +632,8 @@ def _corps(operation: Operation, connues: Mapping[str, str] | None = None) -> An
             # Un fichier inventé serait refusé, et la demande avec lui.
             envoye = (connues or {}).get(f"{FICHIERS} {adresse}")
             _remplacer(montre, champ, [envoye] if envoye else [])
-    return cast("Any", montre)
+        montre |= json.loads((connues or {}).get(f"{SAISIE} {operation.chemin}", "{}"))
+    return montre
 
 
 def _remplacer(corps: object, chemin: Chemin, valeur: object) -> None:
@@ -821,7 +828,81 @@ def existants(
                 if "version" in valeurs:
                     connues["version"] = str(valeurs["version"])
                 break
+    if juste := _saisie_des_circuits(visite, operation, connues):
+        connues[f"{SAISIE} {operation.chemin}"] = json.dumps(juste)
     return connues
+
+
+def _saisie_des_circuits(
+    visite: TestClient, operation: Operation, connues: Mapping[str, str]
+) -> dict[str, Any]:
+    """Remplit ce qu'attend une route des circuits, d'après ceux du projet.
+
+    Args:
+        visite: Un navigateur où un administrateur est connecté.
+        operation: La route.
+        connues: Ce qui est déjà trouvé, dont le module du circuit.
+
+    Returns:
+        Les champs à mettre à la place de ceux de l'exemple. Vide pour une autre route, ou si rien
+        ne permet de la servir.
+    """
+    debut = "/api/validation/circuits/{module}"
+    if (operation.methode, operation.chemin) == ("POST", "/api/validation/remplacements"):
+        return _saisie_d_un_remplacement(visite)
+    if (operation.methode, operation.chemin) not in {("PUT", debut), ("POST", f"{debut}/essai")}:
+        return {}
+    lus = visite.get("/api/validation/circuits").json()["circuits"]
+    trouve = next((lu for lu in lus if lu["module"] == connues.get("module")), None)
+    if trouve is None:
+        return {}
+    # Avec une somme, une limite et un plafond de plus : les pièges visent aussi leurs montants.
+    avec_somme = trouve["choix"] is None or trouve["somme"] is not None
+    etape = {
+        "nom": "Direction",
+        "roles": [ADMINISTRATEUR],
+        "comptes": [],
+        "meme_equipe": False,
+        "sa_saisie": "plafond" if avec_somme else "jamais",
+        "plafond": "500" if avec_somme else None,
+        "document": None,
+    }
+    choix = [c["valeur"] for c in trouve["choix"] or ()]
+    tranches = [
+        {"jusqu_a": jusqu_a, "valeur": valeur, "etapes": [etape]}
+        for valeur in choix or [None]
+        for jusqu_a in (["1000", None] if avec_somme else [None])
+    ]
+    if operation.methode == "PUT":
+        return {"version": trouve["version"], "tranches": tranches}
+    return {
+        "tranches": tranches,
+        "valeur": choix[0] if choix else "100",
+        "montant": "100" if trouve["somme"] is not None else None,
+        "compte": None,
+    }
+
+
+def _saisie_d_un_remplacement(visite: TestClient) -> dict[str, Any]:
+    """Fait remplacer la personne connectée par une autre, un jour où personne ne le fait encore.
+
+    Args:
+        visite: Un navigateur où un administrateur est connecté.
+
+    Returns:
+        Le remplacement à demander. Vide s'il n'y a personne d'autre.
+    """
+    moi = visite.get("/api/session").json()["compte"]["email"]
+    lues = visite.get("/api/validation/decideurs")
+    autres = (
+        [p["id"] for p in lues.json()["elements"] if p["email"] != moi] if lues.is_success else []
+    )
+    if not autres:
+        return {}
+    # L'heure de l'application, pas celle du poste : un test l'arrête, et « un an au plus » la suit.
+    du = horloge.maintenant() + timedelta(days=1 + next(NUMEROS) % 300)
+    jours = {"du": du.isoformat(), "jusqu_a": (du + timedelta(hours=1)).isoformat()}
+    return {"absent": None, "remplacant": autres[0], **jours}
 
 
 def _jeter(visite: TestClient, element: Operation) -> None:

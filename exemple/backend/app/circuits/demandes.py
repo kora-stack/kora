@@ -38,6 +38,7 @@ from app.circuits.regles import (
     ecrire,
     ecrire_les_etapes,
     exiger,
+    exiger_la_somme,
     lire,
     lire_les_etapes,
     refus,
@@ -102,7 +103,7 @@ class Examen:
         etape: L'étape en cours.
         candidats: Comptes que l'étape désigne, et ceux qui les remplacent. Aucun : la demande est
             bloquée.
-        valeur: Montant ou choix de l'élément.
+        valeur: Montant de l'élément, ou son choix s'il n'a pas de montant.
         auteurs: Comptes de ceux qui ont saisi l'élément.
         remplaces: Pour chaque remplaçant, la personne absente à la place de qui il décide.
         ecartes: Comptes que l'étape désigne, mais qu'un remplacement ferait décider deux fois sur
@@ -211,7 +212,12 @@ async def controler_le_circuit(session: AsyncSession, circuit: Circuit, regles: 
         SaisieRefuseeError: Elles ne conviennent pas, ou nomment un rôle ou une personne que ce
             client n'a pas : l'étape attendrait pour toujours.
     """
-    controler(regles, choix=None if circuit.montant else circuit.choix, documents=circuit.documents)
+    controler(
+        regles,
+        choix=None if circuit.montant else circuit.choix,
+        somme=bool(circuit.somme),
+        documents=circuit.documents,
+    )
     roles = {*ROLES, *(str(role) for role in await session.scalars(sa.select(Role.id)))}
     nommes = {c for tranche in regles for etape in tranche.etapes for c in etape.comptes}
     comptes = {*await session.scalars(sa.select(Compte.id).where(Compte.id.in_(nommes)))}
@@ -339,7 +345,7 @@ async def envoyer(
         La demande, à sa première étape.
 
     Raises:
-        SaisieRefuseeError: Le champ qui choisit les étapes est vide, ou un document qu'une étape
+        SaisieRefuseeError: Un champ dont dépendent les étapes est vide, ou un document qu'une étape
             exige n'est pas joint.
         ProblemeError: Il n'existe plus (404), il est déjà envoyé, ou le circuit ne dit pas qui le
             valide, ou exige un document que le module ne reçoit plus (409).
@@ -371,7 +377,14 @@ async def envoyer(
     valeur = cast("Decimal | str | None", getattr(ligne, circuit.champ))
     if valeur is None:
         raise SaisieRefuseeError({circuit.champ: "Remplissez-le : il dit qui valide."})
-    etapes = choisir(lire(regle.regles), valeur)
+    montant = _lire_la_somme(circuit, ligne)
+    regles = lire(regle.regles)
+    if _somme_oubliee(circuit, regles, valeur, montant):
+        choix = circuit.choix.get(str(valeur), valeur)
+        raise SaisieRefuseeError(
+            {circuit.somme: f"Remplissez-le : pour « {choix} », il dit qui valide."}
+        )
+    etapes = choisir(regles, valeur, montant)
     if etapes is None:
         raise ProblemeError(
             409,
@@ -399,6 +412,7 @@ async def envoyer(
         circuit_id=regle.id,
         etapes=ecrire_les_etapes(etapes),
         valeur=str(valeur),
+        montant=montant,
     )
     session.add(demande)
     await session.flush()
@@ -425,11 +439,62 @@ async def dire_ce_qui_manque(
     valeur = cast("Decimal | str | None", getattr(ligne, circuit.champ))
     if regle is None or valeur is None:
         return {}
-    etapes = choisir(lire(regle.regles), valeur) or ()
+    regles, montant = lire(regle.regles), _lire_la_somme(circuit, ligne)
+    if _somme_oubliee(circuit, regles, valeur, montant):
+        return {}
+    etapes = choisir(regles, valeur, montant) or ()
     manquants = await _chercher_les_manquants(session, circuit, ligne.id, etapes)
     return {
         document: etape for document, etape in manquants.items() if document in circuit.documents
     }
+
+
+async def attend_la_somme(session: AsyncSession, circuit: Circuit, ligne: Jetable) -> bool:
+    """Dit si la somme d'un élément est vide, et qu'il faut la remplir avant l'envoi.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit du module.
+        ligne: L'élément, en préparation.
+
+    Returns:
+        Vrai si l'envoi serait refusé pour cela.
+    """
+    regle = await en_vigueur(session, circuit.table)
+    valeur = cast("Decimal | str | None", getattr(ligne, circuit.champ))
+    if regle is None or valeur is None:
+        return False
+    return _somme_oubliee(circuit, lire(regle.regles), valeur, _lire_la_somme(circuit, ligne))
+
+
+def _lire_la_somme(circuit: Circuit, ligne: Jetable) -> Decimal | None:
+    """Lit la somme qui compte en plus du choix.
+
+    Args:
+        circuit: Le circuit du module.
+        ligne: L'élément.
+
+    Returns:
+        La somme, ou None si elle est vide ou si le circuit n'en suit pas.
+    """
+    return cast("Decimal | None", getattr(ligne, circuit.somme)) if circuit.somme else None
+
+
+def _somme_oubliee(
+    circuit: Circuit, regles: Regles, valeur: Decimal | str, montant: Decimal | None
+) -> bool:
+    """Dit si les étapes dépendent d'une somme qui n'est pas remplie.
+
+    Args:
+        circuit: Le circuit du module.
+        regles: Ses règles en vigueur.
+        valeur: Le choix de l'élément.
+        montant: Sa somme.
+
+    Returns:
+        Vrai s'il faut la remplir.
+    """
+    return bool(circuit.somme) and montant is None and exiger_la_somme(regles, str(valeur))
 
 
 async def _chercher_les_manquants(
@@ -586,7 +651,8 @@ def regarder(
     return Examen(
         etape,
         (designes | remplaces.keys()) - ecartes,
-        relire_la_valeur(circuit, demande.valeur),
+        # Un choix ne dit rien d'un plafond : seule la somme compte alors.
+        relire_la_valeur(circuit, demande.valeur) if demande.montant is None else demande.montant,
         frozenset(demande.auteurs),
         remplaces,
         frozenset(ecartes),
@@ -601,10 +667,11 @@ def relire_la_valeur(circuit: Circuit, valeur: str) -> Decimal | str:
         valeur: Le texte gardé.
 
     Returns:
-        Le montant, ou le choix. Un choix aussi pour une demande d'avant que le module suive un
-        montant : elle garde ses étapes, et se décide encore.
+        Le montant, ou le choix. Une demande partie avant que le circuit change garde ce qui a
+        choisi ses étapes : un choix si le module suit maintenant un montant, un montant s'il suit
+        maintenant une liste et une somme. Elle se décide encore.
     """
-    if circuit.montant:
+    if circuit.montant or (circuit.somme and valeur not in circuit.choix):
         with contextlib.suppress(InvalidOperation):
             return Decimal(valeur)
     return valeur

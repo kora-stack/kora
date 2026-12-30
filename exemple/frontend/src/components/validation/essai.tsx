@@ -16,7 +16,7 @@ import { enumerer, situerLeRefus } from "@/lib/validation";
  *
  * @param props - Propriétés du composant.
  * @param props.circuit - Le circuit.
- * @param props.parties - Combien de parties le réglage montre.
+ * @param props.cas - Le cas de chaque partie que le réglage montre, pour nommer celle à corriger.
  * @param props.revision - Change avec le réglage : le résultat d'un essai ne vaut que pour le sien.
  * @param props.lire - Donne les règles telles qu'elles sont à l'écran. Une `ErreurApi` s'affiche ici,
  * avec l'endroit à corriger.
@@ -24,12 +24,12 @@ import { enumerer, situerLeRefus } from "@/lib/validation";
  */
 export function EssaiDuCircuit({
   circuit,
-  parties,
+  cas,
   revision,
   lire,
 }: {
   circuit: CircuitDuModule;
-  parties: number;
+  cas: readonly unknown[];
   revision: number;
   lire: () => Tranche[];
 }) {
@@ -51,19 +51,24 @@ export function EssaiDuCircuit({
         bouton="Essayer"
         envoyer={async (valeurs) => {
           setResultat(undefined);
-          const { valeur, compte } = lireSaisie(valeurs, {
+          const {
+            valeur,
+            compte,
+            montant = null,
+          } = lireSaisie(valeurs, {
             valeur: circuit.choix ? "texte" : "argent",
+            ...(circuit.somme !== null && { montant: "argent?" }),
             compte: "lien?",
           });
           try {
             const etapes = await envoyer<EtapeEssayee[]>(
               "POST",
               `/api/validation/circuits/${circuit.module}/essai`,
-              { tranches: lire(), valeur, compte },
+              { tranches: lire(), valeur, montant, compte },
             );
             setResultat({ pour: revision, etapes });
           } catch (refus) {
-            throw situerLeRefus(refus, circuit, parties);
+            throw situerLeRefus(refus, circuit, cas);
           }
         }}
       >
@@ -80,6 +85,15 @@ export function EssaiDuCircuit({
             inputMode="decimal"
             autoComplete="off"
             required
+          />
+        )}
+        {circuit.somme !== null && (
+          <Champ
+            nom="montant"
+            libelle={`${circuit.somme} à essayer`}
+            aide="Vide pour un élément qui n'en a pas."
+            inputMode="decimal"
+            autoComplete="off"
           />
         )}
         <ChampLien<Personne>

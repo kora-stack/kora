@@ -26,6 +26,7 @@ const DEMANDE: DemandeEnAttente = {
   champ: "Montant",
   valeur: "800000",
   choix: false,
+  somme: null,
   etape: "Direction",
   envoyee_le: "2026-12-26T10:00:00Z",
   envoyee_par: "Koffi",

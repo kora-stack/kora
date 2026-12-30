@@ -129,7 +129,8 @@ class Controle:
         """
         propre = normaliser(valeur or "")
         genres = {unicodedata.category(caractere) for caractere in propre}
-        if "Cc" in genres:
+        # « Cs » : un demi-caractère, que JSON accepte et qu'aucune réponse ne sait écrire.
+        if genres & {"Cc", "Cs"}:
             self.refuser(champ, "Ce texte contient un caractère interdit.")
         # « Cf » : des caractères que rien ne montre, comme l'espace de largeur nulle.
         return propre if genres - {"Cf", "Zs"} else None

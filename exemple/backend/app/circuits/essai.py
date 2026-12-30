@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.circuits.circuit import Circuit
 from app.circuits.demandes import controler_le_circuit, examiner_ensemble
 from app.circuits.modeles import Demande
-from app.circuits.regles import Regles, Valeur, choisir, ecrire_les_etapes
+from app.circuits.regles import Regles, Valeur, choisir, ecrire_les_etapes, exiger_la_somme
 from app.droits.politique import Politique
 from app.saisie import Controle
 
@@ -23,6 +23,7 @@ async def essayer(
     regles: Regles,
     valeur: str,
     auteur: UUID,
+    montant: Decimal | None = None,
 ) -> list[tuple[str, list[UUID]]]:
     """Dit par qui passerait un élément. N'enregistre rien.
 
@@ -33,6 +34,8 @@ async def essayer(
         regles: Les règles à essayer, enregistrées ou non.
         valeur: Un montant ou l'un des choix, en texte.
         auteur: Personne qui saisirait l'élément, et l'enverrait.
+        montant: Sa somme, si le circuit suit un choix et une somme. None pour un élément qui n'en
+            a pas.
 
     Returns:
         Pour chaque étape, son nom et les comptes qui pourraient décider. Aucun : la demande y
@@ -44,8 +47,13 @@ async def essayer(
     await controler_le_circuit(session, circuit, regles)
     controle = Controle()
     lue = _lire_la_valeur(controle, circuit, valeur)
+    if circuit.somme and montant is None and exiger_la_somme(regles, valeur):
+        controle.refuser("montant", "Remplissez-le : pour ce choix, il dit qui valide.")
+    elif montant is not None and not circuit.somme:
+        controle.refuser("montant", "Ce circuit ne suit pas une somme en plus.")
+    controle.argent("montant", montant)
     controle.finir()
-    etapes = choisir(regles, lue)
+    etapes = choisir(regles, lue, montant)
     if etapes is None:
         controle.refuser("valeur", "Ce circuit ne dit pas qui valide ce choix.")
     controle.finir()
@@ -55,6 +63,7 @@ async def essayer(
             etapes=ecrire_les_etapes(etapes or ()),
             etape=numero,
             valeur=str(lue),
+            montant=montant,
             ajoute_par=auteur,
             envoyee_par=auteur,
             auteurs=[auteur],

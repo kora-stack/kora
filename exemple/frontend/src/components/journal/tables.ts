@@ -101,6 +101,7 @@ export const TABLES: TableDuJournal[] = [
       etat: ["État", ETATS],
       etape: ["Étape", "entier"],
       valeur: ["Montant ou choix", "argent-ou-texte"],
+      montant: ["Montant", "argent"],
       module: null,
       nom: null,
       element_id: null,

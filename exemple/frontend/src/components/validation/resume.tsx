@@ -9,12 +9,18 @@ import { nommerLaTranche } from "@/lib/validation";
  * @returns Le résumé, avec les choix que personne ne valide encore.
  */
 export function EtapesDuCircuit({ circuit }: { circuit: CircuitDuModule }) {
-  const { tranches, choix, version } = circuit;
+  const { tranches, choix, somme, version } = circuit;
   if (version === 0) {
     return <span>Pas encore réglé : rien ne peut être envoyé pour validation.</span>;
   }
   const oublies = (choix ?? []).filter(
-    ({ valeur }) => !tranches.some((tranche) => tranche.valeur === valeur),
+    ({ valeur }) =>
+      !tranches.some(
+        (tranche) =>
+          tranche.valeur === valeur ||
+          // Réglé quand seule la somme comptait : ces limites valent pour chaque choix.
+          (somme !== null && tranche.valeur === null),
+      ),
   );
   return (
     <>

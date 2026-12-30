@@ -30,6 +30,10 @@ export type CircuitDuModule = {
      */
     choix: Array<Choix> | null;
     /**
+     * Nom de la somme d'argent qui compte en plus du choix, comme « Montant ». Chaque choix a alors ses limites. null si un seul champ choisit les étapes.
+     */
+    somme: string | null;
+    /**
      * Champs de fichiers qu'une étape peut exiger, comme « Devis ». Un champ réservé à un droit n'y est pas.
      */
     documents: Array<Choix>;
@@ -49,6 +53,20 @@ export type Choix = {
     nom: string;
 };
 
+/**
+ * Une somme d'argent qui choisit les étapes, en plus d'un choix.
+ */
+export type Somme = {
+    /**
+     * Son nom, comme « Montant ».
+     */
+    champ: string;
+    /**
+     * null si elle n'est pas remplie.
+     */
+    valeur: string | null;
+};
+
 export type CircuitSaisi = {
     /**
      * Version que la page montrait. 0 pour un premier réglage.
@@ -62,7 +80,7 @@ export type CircuitSaisi = {
  */
 export type Tranche = {
     /**
-     * Montant jusqu'où elle vaut, compris. null pour la dernière, qui vaut pour tout ce qui dépasse, et pour une liste de choix.
+     * Montant jusqu'où elle vaut, compris. null pour la dernière, qui vaut pour tout ce qui dépasse, et pour une liste de choix seule. Avec un choix et une somme, les parties d'un même choix se suivent, et sa dernière est null.
      */
     jusqu_a: string | null;
     /**
@@ -199,6 +217,10 @@ export type EssaiSaisi = {
      */
     valeur: string;
     /**
+     * La somme, si le circuit suit un choix et une somme. null pour un élément qui n'en a pas : refusé si les étapes de ce choix en dépendent.
+     */
+    montant?: string | null;
+    /**
      * Personne qui saisirait et enverrait l'élément. null pour soi-même.
      */
     compte: string | null;
@@ -241,6 +263,14 @@ export type ElementDansSonCircuit = {
      * Vrai pour un choix, faux pour une somme d'argent.
      */
     choix: boolean;
+    /**
+     * La somme qui compte en plus du choix. null si un seul champ choisit.
+     */
+    somme: Somme | null;
+    /**
+     * Vrai si cette somme est vide alors que les étapes en dépendent : l'envoi serait refusé.
+     */
+    somme_a_remplir: boolean;
     /**
      * Documents à joindre avant l'envoi. Vide si l'élément n'est pas en préparation.
      */
@@ -337,6 +367,10 @@ export type DemandeEnAttente = {
      */
     choix: boolean;
     /**
+     * La somme qui a compté en plus du choix, ou null.
+     */
+    somme: Somme | null;
+    /**
      * Nom de l'étape en cours.
      */
     etape: string;
@@ -360,6 +394,7 @@ export type Demande = {
     champ: string;
     valeur: string;
     choix: boolean;
+    somme: Somme | null;
     etat: Etat;
     /**
      * Numéro de l'étape en cours, ou de la dernière. À rendre avec sa décision.

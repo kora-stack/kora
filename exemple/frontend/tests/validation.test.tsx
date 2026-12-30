@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BarreDuCompte } from "@/components/barre-du-compte";
@@ -69,6 +69,7 @@ const ATTENDUE: DemandeEnAttente = {
   champ: "Montant",
   valeur: "800000",
   choix: false,
+  somme: null,
   etape: "Direction",
   envoyee_le: "2026-12-26T10:00:00Z",
   envoyee_par: "Koffi",
@@ -104,6 +105,7 @@ const CIRCUIT: CircuitDuModule = {
   titre: "Dépenses",
   champ: "Montant",
   choix: null,
+  somme: null,
   documents: [],
   version: 3,
   tranches: [
@@ -113,6 +115,22 @@ const CIRCUIT: CircuitDuModule = {
   noms: [
     { id: "caisse", nom: "Caisse" },
     { id: "mariam", nom: "Mariam" },
+  ],
+};
+/** Le circuit d'une école : un achat a des limites, et une sortie n'a pas de prix. */
+const ACHATS_ET_SORTIES: CircuitDuModule = {
+  ...CIRCUIT,
+  champ: "Genre",
+  somme: "Montant",
+  choix: [
+    { valeur: "achat", nom: "Achat" },
+    { valeur: "sortie", nom: "Sortie" },
+    { valeur: "travaux", nom: "Travaux" },
+  ],
+  tranches: [
+    { jusqu_a: "100000", valeur: "achat", etapes: [CAISSE] },
+    { jusqu_a: null, valeur: "achat", etapes: [CAISSE, DIRECTION] },
+    { jusqu_a: null, valeur: "sortie", etapes: [DIRECTION] },
   ],
 };
 const DOCUMENTS = [
@@ -211,10 +229,21 @@ describe("les mots de la validation", () => {
     expect(nommerLaTranche(CIRCUIT, tranches, 0)).toBe("Jusqu'à 100\u202f000");
     expect(nommerLaTranche(CIRCUIT, tranches, 1)).toBe("Au-delà");
     expect(nommerLaTranche(CIRCUIT, tranches.slice(1), 0)).toBe("Dans tous les cas");
-    const choix = { choix: [{ valeur: "achat", nom: "Achat" }] };
+    const choix = { choix: [{ valeur: "achat", nom: "Achat" }], somme: null };
     expect(nommerLaTranche(choix, [{ jusqu_a: null, valeur: "achat" }], 0)).toBe("Achat");
     // Un choix retiré du module depuis garde au moins sa valeur.
     expect(nommerLaTranche(choix, [{ jusqu_a: null, valeur: "voyage" }], 0)).toBe("voyage");
+  });
+
+  it("nomme le choix et la limite quand un circuit suit les deux", () => {
+    const parties = ACHATS_ET_SORTIES.tranches;
+    expect(parties.map((_, rang) => nommerLaTranche(ACHATS_ET_SORTIES, parties, rang))).toEqual([
+      "Achat, jusqu'à 100\u202f000",
+      "Achat, au-delà",
+      "Sortie",
+    ]);
+    // Réglé quand seule la somme comptait : ces limites valent pour chaque choix.
+    expect(nommerLaTranche(ACHATS_ET_SORTIES, CIRCUIT.tranches, 1)).toBe("Au-delà");
   });
 
   it("n'explique la validation qu'à qui ouvre un module qui suit un circuit", () => {
@@ -442,6 +471,8 @@ describe("FenetreDeValidation", () => {
     champ: "Montant",
     valeur: "800000.00",
     choix: false,
+    somme: null,
+    somme_a_remplir: false,
     manquants: [],
     peut_envoyer: true,
     demandes: [],
@@ -491,6 +522,30 @@ describe("FenetreDeValidation", () => {
     });
     expect(annonces).toHaveBeenCalledOnce();
     window.removeEventListener("kora:demandes-changees", annonces);
+  });
+
+  it("n'arrête pas une sortie sans prix, et réclame celui d'un achat", async () => {
+    const sortie = {
+      ...PRETE,
+      champ: "Genre",
+      valeur: "Sortie",
+      choix: true,
+      somme: { champ: "Montant", valeur: null },
+    };
+    essai.reponses[`GET ${ELEMENT}`] = json(sortie);
+    ouvrir();
+    expect(await screen.findByText("Sortie")).toBeDefined();
+    expect(screen.getByText("aucun")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Envoyer pour validation" })).toBeDefined();
+    cleanup();
+    essai.reponses[`GET ${ELEMENT}`] = json({
+      ...sortie,
+      valeur: "Achat",
+      somme_a_remplir: true,
+    });
+    ouvrir();
+    expect(await screen.findByText(/^pas rempli\. Il dit qui valide/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Envoyer pour validation" })).toBeNull();
   });
 
   it.each([
@@ -974,11 +1029,71 @@ describe("Circuits", () => {
       {
         tranches: [{ ...premiere, jusqu_a: "90000" }, ...suite],
         valeur: "150000",
+        montant: null,
         compte: "koffi",
       },
     ]);
     await cliquer("Annuler");
     expect(envoyes(REGLER)).toEqual([]);
+  });
+
+  it("règle un circuit qui suit un choix et une somme", async () => {
+    essai.reponses[CIRCUITS] = json({ circuits: [ACHATS_ET_SORTIES], roles: ROLES });
+    essai.reponses[REGLER] = json(ACHATS_ET_SORTIES);
+    await ouvrir();
+    expect(screen.getByText("Personne ne valide encore : Travaux.")).toBeDefined();
+    await cliquer("Régler Dépenses");
+    expect(screen.getAllByRole("group").map((g) => g.querySelector("legend")?.textContent)).toEqual(
+      expect.arrayContaining(["Cas 1, limite 1", "Cas 1, au-delà", "Cas 2"]),
+    );
+    // Le choix s'écrit une fois par cas. Celui d'un autre cas n'est plus à prendre.
+    const choix = groupe("Cas 1, limite 1").getByLabelText<HTMLSelectElement>("Genre");
+    expect([...choix.options].map(({ value }) => value)).toEqual(["", "achat", "travaux"]);
+    expect(groupe("Cas 1, au-delà").queryByLabelText("Genre")).toBeNull();
+    expect(groupe("Cas 1, au-delà").getByText("Genre : Achat")).toBeDefined();
+    fireEvent.change(choix, { target: { value: "travaux" } });
+    expect(groupe("Cas 1, au-delà").getByText("Genre : Travaux")).toBeDefined();
+    // Une sortie a maintenant une limite, avant ses étapes de départ.
+    fireEvent.click(groupe("Cas 2").getByRole("button", { name: "Ajouter une limite à ce cas" }));
+    const limite = groupe("Cas 2, limite 1");
+    fireEvent.change(limite.getByLabelText("Montant jusqu'à"), { target: { value: "5 000" } });
+    fireEvent.change(limite.getByLabelText("Nom de l'étape"), { target: { value: "Caisse" } });
+    fireEvent.click(limite.getByLabelText("Caisse"));
+    await cliquer("Enregistrer");
+    await waitFor(() => {
+      expect(envoyes(REGLER)).toEqual([
+        {
+          version: 3,
+          tranches: [
+            { jusqu_a: "100000", valeur: "travaux", etapes: [CAISSE] },
+            { jusqu_a: null, valeur: "travaux", etapes: [CAISSE, DIRECTION] },
+            { jusqu_a: "5000", valeur: "sortie", etapes: [CAISSE] },
+            { jusqu_a: null, valeur: "sortie", etapes: [DIRECTION] },
+          ],
+        },
+      ]);
+    });
+  });
+
+  it("essaie un choix avec sa somme, ou sans", async () => {
+    essai.reponses[CIRCUITS] = json({ circuits: [ACHATS_ET_SORTIES], roles: ROLES });
+    essai.reponses[ESSAYER] = [
+      refus(422, "Un ou plusieurs champs ne conviennent pas.", {
+        erreurs: [{ champ: "body.montant", message: "Remplissez-le." }],
+      }),
+      json([{ nom: "Direction", personnes: ["Mariam"], nombre: 1 }]),
+    ];
+    await ouvrir();
+    await cliquer("Régler Dépenses");
+    await cliquer("Essayer");
+    expect(await screen.findByText("Remplissez-le.")).toBeDefined();
+    const montant = screen.getByLabelText("Montant à essayer");
+    expect(montant.getAttribute("aria-invalid")).toBe("true");
+    remplir("Montant à essayer", "150 000");
+    await cliquer("Essayer");
+    await screen.findByRole("list", { name: "Étapes de l'essai" });
+    const montants = envoyes(ESSAYER).map((corps) => (corps as { montant: unknown }).montant);
+    expect(montants).toEqual([null, "150000"]);
   });
 
   it("règle un circuit qui suit une liste de choix", async () => {

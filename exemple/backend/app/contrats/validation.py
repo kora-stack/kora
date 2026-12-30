@@ -20,6 +20,24 @@ class Choix(Forme):
     nom: str
 
 
+class Somme(Forme):
+    """
+    Une somme d'argent qui choisit les étapes, en plus d'un choix.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    champ: str
+    """
+    Son nom, comme « Montant ».
+    """
+    valeur: Decimal | None
+    """
+    null si elle n'est pas remplie.
+    """
+
+
 class SaSaisie(StrEnum):
     """
     Ce que peut faire une personne sur ce qu'elle a saisi elle-même : jamais décider, décider si personne d'autre ne le peut, ou décider jusqu'à « plafond ».
@@ -206,6 +224,10 @@ class DemandeEnAttente(Forme):
     """
     Faux si « valeur » est une somme d'argent.
     """
+    somme: Somme | None
+    """
+    La somme qui a compté en plus du choix, ou null.
+    """
     etape: str
     """
     Nom de l'étape en cours.
@@ -303,7 +325,7 @@ class Tranche(Forme):
     )
     jusqu_a: Decimal | None
     """
-    Montant jusqu'où elle vaut, compris. null pour la dernière, qui vaut pour tout ce qui dépasse, et pour une liste de choix.
+    Montant jusqu'où elle vaut, compris. null pour la dernière, qui vaut pour tout ce qui dépasse, et pour une liste de choix seule. Avec un choix et une somme, les parties d'un même choix se suivent, et sa dernière est null.
     """
     valeur: str | None
     """
@@ -366,6 +388,10 @@ class EssaiSaisi(Forme):
     """
     Un montant, ou l'un des choix.
     """
+    montant: Decimal | None = None
+    """
+    La somme, si le circuit suit un choix et une somme. null pour un élément qui n'en a pas : refusé si les étapes de ce choix en dépendent.
+    """
     compte: UUID | None
     """
     Personne qui saisirait et enverrait l'élément. null pour soi-même.
@@ -421,6 +447,7 @@ class Demande(Forme):
     champ: str
     valeur: str
     choix: bool
+    somme: Somme | None
     etat: Etat
     etape: int
     """
@@ -477,6 +504,10 @@ class CircuitDuModule(Forme):
     choix: list[Choix] | None
     """
     Les valeurs de ce champ. null s'il s'agit d'une somme d'argent.
+    """
+    somme: str | None
+    """
+    Nom de la somme d'argent qui compte en plus du choix, comme « Montant ». Chaque choix a alors ses limites. null si un seul champ choisit les étapes.
     """
     documents: list[Choix]
     """
@@ -539,6 +570,14 @@ class ElementDansSonCircuit(Forme):
     choix: bool
     """
     Vrai pour un choix, faux pour une somme d'argent.
+    """
+    somme: Somme | None
+    """
+    La somme qui compte en plus du choix. null si un seul champ choisit.
+    """
+    somme_a_remplir: bool
+    """
+    Vrai si cette somme est vide alors que les étapes en dépendent : l'envoi serait refusé.
     """
     manquants: list[DocumentManquant]
     """

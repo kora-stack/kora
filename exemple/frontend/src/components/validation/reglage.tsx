@@ -41,7 +41,10 @@ interface EtapeMontree {
 /** Une partie du circuit à l'écran : une limite, ou un choix, et ses étapes. */
 interface TrancheMontree {
   cle: number;
-  depart: Pick<Tranche, "jusqu_a" | "valeur">;
+  /** Clé du cas dont elle est une limite. Celles d'un même cas se suivent, et ont le même choix. */
+  cas: number;
+  valeur: string;
+  depart: Pick<Tranche, "jusqu_a">;
   etapes: EtapeMontree[];
 }
 
@@ -60,11 +63,36 @@ const montrerEtape = (depart: Etape = ETAPE_VIDE): EtapeMontree => ({ cle: ++cle
  * Prépare une partie du circuit pour l'écran.
  *
  * @param tranche - Ce qu'elle contient au départ. Absente : une partie à remplir.
+ * @param suivie - Une limite du même cas. Absente : la partie ouvre un cas.
  * @returns La partie, avec sa clé et celles de ses étapes.
  */
-function montrerTranche(tranche?: Tranche): TrancheMontree {
+function montrerTranche(tranche?: Tranche, suivie?: TrancheMontree): TrancheMontree {
   const { jusqu_a = null, valeur = null, etapes = [ETAPE_VIDE] } = tranche ?? {};
-  return { cle: ++cles, depart: { jusqu_a, valeur }, etapes: etapes.map(montrerEtape) };
+  const cle = ++cles;
+  return {
+    cle,
+    cas: suivie?.cas ?? cle,
+    valeur: suivie?.valeur ?? valeur ?? "",
+    depart: { jusqu_a },
+    etapes: etapes.map(montrerEtape),
+  };
+}
+
+/**
+ * Prépare tout un circuit pour l'écran.
+ *
+ * @param tranches - Ses parties, dans l'ordre. Aucune : une seule, à remplir.
+ * @param limites - Vrai si une somme compte : les parties d'un même choix sont alors ses limites.
+ * @returns Les parties.
+ */
+function montrerLeCircuit(tranches: readonly Tranche[], limites: boolean): TrancheMontree[] {
+  const montrees: TrancheMontree[] = [];
+  for (const tranche of tranches) {
+    const avant = montrees.at(-1);
+    const suite = limites && avant?.valeur === (tranche.valeur ?? "");
+    montrees.push(montrerTranche(tranche, suite ? avant : undefined));
+  }
+  return montrees.length > 0 ? montrees : [montrerTranche()];
 }
 
 /**
@@ -102,9 +130,10 @@ export function FenetreDeReglage({
 }) {
   const avecPreuve = usePreuve();
   const montant = circuit.choix === null;
-  const [tranches, setTranches] = useState(() =>
-    depart.tranches.length > 0 ? depart.tranches.map(montrerTranche) : [montrerTranche()],
-  );
+  /** Nom de la somme qui donne des limites, seule ou dans chaque cas. */
+  const somme = montant ? circuit.champ : circuit.somme;
+  const [tranches, setTranches] = useState(() => montrerLeCircuit(depart.tranches, somme !== null));
+  const cas = tranches.map((tranche) => tranche.cas);
   const cadre = useRef<HTMLDivElement>(null);
   const ajouter = useRef<HTMLButtonElement>(null);
   /** Le circuit que l'on va remplacer : celui d'un collègue, s'il a enregistré entre-temps. */
@@ -130,10 +159,17 @@ export function FenetreDeReglage({
       ?.focus();
   }, [ajoutee]);
 
-  /** Ajoute une partie : avant la dernière d'un montant, qui vaut pour tout ce qui dépasse. */
-  function ajouterUneTranche() {
-    const nouvelle = montrerTranche();
-    setTranches((avant) => avant.toSpliced(montant ? -1 : avant.length, 0, nouvelle));
+  /**
+   * Ajoute une partie.
+   *
+   * @param derniere - La dernière limite d'un cas : la nouvelle va avant elle, qui vaut pour tout
+   * ce qui dépasse. Absente : un cas de plus, à la fin.
+   */
+  function ajouterUneTranche(derniere?: TrancheMontree) {
+    const nouvelle = montrerTranche(undefined, derniere);
+    setTranches((avant) =>
+      avant.toSpliced(derniere ? avant.indexOf(derniere) : avant.length, 0, nouvelle),
+    );
     setAjoutee(nouvelle.cle);
     changer();
   }
@@ -210,10 +246,12 @@ export function FenetreDeReglage({
         <div ref={cadre} onChange={changer}>
           <Formulaire
             bouton="Enregistrer"
-            envoyer={(_, donnees) => enregistrer(lireLesTranches(donnees, montant))}
+            envoyer={(_, donnees) => enregistrer(lireLesTranches(donnees))}
           >
-            {tranches.map(({ cle, depart: limite, etapes }, rang) => {
-              const derniere = rang === tranches.length - 1;
+            {tranches.map((tranche, rang) => {
+              const { cle, depart: limite, etapes } = tranche;
+              const premiere = cas.indexOf(tranche.cas) === rang;
+              const derniere = cas.lastIndexOf(tranche.cas) === rang;
               const nom = `tranches.${String(rang)}`;
               return (
                 <fieldset
@@ -222,26 +260,48 @@ export function FenetreDeReglage({
                   className="flex min-w-0 flex-col gap-4 rounded-lg border p-4"
                 >
                   <legend className="px-1 text-sm font-semibold">
-                    {titrerLaPartie(montant, rang, tranches.length)}
+                    {titrerLaPartie(montant, cas, rang)}
                   </legend>
-                  {montant && !derniere && (
-                    <Champ
-                      nom={`${nom}.jusqu_a`}
-                      libelle={`${circuit.champ} jusqu'à`}
-                      aide="Ce montant compris."
-                      inputMode="decimal"
-                      autoComplete="off"
-                      defaultValue={limite.jusqu_a === null ? "" : montrerArgent(limite.jusqu_a)}
-                      required
-                    />
-                  )}
-                  {circuit.choix && (
+                  {circuit.choix && premiere && (
                     <Choix
                       nom={`${nom}.valeur`}
                       libelle={circuit.champ}
                       invite="Choisissez dans la liste"
-                      options={circuit.choix.map(({ valeur, nom: texte }) => [valeur, texte])}
-                      defaultValue={limite.valeur ?? ""}
+                      // Avec des limites, un choix réglé deux fois se confondrait avec les siennes.
+                      options={circuit.choix
+                        .filter(
+                          ({ valeur }) =>
+                            somme === null ||
+                            !tranches.some((t) => t.cas !== tranche.cas && t.valeur === valeur),
+                        )
+                        .map(({ valeur, nom: texte }) => [valeur, texte])}
+                      defaultValue={tranche.valeur}
+                      onChange={({ target: { value } }) => {
+                        setTranches((avant) =>
+                          avant.map((t) => (t.cas === tranche.cas ? { ...t, valeur: value } : t)),
+                        );
+                      }}
+                      required
+                    />
+                  )}
+                  {circuit.choix && !premiere && (
+                    <>
+                      <input type="hidden" name={`${nom}.valeur`} value={tranche.valeur} />
+                      <p className="text-sm text-muted-foreground">
+                        {circuit.champ} :{" "}
+                        {circuit.choix.find(({ valeur }) => valeur === tranche.valeur)?.nom ??
+                          "à choisir plus haut"}
+                      </p>
+                    </>
+                  )}
+                  {somme !== null && !derniere && (
+                    <Champ
+                      nom={`${nom}.jusqu_a`}
+                      libelle={`${somme} jusqu'à`}
+                      aide="Ce montant compris."
+                      inputMode="decimal"
+                      autoComplete="off"
+                      defaultValue={limite.jusqu_a === null ? "" : montrerArgent(limite.jusqu_a)}
                       required
                     />
                   )}
@@ -254,7 +314,7 @@ export function FenetreDeReglage({
                       depart={etape.depart}
                       noms={depart.noms}
                       roles={roles}
-                      montant={montant}
+                      montant={somme !== null}
                       documents={circuit.documents}
                       changer={changer}
                       retirer={
@@ -283,17 +343,28 @@ export function FenetreDeReglage({
                     >
                       Ajouter une étape
                     </Button>
-                    {tranches.length > 1 && !(montant && derniere) && (
+                    {circuit.somme !== null && derniere && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          ajouterUneTranche(tranche);
+                        }}
+                      >
+                        Ajouter une limite à ce cas
+                      </Button>
+                    )}
+                    {(derniere ? !montant && premiere && tranches.length > 1 : true) && (
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() => {
                           ajouter.current?.focus();
-                          setTranches((avant) => avant.filter((tranche) => tranche.cle !== cle));
+                          setTranches((avant) => avant.filter((autre) => autre.cle !== cle));
                           changer();
                         }}
                       >
-                        {montant ? "Retirer cette limite" : "Retirer ce cas"}
+                        {derniere ? "Retirer ce cas" : "Retirer cette limite"}
                       </Button>
                     )}
                   </div>
@@ -305,7 +376,9 @@ export function FenetreDeReglage({
               variant="outline"
               size="sm"
               className="self-start"
-              onClick={ajouterUneTranche}
+              onClick={() => {
+                ajouterUneTranche(montant ? tranches.at(-1) : undefined);
+              }}
             >
               {montant ? "Ajouter une limite" : "Ajouter un cas"}
             </Button>
@@ -313,11 +386,11 @@ export function FenetreDeReglage({
         </div>
         <EssaiDuCircuit
           circuit={circuit}
-          parties={tranches.length}
+          cas={cas}
           revision={revision}
           lire={() => {
             const formulaire = cadre.current?.querySelector("form");
-            return lireLesTranches(new FormData(formulaire ?? undefined), montant);
+            return lireLesTranches(new FormData(formulaire ?? undefined));
           }}
         />
         <Button variant="outline" onClick={quitter}>

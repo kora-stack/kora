@@ -13,6 +13,15 @@ Example:
             )),
         )
         choisir(regles, Decimal(800_000))  # Comptabilité, puis Direction
+
+    Selon un choix et un montant, les limites d'un même choix se suivent::
+
+        regles = (
+            Tranche((caisse,), jusqu_a=Decimal(500_000), valeur="Materiel"),
+            Tranche((caisse, direction), valeur="Materiel"),
+            Tranche((direction,), valeur="Voyage"),
+        )
+        choisir(regles, "Materiel", Decimal(800_000))  # Caisse, puis Direction
 """
 
 from collections.abc import Collection, Iterable, Mapping
@@ -81,7 +90,8 @@ class Tranche:
     Attributes:
         etapes: Les étapes, l'une après l'autre.
         jusqu_a: Montant jusqu'où cette tranche vaut, compris. None pour tout ce qui dépasse.
-        valeur: Pour une liste de choix, celui à qui elle vaut.
+        valeur: Pour une liste de choix, celui à qui elle vaut. Avec « jusqu_a » aussi, elle vaut
+            pour ce choix, jusqu'à ce montant.
     """
 
     etapes: tuple[Etape, ...]
@@ -90,7 +100,7 @@ class Tranche:
 
 
 type Regles = tuple[Tranche, ...]
-"""Un circuit entier. Les montants y vont du plus petit au plus grand."""
+"""Un circuit entier. Les montants y vont du plus petit au plus grand, pour chaque choix."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,27 +186,54 @@ def lire_les_etapes(ecrites: object) -> tuple[Etape, ...]:
     return _ETAPES.validate_python(ecrites)
 
 
-def choisir(regles: Regles, valeur: Valeur) -> tuple[Etape, ...] | None:
+def choisir(
+    regles: Regles, valeur: Valeur, montant: Decimal | None = None
+) -> tuple[Etape, ...] | None:
     """Dit par quelles étapes passe un élément.
 
     Args:
         regles: Le circuit.
         valeur: Son montant ou son choix. Un montant négatif compte comme le même, positif : un
             remboursement de 800 000 F n'est pas une petite somme.
+        montant: Si le circuit suit un choix et un montant, ce montant. « valeur » est le choix.
 
     Returns:
         Les étapes, ou None si le circuit ne dit rien de cette valeur.
     """
+    choix = valeur if isinstance(valeur, str) else None
+    somme = montant if isinstance(valeur, str) else valeur
     for tranche in regles:
-        if isinstance(valeur, str):
-            if tranche.valeur == valeur:
-                return tranche.etapes
-        # Une tranche qui nomme un choix ne dit rien d'un montant : le module a changé de champ.
-        elif tranche.valeur is not None:
+        # Une tranche qui nomme un choix ne dit rien d'un montant seul, ni l'inverse : le module a
+        # changé de champ. S'il suit les deux depuis peu, une tranche sans choix vaut pour tous.
+        if tranche.valeur != choix and (tranche.valeur is not None or somme is None):
             continue
-        elif tranche.jusqu_a is None or abs(valeur) <= tranche.jusqu_a:
+        # Sans montant à comparer, seule la dernière convient : la plus exigeante.
+        if tranche.jusqu_a is None or (somme is not None and abs(somme) <= tranche.jusqu_a):
             return tranche.etapes
     return None
+
+
+def exiger_la_somme(regles: Regles, choix: str) -> bool:
+    """Dit si un élément doit avoir une somme pour que l'on sache qui le valide.
+
+    À l'école, un achat a des limites, et une sortie n'a pas de prix : sans cette question, la
+    personne écrirait un faux zéro pour pouvoir envoyer la sortie.
+
+    Args:
+        regles: Un circuit qui suit un choix et une somme.
+        choix: Le choix de l'élément.
+
+    Returns:
+        Vrai si ce choix a une limite, ou si l'une de ses étapes laisse l'auteur décider jusqu'à un
+        montant. Vrai aussi pour des règles d'avant le choix, qui ne suivent que la somme.
+    """
+    return any(
+        tranche.valeur is None
+        or tranche.jusqu_a is not None
+        or any(etape.sa_saisie == PLAFOND for etape in tranche.etapes)
+        for tranche in regles
+        if tranche.valeur in (None, choix)
+    )
 
 
 def exiger(etapes: Iterable[Etape]) -> dict[str, str]:
@@ -216,7 +253,11 @@ def exiger(etapes: Iterable[Etape]) -> dict[str, str]:
 
 
 def controler(
-    regles: Regles, *, choix: Collection[str] | None, documents: Collection[str] = ()
+    regles: Regles,
+    *,
+    choix: Collection[str] | None,
+    somme: bool = False,
+    documents: Collection[str] = (),
 ) -> None:
     """Refuse un circuit qui bloquerait, ou qui ne dirait pas ce que l'on croit.
 
@@ -225,6 +266,7 @@ def controler(
     Args:
         regles: Le circuit.
         choix: Valeurs du champ qui choisit les étapes. None s'il s'agit d'un montant.
+        somme: Vrai si un montant compte aussi, en plus du choix.
         documents: Champs de fichiers qu'une étape peut exiger.
 
     Raises:
@@ -232,17 +274,34 @@ def controler(
             « tranches.0.etapes.1.nom ».
     """
     controle = Controle()
-    montant = choix is None
+    montant = choix is None or somme
     if not regles:
         controle.refuser("tranches", "Dites qui valide.")
     vues: set[str] = set()
     precedent = Decimal(0)
     for rang, tranche in enumerate(regles):
         ici = f"tranches.{rang}"
+        # Avec un choix et un montant, les limites d'un même choix se suivent.
+        continue_la_precedente = rang > 0 and (
+            choix is None or (somme and tranche.valeur == regles[rang - 1].valeur)
+        )
         if choix is None:
-            derniere = rang == len(regles) - 1
             if tranche.valeur is not None:
                 controle.refuser(f"{ici}.valeur", "Ce circuit suit un montant.")
+        elif not tranche.valeur:
+            controle.refuser(f"{ici}.valeur", "Ce champ est obligatoire.")
+        elif tranche.valeur not in choix:
+            controle.refuser(f"{ici}.valeur", "Ce choix n'existe pas, ou plus.")
+        elif tranche.valeur in vues and not continue_la_precedente:
+            controle.refuser(f"{ici}.valeur", "Ce choix est déjà réglé plus haut.")
+        else:
+            vues.add(tranche.valeur)
+        if montant:
+            if not continue_la_precedente:
+                precedent = Decimal(0)
+            derniere = rang == len(regles) - 1 or (
+                choix is not None and regles[rang + 1].valeur != tranche.valeur
+            )
             if derniere and tranche.jusqu_a is not None:
                 controle.refuser(
                     f"{ici}.jusqu_a", "La dernière ligne vaut pour tout ce qui dépasse."
@@ -251,17 +310,8 @@ def controler(
                 controle.refuser(f"{ici}.jusqu_a", "Un montant plus grand que le précédent.")
             controle.argent(f"{ici}.jusqu_a", tranche.jusqu_a)
             precedent = tranche.jusqu_a or precedent
-        else:
-            if tranche.jusqu_a is not None:
-                controle.refuser(f"{ici}.jusqu_a", "Ce circuit suit une liste de choix.")
-            if not tranche.valeur:
-                controle.refuser(f"{ici}.valeur", "Ce champ est obligatoire.")
-            elif tranche.valeur not in choix:
-                controle.refuser(f"{ici}.valeur", "Ce choix n'existe pas, ou plus.")
-            elif tranche.valeur in vues:
-                controle.refuser(f"{ici}.valeur", "Ce choix est déjà réglé plus haut.")
-            else:
-                vues.add(tranche.valeur)
+        elif tranche.jusqu_a is not None:
+            controle.refuser(f"{ici}.jusqu_a", "Ce circuit suit une liste de choix.")
         if not 0 < len(tranche.etapes) <= ETAPES_MAX:
             controle.refuser(f"{ici}.etapes", f"De 1 à {ETAPES_MAX} étapes.")
         for numero, etape in enumerate(tranche.etapes):

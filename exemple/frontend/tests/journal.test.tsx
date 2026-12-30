@@ -183,6 +183,10 @@ it("raconte un circuit réglé, une demande envoyée et la réponse", () => {
   expect(valeur("700000.00")).toEqual([["Montant ou choix", "700\u202f000"]]);
   expect(valeur("1.5")).toEqual([["Montant ou choix", "1.5"]]);
   expect(valeur("Voyage")).toEqual([["Montant ou choix", "Voyage"]]);
+  // La somme qui compte en plus d'un choix.
+  expect(detailler({ ...ajout, apres: { montant: "800000.00" } }, demandes)).toEqual([
+    ["Montant", "800\u202f000"],
+  ]);
   expect(raconter(ajout, demandes)).toBe("Awa a envoyé « Groupe » pour validation");
   expect(raconter(ajout, decisions)).toBe("Awa a donné sa réponse pour « Groupe »");
   const apres = { geste: "renvoie", etape: "1", motif: "Le devis manque.", nom: "Groupe" };

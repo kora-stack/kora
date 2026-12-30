@@ -57,6 +57,9 @@ class Circuit:
             « nom » ne peut être réservé à un droit : qui décide les voit. Il ne peut pas non plus
             être personnel : chaque demande l'écrit dans le journal.
         libelle: Nom de ce champ pour une personne, comme « Montant ».
+        somme: Avec une liste de choix seulement, une somme d'argent qui compte aussi : chaque
+            choix a alors ses limites. Vide si le choix suffit. Mêmes interdits que « champ ».
+        libelle_somme: Nom de cette somme pour une personne.
         adresse: Page du module, comme « /depenses/ ».
         lire: Droit de voir ses éléments : qui ne l'a pas ne décide pas.
         modifier: Droit de les modifier. Il permet aussi d'envoyer ceux des autres.
@@ -89,6 +92,8 @@ class Circuit:
     decrire: Callable[[AsyncSession, UUID], Awaitable[BaseModel | None]]
     ajouter: str = ""
     choix: Mapping[str, str] = field(default_factory=dict[str, str])
+    somme: str = ""
+    libelle_somme: str = ""
     documents: Mapping[str, str] = field(default_factory=dict[str, str])
     fichiers: type[Joint] | None = None
     titre: str = ""
@@ -107,7 +112,7 @@ class Circuit:
         """Dit ce qui choisit les étapes.
 
         Returns:
-            Vrai pour une somme d'argent, faux pour une liste de choix.
+            Vrai pour une somme d'argent seule, faux pour une liste de choix.
         """
         return not self.choix
 
@@ -170,7 +175,11 @@ def _defaut(circuit: Circuit, droits: Catalogue) -> str:
         if not droits[nom].sensible:
             return f"le droit « {nom} » doit être déclaré avec « sensible=True »."
     reserves = {droit.champ for droit in droits.values() if droit.champ}
-    for champ in (circuit.nom, circuit.champ):
+    if circuit.somme and (circuit.montant or not circuit.libelle_somme):
+        return (
+            "« somme » complète une liste de choix : donnez aussi « choix » et « libelle_somme »."
+        )
+    for champ in filter(None, (circuit.nom, circuit.champ, circuit.somme)):
         if champ not in cast("type[Modele]", circuit.modele).__mapper__.columns:
             return f"la table « {circuit.table} » n'a pas de champ « {champ} »."
         if f"{circuit.table}.{champ}" in reserves:
@@ -190,13 +199,15 @@ def _defaut(circuit: Circuit, droits: Catalogue) -> str:
     colonnes = cast("type[Modele]", circuit.modele).__mapper__.columns
     if colonnes[circuit.nom].nullable:
         return f"le champ « {circuit.nom} » peut rester vide, et ne nommerait pas l'élément."
-    genre = colonnes[circuit.champ].type
-    if circuit.choix and not isinstance(genre, sa.String):
+    if circuit.choix and not isinstance(colonnes[circuit.champ].type, sa.String):
         return f"le champ « {circuit.champ} » a une liste de choix, mais n'est pas un texte."
+    somme = circuit.champ if circuit.montant else circuit.somme
     # « Float » est aussi un « Numeric » : une somme à virgule flottante serait arrondie.
-    if circuit.montant and (not isinstance(genre, sa.Numeric) or isinstance(genre, sa.Float)):
-        return (
-            f"le champ « {circuit.champ} » n'est pas une somme d'argent (« Numeric »). Pour une "
-            "liste de choix, donnez « choix »."
+    if somme and (
+        not isinstance(colonnes[somme].type, sa.Numeric)
+        or isinstance(colonnes[somme].type, sa.Float)
+    ):
+        return f"le champ « {somme} » n'est pas une somme d'argent (« Numeric »)." + (
+            " Pour une liste de choix, donnez « choix »." if circuit.montant else ""
         )
     return ""

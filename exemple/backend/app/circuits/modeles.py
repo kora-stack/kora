@@ -1,6 +1,7 @@
 """Tables des circuits de validation, vues par le code. Les migrations 0012 et 0014 les créent."""
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -43,6 +44,8 @@ class Demande(DuClient, Modele):
         circuit_id: Version du circuit suivie.
         etapes: Ses étapes, recopiées à l'envoi : changer le circuit ne les change plus.
         valeur: Montant ou choix qui les a désignées, en texte.
+        montant: Si un choix et une somme les ont désignées, cette somme. « valeur » est le choix.
+            None aussi si l'élément n'en a pas et que ses étapes n'en dépendent pas.
         etat: « a_valider », « validee », « refusee », « renvoyee », « reprise » ou « rouverte ».
         etape: Numéro de l'étape en cours, ou de la dernière. 1 pour la première.
         ajoute_par: Qui a ajouté l'élément. None si c'est l'application.
@@ -59,6 +62,7 @@ class Demande(DuClient, Modele):
     circuit_id: Mapped[UUID]
     etapes: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     valeur: Mapped[str]
+    montant: Mapped[Decimal | None] = mapped_column(sa.Numeric)
     etat: Mapped[str] = mapped_column(server_default=sa.FetchedValue())
     etape: Mapped[int] = mapped_column(server_default=sa.FetchedValue())
     ajoute_par: Mapped[UUID | None] = mapped_column(server_default=sa.FetchedValue())

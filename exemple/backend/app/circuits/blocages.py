@@ -73,8 +73,8 @@ async def prevoir(session: AsyncSession, circuit: Circuit, droits: Politique) ->
         ): None
         for tranche in lire(version.regles)
         # Un choix que le module n'a plus ne sert à aucun envoi.
-        if circuit.montant == (tranche.valeur is None)
-        and (tranche.valeur is None or tranche.valeur in circuit.choix)
+        if tranche.valeur in circuit.choix
+        or (tranche.valeur is None and (circuit.montant or circuit.somme))
         for etape in tranche.etapes
     }
     # Qui ajoute peut envoyer ce qu'il a ajouté, même sans pouvoir le modifier.

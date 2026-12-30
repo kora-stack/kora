@@ -316,7 +316,7 @@ components:
           items: { $ref: "#/components/schemas/Decideur" }
     CircuitDuModule:
       type: object
-      required: [module, titre, champ, choix, documents, version, tranches, noms]
+      required: [module, titre, champ, choix, somme, documents, version, tranches, noms]
       additionalProperties: false
       properties:
         module:
@@ -332,6 +332,11 @@ components:
           description: Les valeurs de ce champ. null s'il s'agit d'une somme d'argent.
           type: [array, "null"]
           items: { $ref: "#/components/schemas/Choix" }
+        somme:
+          description: >-
+            Nom de la somme d'argent qui compte en plus du choix, comme « Montant ». Chaque choix a
+            alors ses limites. null si un seul champ choisit les étapes.
+          type: [string, "null"]
         documents:
           description: >-
             Champs de fichiers qu'une étape peut exiger, comme « Devis ». Un champ réservé à un
@@ -355,6 +360,19 @@ components:
       properties:
         valeur: { type: string }
         nom: { type: string }
+    Somme:
+      description: Une somme d'argent qui choisit les étapes, en plus d'un choix.
+      type: object
+      required: [champ, valeur]
+      additionalProperties: false
+      properties:
+        champ:
+          description: Son nom, comme « Montant ».
+          type: string
+        valeur:
+          description: null si elle n'est pas remplie.
+          type: [string, "null"]
+          format: decimal
     CircuitSaisi:
       type: object
       required: [version, tranches]
@@ -378,7 +396,8 @@ components:
         jusqu_a:
           description: >-
             Montant jusqu'où elle vaut, compris. null pour la dernière, qui vaut pour tout ce qui
-            dépasse, et pour une liste de choix.
+            dépasse, et pour une liste de choix seule. Avec un choix et une somme, les parties d'un
+            même choix se suivent, et sa dernière est null.
           type: [string, "null"]
           format: decimal
         valeur:
@@ -538,6 +557,13 @@ components:
           description: Un montant, ou l'un des choix.
           type: string
           maxLength: 200
+        montant:
+          description: >-
+            La somme, si le circuit suit un choix et une somme. null pour un élément qui n'en a pas :
+            refusé si les étapes de ce choix en dépendent.
+          type: [string, "null"]
+          format: decimal
+          default: null
         compte:
           description: Personne qui saisirait et enverrait l'élément. null pour soi-même.
           type: [string, "null"]
@@ -570,7 +596,19 @@ components:
         suivi: { $ref: "./commun.yaml#/components/schemas/Suivi" }
     ElementDansSonCircuit:
       type: object
-      required: [etat, version, champ, valeur, choix, manquants, peut_envoyer, demandes]
+      required:
+        [
+          etat,
+          version,
+          champ,
+          valeur,
+          choix,
+          somme,
+          somme_a_remplir,
+          manquants,
+          peut_envoyer,
+          demandes,
+        ]
       additionalProperties: false
       properties:
         etat: { $ref: "#/components/schemas/EtatDeLElement" }
@@ -585,6 +623,13 @@ components:
           type: [string, "null"]
         choix:
           description: Vrai pour un choix, faux pour une somme d'argent.
+          type: boolean
+        somme:
+          description: La somme qui compte en plus du choix. null si un seul champ choisit.
+          anyOf: [{ $ref: "#/components/schemas/Somme" }, { type: "null" }]
+        somme_a_remplir:
+          description: >-
+            Vrai si cette somme est vide alors que les étapes en dépendent : l'envoi serait refusé.
           type: boolean
         manquants:
           description: >-
@@ -675,6 +720,7 @@ components:
           champ,
           valeur,
           choix,
+          somme,
           etape,
           envoyee_le,
           envoyee_par,
@@ -702,6 +748,9 @@ components:
         choix:
           description: Faux si « valeur » est une somme d'argent.
           type: boolean
+        somme:
+          description: La somme qui a compté en plus du choix, ou null.
+          anyOf: [{ $ref: "#/components/schemas/Somme" }, { type: "null" }]
         etape:
           description: Nom de l'étape en cours.
           type: string
@@ -724,6 +773,7 @@ components:
           champ,
           valeur,
           choix,
+          somme,
           etat,
           etape,
           etapes,
@@ -746,6 +796,8 @@ components:
         champ: { type: string }
         valeur: { type: string }
         choix: { type: boolean }
+        somme:
+          anyOf: [{ $ref: "#/components/schemas/Somme" }, { type: "null" }]
         etat: { $ref: "#/components/schemas/Etat" }
         etape:
           description: Numéro de l'étape en cours, ou de la dernière. À rendre avec sa décision.

@@ -536,7 +536,7 @@ def noter(compte: Compte, fait: str) -> None:
 
 
 def exiger_du_texte(champ: str, valeur: str, *, place: str = "body") -> None:
-    """Refuse un caractère invisible de contrôle, que PostgreSQL n'accepte pas toujours.
+    """Refuse un caractère de contrôle, ou coupé en deux, que PostgreSQL n'accepte pas toujours.
 
     Args:
         champ: Nom du champ dans la demande.
@@ -546,7 +546,7 @@ def exiger_du_texte(champ: str, valeur: str, *, place: str = "body") -> None:
     Raises:
         ChampRefuseError: Il y en a un.
     """
-    if any(unicodedata.category(caractere) == "Cc" for caractere in valeur):
+    if any(unicodedata.category(caractere) in {"Cc", "Cs"} for caractere in valeur):
         raise ChampRefuseError(champ, "Ce texte contient un caractère interdit.", place=place)
 
 

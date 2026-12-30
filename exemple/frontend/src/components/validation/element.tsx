@@ -14,11 +14,42 @@ import type { ElementDansSonCircuit } from "@/contrats/validation";
 import { envoyer, ErreurApi } from "@/lib/api";
 import { montrerMoment } from "@/lib/champs";
 import { CIRCUITS } from "@/lib/navigation";
-import { DEMANDES_CHANGEES, ETATS, montrerLaValeur, nommerLEtat } from "@/lib/validation";
+import {
+  DEMANDES_CHANGEES,
+  ETATS,
+  montrerLaSomme,
+  montrerLaValeur,
+  nommerLEtat,
+} from "@/lib/validation";
 import { MODULES } from "@/modules/registre";
 
 /** Genre du refus d'un envoi que personne n'a dit comment valider. */
 const SANS_CIRCUIT = "kora:sans-circuit";
+
+/** Ce que montre un champ vide, quand les étapes en dépendent. */
+const A_REMPLIR = "pas rempli. Il dit qui valide : remplissez-le avant l'envoi.";
+
+/**
+ * Écrit ce qui choisit les étapes d'un élément.
+ *
+ * @param suivi - L'élément dans son circuit.
+ * @returns Le nom de chaque champ, et ce qu'il contient.
+ */
+function ceQuiChoisit({
+  champ,
+  valeur,
+  choix,
+  somme,
+  somme_a_remplir,
+}: ElementDansSonCircuit): [string, string][] {
+  const lignes: [string, string][] = [
+    [champ, valeur === null ? A_REMPLIR : montrerLaValeur({ valeur, choix })],
+  ];
+  if (somme) {
+    lignes.push([somme.champ, montrerLaSomme(somme) ?? (somme_a_remplir ? A_REMPLIR : "aucun")]);
+  }
+  return lignes;
+}
 
 /**
  * Fenêtre qui dit où en est un élément dans son circuit, et permet de l'envoyer.
@@ -78,16 +109,12 @@ export function FenetreDeValidation({
               : "Seules la personne qui a fait l'ajout et celles qui ont le droit de modifier peuvent l'envoyer.")}
         </p>
       )}
-      {suivi?.etat === "en_preparation" && (
-        <p className="text-sm wrap-anywhere">
-          <span className="text-muted-foreground">{suivi.champ} :</span>{" "}
-          <span>
-            {suivi.valeur === null
-              ? "pas rempli. Il dit qui valide : remplissez-le avant l'envoi."
-              : montrerLaValeur({ valeur: suivi.valeur, choix: suivi.choix })}
-          </span>
-        </p>
-      )}
+      {suivi?.etat === "en_preparation" &&
+        ceQuiChoisit(suivi).map(([libelle, texte]) => (
+          <p key={libelle} className="text-sm wrap-anywhere">
+            <span className="text-muted-foreground">{libelle} :</span> <span>{texte}</span>
+          </p>
+        ))}
       {suivi && suivi.manquants.length > 0 && (
         <div className="text-sm wrap-anywhere">
           <p>À joindre avant l&apos;envoi, par une personne qui peut modifier cet élément :</p>
@@ -139,27 +166,32 @@ export function FenetreDeValidation({
         ) : (
           <p className="text-sm">Prévenez la personne qui règle les circuits.</p>
         ))}
-      {suivi?.peut_envoyer && suivi.valeur !== null && suivi.manquants.length === 0 && (
-        <Button
-          aria-disabled={occupe}
-          onClick={() => {
-            faire(async () => {
-              try {
-                await envoyer("POST", `${adresse}?version=${String(suivi.version)}`);
-              } catch (refus) {
-                setSansCircuit(refus instanceof ErreurApi && refus.probleme?.type === SANS_CIRCUIT);
-                await relire();
-                throw refus;
-              } finally {
-                window.dispatchEvent(new Event(DEMANDES_CHANGEES));
-              }
-              fermer("Demande envoyée.");
-            });
-          }}
-        >
-          Envoyer pour validation
-        </Button>
-      )}
+      {suivi?.peut_envoyer &&
+        suivi.valeur !== null &&
+        !suivi.somme_a_remplir &&
+        suivi.manquants.length === 0 && (
+          <Button
+            aria-disabled={occupe}
+            onClick={() => {
+              faire(async () => {
+                try {
+                  await envoyer("POST", `${adresse}?version=${String(suivi.version)}`);
+                } catch (refus) {
+                  setSansCircuit(
+                    refus instanceof ErreurApi && refus.probleme?.type === SANS_CIRCUIT,
+                  );
+                  await relire();
+                  throw refus;
+                } finally {
+                  window.dispatchEvent(new Event(DEMANDES_CHANGEES));
+                }
+                fermer("Demande envoyée.");
+              });
+            }}
+          >
+            Envoyer pour validation
+          </Button>
+        )}
       <Button
         variant="outline"
         onClick={() => {

@@ -12,6 +12,7 @@ import type {
   Etat,
   EtatDeLElement,
   Geste,
+  Somme,
   Tranche,
 } from "@/contrats/validation";
 import { ErreurApi } from "@/lib/api";
@@ -94,6 +95,16 @@ export function montrerLaValeur({ valeur, choix }: { valeur: string; choix: bool
 }
 
 /**
+ * Écrit la somme qui compte en plus d'un choix.
+ *
+ * @param somme - La somme d'un élément ou d'une demande.
+ * @returns « 800 000 », ou rien si elle n'est pas remplie.
+ */
+export function montrerLaSomme(somme: Somme | null): string | undefined {
+  return somme?.valeur ? montrerArgent(somme.valeur) : undefined;
+}
+
+/**
  * Énumère les personnes qui peuvent décider.
  *
  * @param noms - Les premières.
@@ -114,19 +125,22 @@ export function enumerer(noms: readonly string[], nombre: number): string {
  * @param circuit - Le circuit, qui nomme ses choix.
  * @param tranches - Toutes ses parties, dans l'ordre.
  * @param rang - Place de celle-ci.
- * @returns « Jusqu'à 100 000 », « Au-delà », « Dans tous les cas » ou le nom d'un choix.
+ * @returns « Jusqu'à 100 000 », « Au-delà », « Dans tous les cas », le nom d'un choix, ou
+ * « Matériel, jusqu'à 100 000 » si le circuit suit les deux.
  */
 export function nommerLaTranche(
-  circuit: Pick<CircuitDuModule, "choix">,
+  circuit: Pick<CircuitDuModule, "choix" | "somme">,
   tranches: readonly Pick<Tranche, "jusqu_a" | "valeur">[],
   rang: number,
 ): string {
   const { jusqu_a = null, valeur = null } = tranches[rang] ?? {};
-  if (circuit.choix) {
-    return circuit.choix.find((choix) => choix.valeur === valeur)?.nom ?? valeur ?? "";
-  }
-  if (jusqu_a !== null) return `Jusqu'à ${montrerArgent(jusqu_a)}`;
-  return tranches.length > 1 ? "Au-delà" : "Dans tous les cas";
+  const choix = circuit.choix?.find((connu) => connu.valeur === valeur)?.nom ?? valeur;
+  if (circuit.choix && !circuit.somme) return choix ?? "";
+  const suivie = rang > 0 && (tranches[rang - 1]?.valeur ?? null) === valeur;
+  const limite =
+    jusqu_a !== null ? `Jusqu'à ${montrerArgent(jusqu_a)}` : suivie ? "Au-delà" : undefined;
+  if (choix === null) return limite ?? "Dans tous les cas";
+  return limite ? `${choix}, ${limite.toLowerCase()}` : choix;
 }
 
 /**
@@ -235,15 +249,19 @@ export function placeDe(tranche: number, etape: number): string {
 /**
  * Donne le titre d'une partie du circuit, dans la fenêtre de réglage.
  *
- * @param montant - Vrai si le circuit suit un montant.
+ * @param montant - Vrai si le circuit ne suit qu'un montant.
+ * @param cas - Pour chaque partie, le cas dont elle est une limite. Celles d'un cas se suivent.
  * @param rang - Place de la partie.
- * @param nombre - Combien il y en a.
- * @returns « Limite 1 », « Au-delà », « Dans tous les cas » ou « Cas 1 ».
+ * @returns « Limite 1 », « Au-delà », « Dans tous les cas », « Cas 1 », ou « Cas 1, limite 2 » si
+ * le circuit suit un choix et une somme.
  */
-export function titrerLaPartie(montant: boolean, rang: number, nombre: number): string {
-  if (!montant) return `Cas ${String(rang + 1)}`;
-  if (nombre === 1) return "Dans tous les cas";
-  return rang === nombre - 1 ? "Au-delà" : `Limite ${String(rang + 1)}`;
+export function titrerLaPartie(montant: boolean, cas: readonly unknown[], rang: number): string {
+  const premiere = cas.indexOf(cas[rang]);
+  const derniere = cas.lastIndexOf(cas[rang]);
+  const limite = rang === derniere ? "Au-delà" : `Limite ${String(rang - premiere + 1)}`;
+  if (montant) return premiere === derniere ? "Dans tous les cas" : limite;
+  const numero = `Cas ${String(new Set(cas.slice(0, rang + 1)).size)}`;
+  return premiere === derniere ? numero : `${numero}, ${limite.toLowerCase()}`;
 }
 
 /**
@@ -254,23 +272,23 @@ export function titrerLaPartie(montant: boolean, rang: number, nombre: number): 
  *
  * @param refus - Ce que l'essai a levé.
  * @param circuit - Le circuit.
- * @param nombre - Combien de parties le réglage montre.
+ * @param cas - Le cas de chaque partie que le réglage montre : {@link titrerLaPartie}.
  * @returns Un refus qui nomme chaque endroit, ou le même s'il ne parle pas du réglage.
  * @example
  * ```ts
  * // « Corrigez d'abord le réglage. Limite 1, étape 2, « Nom de l'étape » : Ce champ est obligatoire. »
- * throw situerLeRefus(refus, circuit, 3);
+ * throw situerLeRefus(refus, circuit, [1, 1, 1]);
  * ```
  */
 export function situerLeRefus(
   refus: unknown,
-  { champ, choix }: Pick<CircuitDuModule, "champ" | "choix">,
-  nombre: number,
+  { champ, choix, somme }: Pick<CircuitDuModule, "champ" | "choix" | "somme">,
+  cas: readonly unknown[],
 ): unknown {
   if (!(refus instanceof ErreurApi)) return refus;
   const noms: Partial<Record<string, string>> = {
     ...CHAMPS_D_UNE_ETAPE,
-    jusqu_a: `${champ} jusqu'à`,
+    jusqu_a: `${somme ?? champ} jusqu'à`,
     valeur: champ,
   };
   const phrases = (refus.probleme?.erreurs ?? []).flatMap(({ champ: place, message }) => {
@@ -278,7 +296,7 @@ export function situerLeRefus(
     if (!trouve) return [];
     const [, partie, etape, nom = ""] = trouve;
     const ou = [
-      partie && titrerLaPartie(choix === null, Number(partie), nombre),
+      partie && titrerLaPartie(choix === null, cas, Number(partie)),
       etape && `étape ${String(Number(etape) + 1)}`,
       noms[nom] && `« ${noms[nom]} »`,
     ].filter(Boolean);
@@ -292,11 +310,10 @@ export function situerLeRefus(
  * Lit le circuit saisi dans la fenêtre de réglage.
  *
  * @param donnees - Ce que contient le formulaire. Chaque champ y porte sa place : {@link placeDe}.
- * @param montant - Vrai si le circuit suit un montant.
  * @returns Le circuit, dans la forme du contrat.
  * @throws ErreurApi si un champ ne convient pas. Elle les nomme tous, comme l'API le ferait.
  */
-export function lireLesTranches(donnees: FormData, montant: boolean): Tranche[] {
+export function lireLesTranches(donnees: FormData): Tranche[] {
   // Le champ d'ajout d'une personne porte le même nom que celles déjà choisies : il peut être vide.
   const tous = (nom: string) => [...new Set(donnees.getAll(nom) as string[])].filter(Boolean);
   const etapesDe = (tranche: number) => {
@@ -311,10 +328,11 @@ export function lireLesTranches(donnees: FormData, montant: boolean): Tranche[] 
     etapes.push(suivantes);
   }
   const plafonnee = (place: string) => donnees.get(`${place}.sa_saisie`) === "plafond";
-  // La dernière partie d'un montant n'a pas de limite : elle vaut pour tout ce qui dépasse.
+  // Seuls les champs montrés comptent : la dernière limite d'un montant n'en a pas, par exemple.
+  const montre = (champ: string) => (donnees.has(champ) ? champ : undefined);
   const limites = etapes.map((_, rang) => ({
-    jusqu_a: montant && rang < etapes.length - 1 ? `tranches.${String(rang)}.jusqu_a` : undefined,
-    valeur: montant ? undefined : `tranches.${String(rang)}.valeur`,
+    jusqu_a: montre(`tranches.${String(rang)}.jusqu_a`),
+    valeur: montre(`tranches.${String(rang)}.valeur`),
   }));
   const forme: Record<string, "texte" | "argent" | "lien?"> = {};
   for (const { jusqu_a, valeur } of limites) {

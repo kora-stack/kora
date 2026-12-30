@@ -24,6 +24,7 @@ from app.droits.modeles import ADMINISTRATEUR, LECTEUR, MEMBRE, ROLES, Role
 from app.modules.registre import MODULES
 from app.principal import creer_api
 from app.reglages import Reglages
+from app.saisie import SaisieRefuseeError
 from tests.donnees import SECRET, Adresses, creer_client, creer_role, ouverte
 from tests.test_circuits import CATALOGUE, CIRCUIT, LIRE, TABLE
 
@@ -260,7 +261,12 @@ def test_les_circuits_de_depart_suivent_les_modules() -> None:
         circuit = connus[table]
         choix = None if circuit.montant else circuit.choix
         # Refuse ici ce que l'application refuserait chez le client.
-        regles.controler(voulues, choix=choix, documents=circuit.documents)
+        try:
+            regles.controler(
+                voulues, choix=choix, somme=bool(circuit.somme), documents=circuit.documents
+            )
+        except SaisieRefuseeError as refus:
+            pytest.fail(f"« {table} » ne va plus avec son circuit : {refus.refus}. {corriger}")
         reglees = {tranche.valeur for tranche in voulues}
         assert choix is None or reglees == set(choix), f"« {table} » oublie un choix. {corriger}"
         for etape in (etape for tranche in voulues for etape in tranche.etapes):

@@ -40,8 +40,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Deux rythmes de plus pour `kora module travail` : `--chaque "15 minutes"` (5, 6, 10, 12, 15, 20, 30 ou 60) et `--chaque "lundi-vendredi 8:00"`, ou deux autres jours. Dans le code, `rythme.Minutes(15)` et `rythme.Jours(du=1, au=5, heure=8)`. Un travail qui revient plusieurs fois par heure attend la fin du tour précédent, réessaie au plus tard à son tour suivant, et ne laisse dans la page « Travaux » qu'un jour de réussites et son dernier échec. Les autres rythmes ne changent pas.
 - Une aide sous la case d'un champ : `--champ "Mobile:telephone:aide=Celui que vous répondez le soir"`, ou `aide: '…'` dans un schéma. La page « Aide » la reprend, et un lecteur d'écran la lit. `Coche`, `ChampLien`, `ChampPersonne` et `ChampFichiers` prennent `aide`, comme les autres champs.
 - Un champ de fichiers dit ce qu'il accepte : `genres=pdf,photo`, `taille=5` et `nombre=2`, dans `--champ` ou dans un schéma. La page l'annonce sous le bouton, en moins de mots qu'avant : « PDF, photo, Word, Excel ou texte ».
-- Corrigé : baisser le nombre de fichiers d'un champ ne bloque plus les éléments qui en ont déjà davantage. Ils les gardent, sans pouvoir en ajouter.
-- Corrigé : avec un choix multiple et un champ de fichiers dans le même module, un test livré échouait.
+- La page de `kora schema` enregistre le dessin en image, en PNG ou en SVG : toutes les tables, même hors de l'écran, sur fond blanc, avec le nom du projet et la date. L'image garde les places et le niveau choisis à l'écran.
 - `kora-wrapper doctor` prévient d'une version retirée, et dit si une plus récente attend. `status` montre la version installée, son canal et la dernière recherche.
 - `roles.yaml`, à la racine d'un projet, écrit les rôles que chaque client reçoit au départ : « Accueil », « Mécanicien », avec ce qu'ils peuvent faire dans chaque module, pour tous les éléments, `son_equipe` ou `les_siens`. `kora schema appliquer` le contrôle avec `schema.dbml`, montre les rôles, puis les traduit ; `kora gen` refait la traduction. Une faute donne sa ligne et la correction, et rien n'est créé. `kora module add` et `kora upgrade` préviennent seulement : le fichier peut nommer un module à venir. Il est facultatif, et marche sans schéma.
 - L'application pose ces rôles une seule fois chez chaque client, nouveaux compris, et le journal le dit. Un rôle changé ou supprimé par le client n'est jamais remis, et un rôle du même nom qu'il avait déjà reste le sien. `kora dev` prévient quand un rôle déjà posé ne suit plus le fichier. La migration `0024` garde ce qui a été posé : dans un projet qui a déjà ce numéro, `kora upgrade` s'en occupe.
@@ -57,6 +56,9 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Un travail de fond, comme l'envoi d'un rappel de rendez-vous, pouvait attendre une minute de plus et perdre un de ses essais quand deux ouvriers se croisaient sur la même ligne. Il se fait maintenant tout de suite.
 - Ctrl+C pendant la saisie d'un mot de passe ou d'un code secret pouvait laisser un terminal qui n'affiche plus ce que l'on tape. L'affichage est maintenant toujours remis.
 - Ce journal pouvait perdre ses dernières lignes en ligne quand deux versions de Kora sortaient presque ensemble. La plus récente garde maintenant sa place.
+- Dans la page de `kora carte`, la touche Espace n'ouvrait pas « à corriger ». Elle l'ouvre maintenant, comme Entrée.
+- Baisser le nombre de fichiers d'un champ ne bloque plus les éléments qui en ont déjà davantage. Ils les gardent, sans pouvoir en ajouter.
+- Avec un choix multiple et un champ de fichiers dans le même module, un test livré échouait.
 
 ## Alpha.3, en préparation
 

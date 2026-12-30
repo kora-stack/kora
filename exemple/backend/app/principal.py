@@ -124,6 +124,8 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
         developpement=reglages.developpement,
     )
     veille = antivirus.Veille(controle, reglages.donnees)
+    # Pour la surveillance en direct, et pour dire pourquoi une page est lente.
+    base.chronometrer()
     carnet = Carnet(reglages.donnees / DOSSIER if reglages.donnees else None, reglages.version)
 
     @asynccontextmanager
@@ -234,7 +236,13 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
             await signaler_les_ecarts(session, catalogue, de_depart)
 
     ouvriers = Ouvriers(
-        base, travaux, reglages.fuseau, garder=reglages.developpement, accueil=accueillir
+        base,
+        travaux,
+        reglages.fuseau,
+        garder=reglages.developpement,
+        carnet=carnet,
+        plusieurs=reglages.resolution != "aucune",
+        accueil=accueillir,
     )
     # Un test y appelle « tout_faire », et la page y lit le titre de chaque travail.
     api.state.ouvriers = ouvriers
@@ -276,8 +284,6 @@ def assembler(api: FastAPI, reglages: Reglages) -> ASGIApp:
     entiere = Protection(aiguillage, reglages, politiques_des_pages(reglages.front))
     if not reglages.activite:
         return entiere
-    base: Base = api.state.base
-    base.chronometrer()
     return Activite(entiere, api.state.titres, titres_des_pages(reglages.front))
 
 

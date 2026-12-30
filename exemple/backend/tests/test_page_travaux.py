@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import horloge
 from app.base.connexion import Base, agir_pour
+from app.carnet import DOSSIER
 from app.droits.modeles import ADMINISTRATEUR, MEMBRE
 from app.forme import Forme
 from app.module import Module
@@ -22,6 +24,7 @@ from app.travaux.tables import Etat, LigneDeTravail
 from app.travaux.travail import Travail, TravailRefuseError
 from tests.donnees import attendre
 from tests.scene import EMAIL, Scene, connecter
+from tests.test_carnet import de_sorte
 
 ADRESSE = "/api/travaux"
 
@@ -252,6 +255,32 @@ def test_abandonner(chef: TestClient, scene: Scene) -> None:
         assert reponse.json()["decide_par"] == "Awa"
         assert chef.post(f"{ADRESSE}/{travail}/abandon").json()["detail"] == DEJA
         assert chef.post(f"{ADRESSE}/{travail}/relance").json()["detail"] == DEJA
+
+
+def test_un_travail_regle_quitte_la_console_de_diagnostic(scene: Scene, tmp_path: Path) -> None:
+    scene.inscrire(role=ADMINISTRATEUR, nom="Awa")
+    demain = horloge.maintenant() + timedelta(days=1)
+    with scene.ouvrir(
+        modules=[MODULE], developpement=True, ouvriers=True, donnees=tmp_path
+    ) as visite:
+        connecter(visite)
+        relance, renonce = (poser(scene, erreur="Panne.", essais=1) for _ in range(2))
+        jamais_rate = poser(scene, etat=Etat.ATTENTE, a_faire_le=demain)
+        assert visite.post(f"{ADRESSE}/{relance}/relance").status_code == 200
+        for travail in (renonce, jamais_rate):
+            assert visite.post(f"{ADRESSE}/{travail}/abandon").status_code == 200
+
+        def regles() -> set[str]:
+            """Lit les travaux dont le carnet dit qu'il n'y a plus rien à regarder.
+
+            Returns:
+                Leurs identifiants.
+            """
+            scene.api.state.carnet.vider()
+            notes = de_sorte(tmp_path / DOSSIER, "travail")
+            return {note["travail.id"] for note in notes if note["raison"] == ""}
+
+        attendre(lambda: regles() == {relance, renonce})
 
 
 def test_une_decision_impossible_dit_pourquoi(chef: TestClient, scene: Scene) -> None:

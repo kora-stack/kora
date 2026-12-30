@@ -122,6 +122,7 @@ source_modules = [
     "app.impression",
     "app.installable",
     "app.journal",
+    "app.lenteurs",
     "app.module",
     "app.personnes",
     "app.principal",

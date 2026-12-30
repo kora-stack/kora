@@ -137,7 +137,7 @@ class Activite:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        attente = duree.compter()
+        mesure = duree.suivre(scope)
 
         async def nommer(message: Message) -> None:
             """Ajoute les en-têtes au départ de la réponse.
@@ -152,8 +152,8 @@ class Activite:
                     entetes[ENTETE_ROUTE] = quote(route, safe="/{}:")
                 if page:
                     entetes[ENTETE_PAGE] = quote(page)
-                if attente[0]:
-                    entetes[ENTETE_BASE] = f"{attente[0] * 1000:.1f}"
+                if mesure.secondes:
+                    entetes[ENTETE_BASE] = f"{mesure.secondes * 1000:.1f}"
                 # Posé par « client_courant », une fois le client trouvé.
                 if client := scope.get("state", {}).get("client_servi"):
                     entetes[ENTETE_CLIENT] = client

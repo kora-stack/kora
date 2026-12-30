@@ -21,8 +21,12 @@ import linecache
 import sysconfig
 import traceback
 from dataclasses import dataclass, replace
+from functools import lru_cache
+from inspect import currentframe
 from pathlib import Path
 from typing import Any, cast
+
+from greenlet import getcurrent
 
 # Ces dossiers sont dans le projet, mais leur code vient d'ailleurs.
 DOSSIERS_ECARTES = {".venv", "node_modules"}
@@ -42,6 +46,7 @@ _LONGUEUR = 200
 _BIBLIOTHEQUES = "site-packages"
 _PYTHON = Path(sysconfig.get_path("stdlib"))
 _MODULES = Path("backend", "app", "modules")
+_BASE = Path("backend", "app", "base")
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +133,75 @@ def raconter(erreur: BaseException, racine: Path, repli: Endroit | None = None) 
     if cause is not None:
         dit["cause"] = _raconter_une(cause, racine)
     return dit
+
+
+def appelant(racine: Path) -> Endroit | None:
+    """Cherche la ligne du projet qui a mené jusqu'ici, par exemple celle qui lance une recherche.
+
+    Args:
+        racine: Dossier du projet.
+
+    Returns:
+        La ligne d'un module la plus proche. Sans module, celle du socle, de préférence hors de
+        « app/base », par où passent toutes les recherches. None si le projet n'y est pour rien.
+    """
+    # SQLAlchemy parle à la base depuis un « greenlet » : les appels d'avant sont chez son parent.
+    ici, cadre = getcurrent(), currentframe()
+    # Cette fonction-ci n'a rien demandé.
+    cadre = cadre and cadre.f_back
+    trouve, rang = None, 0
+    while True:
+        while cadre is not None:
+            code = cadre.f_code
+            ce_rang = _rang(code.co_filename, racine)
+            if code.co_name == "__call__" and ce_rang < _LE_PLUS_HAUT:
+                # Un « middleware » entoure chaque demande : il n'explique aucune recherche.
+                ce_rang = 0
+            if ce_rang > rang:
+                trouve, rang = Endroit(code.co_filename, cadre.f_lineno, code.co_name), ce_rang
+                if rang == _LE_PLUS_HAUT:
+                    return trouve
+            cadre = cadre.f_back
+        if ici.parent is None:
+            return trouve
+        ici = ici.parent
+        cadre = ici.gr_frame
+
+
+_LE_PLUS_HAUT = 3
+
+
+@lru_cache(maxsize=4096)
+def _rang(fichier: str, racine: Path) -> int:
+    """Dit si un fichier explique une recherche. Le même revient sans cesse : la réponse est gardée.
+
+    Args:
+        fichier: Chemin donné par Python.
+        racine: Dossier du projet.
+
+    Returns:
+        3 pour un module, 2 pour le reste du projet, 1 pour « app/base », 0 pour ce qui vient
+        d'ailleurs.
+    """
+    complet = _complet(fichier, racine)
+    if not _du_projet(complet, racine):
+        return 0
+    if _du_module(complet, racine):
+        return _LE_PLUS_HAUT
+    return 1 if Path(complet).is_relative_to(racine / _BASE) else 2
+
+
+def decrire(endroit: Endroit, racine: Path) -> dict[str, Any]:
+    """Décrit une ligne de code dans une note, avec les noms d'OpenTelemetry.
+
+    Args:
+        endroit: La ligne, avec le chemin donné par Python.
+        racine: Dossier du projet.
+
+    Returns:
+        Son fichier depuis le projet, son numéro et sa fonction.
+    """
+    return _decrire(replace(endroit, fichier=_complet(endroit.fichier, racine)), racine)
 
 
 def _raconter_une(

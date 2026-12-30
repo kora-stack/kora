@@ -157,14 +157,14 @@ def test_dit_le_temps_passe_dans_la_base(scene: Scene) -> None:
 
 
 def test_ne_compte_pas_deux_fois_une_requete() -> None:
-    attente = duree.compter()
+    mesure = duree.compter()
 
     with duree.attendre():
         time.sleep(0.02)
         # La requête d'un bloc, mesurée de son côté.
-        attente[0] += 0.02
+        mesure.secondes += 0.02
 
-    assert 0.02 <= attente[0] < 0.04
+    assert 0.02 <= mesure.secondes < 0.04
 
 
 def test_ne_nomme_pas_ce_qu_il_ne_connait_pas(front: Path) -> None:

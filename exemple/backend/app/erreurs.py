@@ -40,6 +40,7 @@ from app.base.verrous import VerrouilleError
 from app.carnet import Carnet
 from app.contrats.commun import ErreurDeChamp, Probleme
 from app.diagnostic import Endroit, expliquer, raconter
+from app.lenteurs import LENTE, raconter_les_recherches
 from app.reglages import RACINE, Reglages
 from app.saisie import SaisieRefuseeError
 from app.services import ServiceNonRegleError
@@ -636,29 +637,17 @@ class ErreursInternes:
             return
 
         # Une fois le code et les en-têtes envoyés, il est trop tard pour
-        # répondre 500 : on note donc le moment où la réponse commence.
-        commencee = False
-        depart = time.perf_counter()
-
-        async def suivre(message: Message) -> None:
-            """Transmet un morceau de réponse, et note que la réponse a commencé.
-
-            Args:
-                message: Morceau de réponse, au sens de la norme ASGI.
-            """
-            nonlocal commencee
-            commencee = commencee or message["type"] == "http.response.start"
-            await send(message)
-
+        # répondre 500 : on note donc le code de la réponse, qui la commence.
+        suivi = _Suivi(duree.suivre(scope))
         try:
-            await self.app(scope, receive, suivre)
+            await self.app(scope, suivi.recevoir(receive), suivi.envoyer(send))
         except Exception as erreur:
             # La même référence va au client et au journal : elle permet de
             # retrouver l'erreur sans rien montrer de ses détails.
             reference = "".join(secrets.choice(ALPHABET) for _ in range(8))
             journal.error(rapport(erreur, scope, reference, self.reglages))
-            self._noter(erreur, scope, reference, time.perf_counter() - depart)
-            if commencee:
+            self._noter(scope, suivi, erreur, reference)
+            if suivi.statut:
                 # Le début de la réponse est déjà parti : seule la coupure de
                 # la connexion dit au client qu'elle est incomplète.
                 raise
@@ -672,39 +661,151 @@ class ErreursInternes:
                 )
             )
             await reponse(scope, receive, send)
+        else:
+            self._noter(scope, suivi)
 
-    def _noter(self, erreur: Exception, scope: Scope, reference: str, secondes: float) -> None:
-        """Ajoute l'erreur au carnet. Un défaut du carnet ne change pas la réponse.
+    def _noter(
+        self,
+        scope: Scope,
+        suivi: _Suivi,
+        erreur: Exception | None = None,
+        reference: str = "",
+    ) -> None:
+        """Ajoute la demande au carnet si elle a échoué ou duré, ou si le mode détaillé est allumé.
+
+        Un défaut du carnet ne change pas la réponse.
 
         Args:
-            erreur: L'erreur imprévue.
             scope: Description de la demande. Son adresse et sa méthode viennent du visiteur : la
                 note prend le modèle de la route, et une méthode connue.
+            suivi: Ce qu'elle a duré, et ce qu'elle a demandé à la base.
+            erreur: L'erreur imprévue, s'il y en a une.
             reference: Référence donnée au client.
-            secondes: Durée de la demande.
         """
         try:
+            secondes = suivi.secondes()
             route: str = getattr(scope.get("route"), "path", "")
+            lente = secondes >= LENTE and bool(route)
+            if lente and suivi.statut == HTTPStatus.SERVICE_UNAVAILABLE:
+                # La base arrêtée fait attendre chaque page. Elle a sa propre alerte.
+                lente = bool(suivi.mesure.faites)
+            en_detail = bool(route) and self.carnet.detaille
+            if erreur is None and not lente and not en_detail:
+                return
             titres: Mapping[str, str] = getattr(scope["app"].state, "titres", {})
-            attente = duree.lire()
-            self.carnet.noter(
-                {
-                    "sorte": "demande",
-                    "reference": reference,
-                    "http.request.method": (
-                        scope["method"] if scope["method"] in METHODES else "_OTHER"
-                    ),
-                    "http.route": route,
-                    "http.response.status_code": 500,
-                    "page": titres.get(partie(route), "") if route else "",
-                    "client": scope.get("state", {}).get("client_servi", ""),
-                    "duree_ms": round(secondes * 1000, 1),
-                    **({} if attente is None else {"base_ms": round(attente * 1000, 1)}),
-                    **raconter(erreur, RACINE, _route(scope)),
-                }
-            )
+            note: dict[str, object] = {
+                "sorte": "demande",
+                "http.request.method": (
+                    scope["method"] if scope["method"] in METHODES else "_OTHER"
+                ),
+                "http.route": route,
+                "http.response.status_code": 500 if erreur else suivi.statut,
+                "page": titres.get(partie(route), "") if route else "",
+                "client": scope.get("state", {}).get("client_servi", ""),
+                "duree_ms": round(secondes * 1000, 1),
+                "base_ms": round(suivi.mesure.secondes * 1000, 1),
+            }
+            if erreur is not None:
+                note |= {"reference": reference, **raconter(erreur, RACINE, _route(scope))}
+            if lente or en_detail:
+                note |= raconter_les_recherches(suivi.mesure, RACINE)
+            if erreur is not None or lente:
+                self.carnet.noter(note)
+            else:
+                self.carnet.detailler(note)
         except Exception:
-            journal.exception("✗ L'erreur %s n'est pas notée pour le diagnostic", reference)
+            nom = f"L'erreur {reference}" if reference else "Une demande lente"
+            journal.exception("✗ %s n'est pas notée pour le diagnostic", nom)
+
+
+class _Suivi:
+    """Suit une demande : le code de sa réponse, et le temps que l'application y a passé.
+
+    Le visiteur qui envoie un gros fichier par un téléphone lent, ou qui en reçoit un, n'est pas une
+    lenteur de l'application : ce temps est retiré.
+
+    Attributes:
+        mesure: Ce qu'elle demande à la base.
+        statut: Code de la réponse, ou 0 tant qu'elle n'a pas commencé.
+    """
+
+    def __init__(self, mesure: duree.Mesure) -> None:
+        """Commence à suivre.
+
+        Args:
+            mesure: Ce que la demande demande à la base.
+        """
+        self.mesure = mesure
+        self.statut = 0
+        self._depart = time.perf_counter()
+        self._chez_le_visiteur = 0.0
+        self._fin: float | None = None
+
+    def secondes(self) -> float:
+        """Dit le temps passé par l'application.
+
+        Returns:
+            Des secondes, jusqu'à la fin de la réponse, ou jusqu'ici si elle n'est pas partie
+            entière. Ce que l'application fait ensuite ne fait attendre personne.
+        """
+        fin = time.perf_counter() if self._fin is None else self._fin
+        return max(fin - self._depart - self._chez_le_visiteur, 0.0)
+
+    def recevoir(self, receive: Receive) -> Receive:
+        """Entoure la lecture de la demande.
+
+        Args:
+            receive: Fonction qui lit la suite de la demande.
+
+        Returns:
+            La même, chronométrée jusqu'au dernier morceau. Ensuite, l'application ne lit plus que
+            pour savoir si le visiteur est parti, pendant qu'elle travaille.
+        """
+        entiere = False
+
+        async def lire() -> Message:
+            """Lit un morceau.
+
+            Returns:
+                Le morceau, au sens de la norme ASGI.
+            """
+            nonlocal entiere
+            if entiere:
+                return await receive()
+            depart = time.perf_counter()
+            message = await receive()
+            self._chez_le_visiteur += time.perf_counter() - depart
+            entiere = not message.get("more_body", False)
+            return message
+
+        return lire
+
+    def envoyer(self, send: Send) -> Send:
+        """Entoure l'envoi de la réponse.
+
+        Args:
+            send: Fonction qui envoie la réponse.
+
+        Returns:
+            La même, chronométrée.
+        """
+
+        async def ecrire(message: Message) -> None:
+            """Transmet un morceau de réponse.
+
+            Args:
+                message: Le morceau, au sens de la norme ASGI.
+            """
+            if message["type"] == "http.response.start":
+                self.statut = message["status"]
+            depart = time.perf_counter()
+            await send(message)
+            self._chez_le_visiteur += time.perf_counter() - depart
+            if message["type"] == "http.response.body" and not message.get("more_body", False):
+                self._fin = time.perf_counter()
+                self.mesure.arreter()
+
+        return ecrire
 
 
 def rapport(erreur: Exception, scope: Scope, reference: str, reglages: Reglages) -> str:

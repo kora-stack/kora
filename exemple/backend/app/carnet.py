@@ -9,6 +9,9 @@ Il n'écrit jamais ce qui pourrait nommer quelqu'un : ni le message d'une erreur
 une saisie, ni l'adresse exacte, ni une valeur envoyée à la base. Le message reste au journal du
 serveur. Qui ajoute une clé à une note doit tenir cette règle : tests/test_carnet.py la contrôle.
 
+Le mode détaillé, que l'administrateur du serveur allume pour une demi-heure, note chaque demande,
+même rapide. L'application ne fait qu'en lire l'heure de fin : elle ne peut pas l'allumer.
+
 L'application passe avant ses notes. « noter » n'attend jamais le disque, et ne lève rien.
 """
 
@@ -22,6 +25,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Mapping
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO, Literal
 
@@ -35,6 +39,19 @@ JOURS = 7
 
 PAR_JOUR = 20_000_000
 """Octets de notes par jour. Au-delà, elles sont seulement comptées."""
+
+PAR_DETAIL = 15_000_000
+"""La même chose pour le mode détaillé. Le reste est pour les erreurs."""
+
+DETAIL = "diagnostic-detail.json"
+"""Fichier qui dit jusqu'à quand le mode détaillé est allumé, à côté du dossier des notes. Le même
+nom est dans « internal/incidents », dans Kora, qui l'écrit."""
+
+DETAIL_MAX = timedelta(hours=4)
+"""Durée du mode détaillé, au plus. Un fichier qui en demande davantage n'allume rien."""
+
+REGARD = 2
+"""Secondes entre deux lectures de ce fichier."""
 
 EN_ATTENTE = 1000
 """Notes qui attendent le disque. Au-delà, elles sont seulement comptées."""
@@ -66,7 +83,12 @@ class Carnet:
     """
 
     def __init__(
-        self, dossier: Path | None, version: str = "", *, par_jour: int = PAR_JOUR
+        self,
+        dossier: Path | None,
+        version: str = "",
+        *,
+        par_jour: int = PAR_JOUR,
+        par_detail: int = PAR_DETAIL,
     ) -> None:
         """Prépare le carnet, sans rien écrire.
 
@@ -74,10 +96,12 @@ class Carnet:
             dossier: Où écrire. Il est créé à la première note.
             version: Version de l'application, écrite dans chaque note.
             par_jour: Octets de notes par jour.
+            par_detail: Octets au-delà desquels le mode détaillé n'écrit plus rien ce jour-là.
         """
         self.dossier = dossier
         self._version = version
-        self._par_jour = par_jour
+        self._par_jour, self._par_detail = par_jour, par_detail
+        self._detail_jusqu_a: datetime | None = None
         self._file: queue.Queue[Note | Literal["tour", "fin"]] = queue.Queue(EN_ATTENTE)
         self._fil: threading.Thread | None = None
         self._verrou = threading.Lock()
@@ -133,6 +157,37 @@ class Carnet:
         except queue.Full:
             self._perdre(heure)
 
+    @property
+    def detaille(self) -> bool:
+        """Dit si le mode détaillé est allumé. Le disque n'est pas lu : c'est le fil qui le fait.
+
+        Returns:
+            Vrai jusqu'à l'heure écrite par l'administrateur, même si le fil est bloqué.
+        """
+        fin = self._detail_jusqu_a
+        maintenant = horloge.maintenant()
+        return fin is not None and maintenant < fin <= maintenant + DETAIL_MAX
+
+    def detailler(self, note: Note) -> None:
+        """Ajoute une note du mode détaillé. Elle ne prend jamais la place d'une erreur.
+
+        Args:
+            note: La demande, comme pour « noter ».
+        """
+        if self._file.qsize() < EN_ATTENTE // 2:
+            self.noter({**note, "detail": True})
+
+    def _regarder(self) -> None:
+        """Lit jusqu'à quand le mode détaillé est allumé. Un fichier absent ou faux l'éteint."""
+        assert self.dossier is not None  # noqa: S101
+        fin = None
+        with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
+            with (self.dossier.parent / DETAIL).open("rb") as fichier:
+                fin = datetime.fromisoformat(json.loads(fichier.read(1000))["jusqu_a"])
+            if fin.tzinfo is None:
+                fin = None
+        self._detail_jusqu_a = fin
+
     def _lancer(self) -> None:
         """Lance le fil qui écrit, s'il ne tourne pas."""
         with self._verrou:
@@ -143,19 +198,25 @@ class Carnet:
 
     def _tourner(self) -> None:
         """Écrit les notes à mesure, et veille sur le jour qu'il est."""
-        prochain = time.monotonic() + TOUR
+        prochain, regard = time.monotonic() + TOUR, 0.0
         while True:
-            recu: Note | Literal["tour", "fin"] = "tour"
+            if time.monotonic() >= regard:
+                self._regarder()
+                regard = time.monotonic() + REGARD
+            recu: Note | Literal["tour", "fin", "rien"] = "rien"
             attendu = False
             with contextlib.suppress(queue.Empty):
-                recu = self._file.get(timeout=max(prochain - time.monotonic(), 0))
+                recu = self._file.get(timeout=max(min(prochain, regard) - time.monotonic(), 0))
                 attendu = True
+            if recu == "rien" and time.monotonic() >= prochain:
+                recu = "tour"
             if isinstance(recu, Mapping):
                 self._garder(recu)
             if recu == "fin" or time.monotonic() >= prochain:
                 self._compter()
                 prochain = time.monotonic() + TOUR
             if recu == "tour":
+                self._regarder()
                 self._annoncer(horloge.maintenant().isoformat(timespec="milliseconds"))
             if attendu:
                 self._file.task_done()
@@ -169,14 +230,16 @@ class Carnet:
             note: La note, avec son heure.
         """
         heure = str(note["heure"])
+        en_detail = "detail" in note
         gardee = False
         try:
             self._annoncer(heure)
-            gardee = self._ecrire(note, self._par_jour)
+            gardee = self._ecrire(note, self._par_detail if en_detail else self._par_jour)
         except Exception:
             # Une note mal faite, par exemple. Le fil doit survivre : lui seul écrit les suivantes.
             journal.exception("✗ Une note de diagnostic n'a pas pu être écrite")
-        if not gardee:
+        # Le mode détaillé s'arrête quand il a pris sa place : rien d'attendu n'est perdu.
+        if not gardee and not en_detail:
             self._perdre(heure)
 
     def _annoncer(self, heure: str) -> None:

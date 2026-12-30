@@ -112,17 +112,17 @@ async def relancer_un_travail(
     "/{travail}/abandon", operation_id="abandonnerUnTravail", dependencies=[droit(SUIVRE)]
 )
 async def abandonner_un_travail(
-    session: SessionDuClient, connus: Connus, moi: Moi, travail: UUID
+    session: SessionDuClient, requete: Request, moi: Moi, travail: UUID
 ) -> TravailSuivi:
     """Renonce à un travail qui attend, est en retard ou a échoué.
 
     Args:
         session: Session de la base.
-        connus: Les travaux que l'application sait faire.
+        requete: La demande reçue, qui mène à ceux qui font les travaux.
         moi: Qui le décide.
         travail: Le travail.
 
     Returns:
         Le travail, abandonné.
     """
-    return await suivi.abandonner(session, connus, travail, moi.compte.id)
+    return await suivi.abandonner(session, requete.app.state.ouvriers, travail, moi.compte.id)

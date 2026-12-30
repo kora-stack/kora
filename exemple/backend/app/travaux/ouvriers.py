@@ -12,6 +12,7 @@ l'application se partagent la base.
 import asyncio
 import contextlib
 import logging
+import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -26,8 +27,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import horloge
+from app.base import duree
 from app.base.connexion import Base, BaseIndisponibleError, ClientFermeError, agir_pour
 from app.base.portees import sans_limite
+from app.carnet import Carnet
+from app.diagnostic import raconter
+from app.lenteurs import LONG, raconter_les_recherches
+from app.reglages import RACINE
 from app.services import ServiceNonRegleError, masquer
 from app.travaux.rythme import Minutes
 from app.travaux.tables import Etat, LigneDeTravail
@@ -82,6 +88,18 @@ _CLIENTS = sa.text("select public.kora_clients_actifs()")
 _ACTIF = sa.text("select :client in (select public.kora_clients_actifs())").bindparams(
     sa.bindparam("client", type_=sa.Uuid)
 )
+_A_RATE_AVANT = (
+    sa.select(sa.literal(value=True))
+    .where(
+        LigneDeTravail.genre == sa.bindparam("genre"),
+        LigneDeTravail.regulier,
+        LigneDeTravail.etat == Etat.ECHEC,
+        # Un jour de plus que la console ne regarde en arrière.
+        LigneDeTravail.fini_le > sa.bindparam("depuis"),
+    )
+    .limit(1)
+)
+"""Dit si un travail régulier a échoué un jour d'avant, chez ce client."""
 _LAISSER = sa.text("select set_config('statement_timeout', :delai, true)")
 
 journal = logging.getLogger("app")
@@ -95,11 +113,13 @@ class _Pris:
         id: Sa ligne.
         essai: Numéro de cet essai. Un autre ouvrier qui en compte un de plus rend celui-ci caduc.
         travail: Ce que c'est.
+        regulier: Vrai s'il revient de lui-même.
     """
 
     id: UUID
     essai: int
     travail: Travail[Any]
+    regulier: bool
 
 
 class Ouvriers:
@@ -118,6 +138,8 @@ class Ouvriers:
         fuseau: ZoneInfo,
         *,
         garder: bool = False,
+        carnet: Carnet | None = None,
+        plusieurs: bool = True,
         accueil: Callable[[AsyncSession], Awaitable[object]] | None = None,
     ) -> None:
         """Prépare les ouvriers, sans les lancer.
@@ -128,6 +150,8 @@ class Ouvriers:
             fuseau: Fuseau du lieu, pour ceux qui reviennent à heure fixe.
             garder: Vrai pour garder les données d'un travail fini, afin de les lire en développant.
                 Sinon elles s'effacent avec lui : elles peuvent nommer une personne.
+            carnet: Où noter ceux qui ratent ou qui durent, pour la console de diagnostic.
+            plusieurs: Faux si l'application ne sert qu'un client : ses notes ne le nomment pas.
             accueil: Ce que l'application prépare chez chaque client en y arrivant, puis chaque
                 heure. Il reçoit une session chez lui, et ne refait pas ce qui l'est déjà.
 
@@ -142,6 +166,8 @@ class Ouvriers:
         self._base = base
         self._fuseau = fuseau
         self._garder = garder
+        self._carnet = carnet or Carnet(None)
+        self._plusieurs = plusieurs
         self._accueil = accueil
         self._reveil = asyncio.Event()
         self._places = asyncio.Semaphore(ENSEMBLE)
@@ -379,8 +405,16 @@ class Ouvriers:
                 return False
             pris = self._prendre(ligne)
             travail = self.connus.get(ligne.genre)
+            remplaces: Sequence[UUID] = ()
             if ligne.etat == Etat.ECHEC and travail is not None:
-                await self._apres_un_echec(session, ligne, travail)
+                remplaces = await self._apres_un_echec(session, ligne, travail)
+            # La ligne ne se lit plus une fois la session fermée.
+            rate = None
+            # En retard sans avoir échoué, il attend une décision, et la page « Travaux » le dit.
+            if ligne.etat == Etat.ECHEC or (ligne.etat == Etat.RETARD and ligne.erreur):
+                rate = (ligne.id, ligne.genre, ligne.essais, ligne.etat, ligne.regulier)
+        if rate is not None:
+            self._noter_l_arret(client, *rate, remplaces)
         if pris is not None:
             await self._essayer(client, pris)
         return True
@@ -409,7 +443,7 @@ class Ouvriers:
             return None
         ligne.essais += 1
         ligne.commence_le = maintenant
-        return _Pris(ligne.id, ligne.essais, travail)
+        return _Pris(ligne.id, ligne.essais, travail, ligne.regulier)
 
     async def _essayer(self, client: UUID, pris: _Pris) -> None:
         """Fait un essai, et note comment il finit.
@@ -423,45 +457,188 @@ class Ouvriers:
                 recommencera.
         """
         delai, definitif = asyncio.timeout(pris.travail.duree.total_seconds()), False
+        mesure, depart = duree.compter(), time.perf_counter()
+        imprevue: BaseException | None = None
+        reprise = False
         try:
             async with delai, self._base.session(client) as session:
-                await self._faire(session, pris)
+                reprise = await self._faire(session, pris)
         except BaseIndisponibleError:
             raise
         except TravailRefuseError as refus:
             # La phrase va à la page « Travaux ». Elle peut citer ce qu'un service a répondu.
-            raison, definitif = masquer(str(refus)), refus.definitif
+            raison, definitif, genre = masquer(str(refus)), refus.definitif, "refus"
         except ServiceNonRegleError as manque:
             # Recommencer sert : quelqu'un peut donner le code entre deux essais.
-            raison = str(manque)
+            raison, genre = str(manque), "service"
         except Exception as erreur:
             if isinstance(erreur, TimeoutError) and delai.expired():
-                raison = TROP_LONG
+                # L'arrêt du délai dit où le travail attendait. L'erreur elle-même naît ici.
+                raison, genre, imprevue = TROP_LONG, "trop_long", erreur.__cause__ or erreur
             else:
                 # Le texte de l'erreur peut contenir une saisie : il va au journal, jamais à la
                 # page. Un service qui ne répond pas lève aussi « TimeoutError » : il vient ici.
                 journal.exception("✗ Travail « %s » : essai %d", pris.travail.nom, pris.essai)
-                raison = IMPREVU.format(nom=type(erreur).__name__)
+                raison, genre = IMPREVU.format(nom=type(erreur).__name__), "imprevu"
+                imprevue = erreur
         else:
+            secondes = time.perf_counter() - depart
+            self._noter(client, pris, mesure, secondes, reprise=reprise)
             return
+        secondes, prochain = time.perf_counter() - depart, None
+        remplaces: Sequence[UUID] = ()
+        # Ranger l'échec ne fait plus partie de l'essai.
+        mesure.arreter()
         async with self._base.session(client) as session:
             ligne = await _retrouver(session, pris)
             if ligne is not None:
-                await self._remettre(session, ligne, pris, raison, definitif=definitif)
+                prochain, remplaces = await self._remettre(
+                    session, ligne, pris, raison, definitif=definitif
+                )
+        self._noter(client, pris, mesure, secondes, genre, prochain, imprevue, remplaces)
 
-    async def _faire(self, session: AsyncSession, pris: _Pris) -> None:
+    def _noter(
+        self,
+        client: UUID,
+        pris: _Pris,
+        mesure: duree.Mesure,
+        secondes: float,
+        raison: str = "",
+        prochain: datetime | None = None,
+        erreur: BaseException | None = None,
+        remplaces: Sequence[UUID] = (),
+        *,
+        reprise: bool = False,
+    ) -> None:
+        """Note un essai raté, ou long, ou qui réussit après un échec. Rien ne lève.
+
+        Args:
+            client: Le client. Son nom court n'est pas connu ici : le wrapper le retrouve.
+            pris: L'essai.
+            mesure: Ce qu'il a demandé à la base.
+            secondes: Sa durée.
+            raison: « refus », « service », « trop_long » ou « imprevu ». Vide s'il a réussi. La
+                phrase montrée au client n'y est pas : elle peut citer ce qu'un service a répondu.
+            prochain: Date du prochain essai, s'il y en a un.
+            erreur: Ce qui dit la ligne de code en cause.
+            remplaces: Les échecs que celui-ci a remplacés dans la file.
+            reprise: Vrai s'il réussit après un échec : la console ne le montre plus.
+        """
+        en_detail = self._carnet.detaille
+        long = secondes >= LONG
+        voulue = bool(raison) or long or reprise
+        if not voulue and not en_detail:
+            return
+        try:
+            note = self._commencer(
+                client, pris.id, pris.travail.nom, pris.essai, raison, regulier=pris.regulier
+            )
+            note["duree_ms"] = round(secondes * 1000, 1)
+            note["base_ms"] = round(mesure.secondes * 1000, 1)
+            if prochain is not None:
+                note["prochain"] = prochain.isoformat()
+            note |= _dire_les_remplaces(remplaces)
+            if erreur is not None:
+                note |= raconter(erreur, RACINE)
+            if raison == "trop_long":
+                note["exception.type"] = TimeoutError.__name__
+            if long or en_detail:
+                note |= raconter_les_recherches(mesure, RACINE)
+            (self._carnet.noter if voulue else self._carnet.detailler)(note)
+        except Exception:
+            journal.exception("✗ Le travail « %s » n'est pas noté", pris.travail.nom)
+
+    def noter_le_renoncement(self, client: UUID, ligne: UUID, nom: str) -> None:
+        """Note qu'un travail raté n'est plus à regarder : la console ne le montre plus.
+
+        Une personne y a renoncé, ou le code ne le demande plus.
+
+        Args:
+            client: Le client.
+            ligne: Le travail.
+            nom: Son nom, dans le code.
+        """
+        self._carnet.noter(self._commencer(client, ligne, nom, 0, ""))
+
+    def _noter_l_arret(
+        self,
+        client: UUID,
+        ligne: UUID,
+        nom: str,
+        essais: int,
+        etat: str,
+        regulier: bool,
+        remplaces: Sequence[UUID],
+    ) -> None:
+        """Note un travail qui ne se fera plus, sans nouvel essai.
+
+        Args:
+            client: Le client.
+            ligne: Le travail.
+            nom: Son nom, dans le code.
+            essais: Essais déjà comptés.
+            etat: En échec, ou en retard s'il est trop tard pour un autre essai.
+            regulier: Vrai s'il revient de lui-même.
+            remplaces: Les échecs que celui-ci a remplacés dans la file.
+        """
+        raison = "retard" if etat == Etat.RETARD else "interrompu"
+        if nom not in self.connus:
+            raison = "inconnu"
+        note = self._commencer(client, ligne, nom, essais, raison, regulier=regulier)
+        self._carnet.noter(note | _dire_les_remplaces(remplaces))
+
+    def _commencer(
+        self,
+        client: UUID,
+        ligne: UUID,
+        nom: str,
+        essai: int,
+        raison: str,
+        *,
+        regulier: bool = False,
+    ) -> dict[str, Any]:
+        """Commence la note d'un travail, sans rien de ses données.
+
+        Args:
+            client: Le client.
+            ligne: Le travail, dans la file.
+            nom: Son nom, dans le code.
+            essai: Numéro de l'essai.
+            raison: Pourquoi il a raté, en un mot, ou un texte vide.
+            regulier: Vrai s'il revient de lui-même : la réussite de demain efface cet échec.
+
+        Returns:
+            La note, à compléter.
+        """
+        travail = self.connus.get(nom)
+        return {
+            "sorte": "travail",
+            "travail": nom,
+            "titre": travail.titre if travail else "",
+            "travail.id": str(ligne),
+            "client.id": str(client) if self._plusieurs else "",
+            "essai": essai,
+            "essais": travail.essais if travail else essai,
+            "raison": raison,
+            "regulier": regulier,
+        }
+
+    async def _faire(self, session: AsyncSession, pris: _Pris) -> bool:
         """Fait le travail et note sa fin, dans la même transaction.
 
         Args:
             session: Session chez le client.
             pris: L'essai.
 
+        Returns:
+            Vrai s'il réussit après un échec : le sien, ou celui d'un jour d'avant.
+
         Raises:
             TravailRefuseError: Une autre version de l'application a écrit ses données autrement.
         """
         ligne = await _retrouver(session, pris)
         if ligne is None:
-            return
+            return False
         try:
             donnees = pris.travail.forme.model_validate(ligne.donnees)
         except ValidationError as ecart:
@@ -480,6 +657,12 @@ class Ouvriers:
         if not self._garder:
             ligne.donnees = {}
         await self._prevoir(session, pris.travail, ligne.a_faire_le)
+        # Relancé à la main, il repart au premier essai.
+        reprise = pris.essai > 1 or ligne.decide_par is not None
+        if not reprise and ligne.regulier:
+            avant = {"genre": ligne.genre, "depuis": horloge.maintenant() - timedelta(days=8)}
+            reprise = bool(await session.scalar(_A_RATE_AVANT, avant))
+        return reprise
 
     async def _remettre(
         self,
@@ -489,7 +672,7 @@ class Ouvriers:
         raison: str,
         *,
         definitif: bool,
-    ) -> None:
+    ) -> tuple[datetime | None, Sequence[UUID]]:
         """Prévoit un autre essai, ou arrête là.
 
         Args:
@@ -498,11 +681,14 @@ class Ouvriers:
             pris: L'essai qui vient d'échouer.
             raison: Pourquoi, en une phrase à montrer.
             definitif: Vrai si recommencer ne changerait rien.
+
+        Returns:
+            La date du prochain essai, ou None s'il n'y en aura pas, et les échecs que celui-ci a
+            remplacés.
         """
         if definitif or pris.essai >= pris.travail.essais:
             _finir(ligne, Etat.ECHEC, raison)
-            await self._apres_un_echec(session, ligne, pris.travail)
-            return
+            return None, await self._apres_un_echec(session, ligne, pris.travail)
         ligne.erreur, ligne.commence_le = raison, None
         delai = DELAIS[min(pris.essai, len(DELAIS)) - 1]
         maintenant = horloge.maintenant()
@@ -511,30 +697,40 @@ class Ouvriers:
             # Attendre six heures ferait sauter des dizaines de tours : il reprend au prochain.
             tour = pris.travail.chaque.suivant(maintenant, self._fuseau)
             ligne.a_faire_le = min(ligne.a_faire_le, tour)
+        return ligne.a_faire_le, ()
 
     async def _apres_un_echec(
         self, session: AsyncSession, ligne: LigneDeTravail, travail: Travail[Any]
-    ) -> None:
+    ) -> Sequence[UUID]:
         """Prévoit la fois suivante d'un travail régulier qui vient d'échouer pour de bon.
 
         Args:
             session: Session chez le client.
             ligne: Le travail, verrouillé.
             travail: Sa déclaration.
+
+        Returns:
+            Les échecs que celui-ci remplace. Sa note doit les dire : la console les montrerait
+            sinon une semaine, alors que la page « Travaux » ne les a plus.
         """
+        remplaces: Sequence[UUID] = ()
         if isinstance(travail.chaque, Minutes) and _est_un_tour(ligne, travail):
             # Une nuit de panne en laisserait des dizaines, tous à décider : le dernier suffit. Ce
             # que le code a lancé avec ses propres données reste : aucun tour ne le refera.
-            await session.execute(
-                sa.delete(LigneDeTravail).where(
+            retires = await session.scalars(
+                sa.delete(LigneDeTravail)
+                .where(
                     LigneDeTravail.genre == ligne.genre,
                     LigneDeTravail.donnees == ligne.donnees,
                     LigneDeTravail.etat == Etat.ECHEC,
                     LigneDeTravail.id != ligne.id,
                 )
+                .returning(LigneDeTravail.id)
             )
+            remplaces = retires.all()
         # Celui de demain a peut-être sa chance.
         await self._prevoir(session, travail, ligne.a_faire_le)
+        return remplaces
 
     async def _preparer(self, client: UUID) -> None:
         """Prévoit les travaux réguliers d'un client, et efface les anciens.
@@ -573,9 +769,17 @@ class Ouvriers:
                 )
                 .with_for_update(skip_locked=True)
             )
-            await session.execute(sa.delete(LigneDeTravail).where(LigneDeTravail.id.in_(retires)))
+            partis = await session.execute(
+                sa.delete(LigneDeTravail)
+                .where(LigneDeTravail.id.in_(retires))
+                .returning(LigneDeTravail.id, LigneDeTravail.genre, LigneDeTravail.erreur)
+            )
+            # Celui qui attendait un autre essai est dans la console : il n'aura pas lieu.
+            rates = [(ligne, nom) for ligne, nom, erreur in partis if erreur is not None]
             for nom in reguliers:
                 await self._prevoir(session, self.connus[nom], maintenant)
+        for rate in rates:
+            self.noter_le_renoncement(client, *rate)
 
     async def _prevoir(
         self, session: AsyncSession, travail: Travail[Any], derniere: datetime
@@ -668,6 +872,18 @@ def _est_un_tour(ligne: LigneDeTravail, travail: Travail[Any]) -> bool:
         Faux si le code l'a lancé avec ses propres données : aucun tour ne le remplacera.
     """
     return ligne.donnees == travail.forme().model_dump(mode="json")
+
+
+def _dire_les_remplaces(remplaces: Sequence[UUID]) -> dict[str, Any]:
+    """Écrit dans une note les échecs que celui-ci remplace.
+
+    Args:
+        remplaces: Leurs identifiants.
+
+    Returns:
+        De quoi compléter la note. Rien s'il n'en remplace aucun.
+    """
+    return {"travail.remplace": [str(remplace) for remplace in remplaces]} if remplaces else {}
 
 
 def _finir(ligne: LigneDeTravail, etat: Etat, erreur: str | None) -> None:

@@ -5,7 +5,9 @@ from typing import Any
 from uuid import UUID
 
 import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app import horloge
 from app.base.listes import lire_page
@@ -14,6 +16,7 @@ from app.contrats.travaux import EtatDuTravail, MessageLu, TravailSuivi, Travaux
 from app.courriel.poste import ENVOI, ILLISIBLE, Pli, Poste
 from app.erreurs import ProblemeError
 from app.secret import SecretIllisibleError
+from app.travaux.ouvriers import Ouvriers
 from app.travaux.tables import Etat, LigneDeTravail
 from app.travaux.travail import Travail
 
@@ -110,13 +113,13 @@ async def relancer(
 
 
 async def abandonner(
-    session: AsyncSession, connus: Mapping[str, Travail[Any]], travail: UUID, par: UUID
+    session: AsyncSession, ouvriers: Ouvriers, travail: UUID, par: UUID
 ) -> TravailSuivi:
     """Renonce à un travail.
 
     Args:
         session: Session de la base.
-        connus: Les travaux que l'application sait faire, par nom.
+        ouvriers: Ceux qui font les travaux de l'application.
         travail: Le travail.
         par: Compte de qui le décide.
 
@@ -134,8 +137,31 @@ async def abandonner(
         raise ProblemeError(409, REVIENT)
     ligne.etat, ligne.fini_le, ligne.decide_par = Etat.ABANDONNE, horloge.maintenant(), par
     ligne.donnees = {}  # Elles peuvent nommer une personne, et ne serviront plus.
+    if ligne.erreur is not None:
+        _dire_le_renoncement(session, ouvriers, ligne)
     await session.flush()
-    return (await _montrer(session, connus, [ligne]))[0]
+    return (await _montrer(session, ouvriers.connus, [ligne]))[0]
+
+
+def _dire_le_renoncement(session: AsyncSession, ouvriers: Ouvriers, ligne: LigneDeTravail) -> None:
+    """Retire un travail raté de la console de diagnostic, une fois son abandon enregistré.
+
+    Args:
+        session: Session de la base.
+        ouvriers: Ceux qui tiennent le carnet.
+        ligne: Le travail.
+    """
+    quoi = (ligne.tenant_id, ligne.id, ligne.genre)
+
+    def dire(_: Session) -> None:
+        """Note le renoncement.
+
+        Args:
+            _: Session qui vient d'enregistrer.
+        """
+        ouvriers.noter_le_renoncement(*quoi)
+
+    event.listen(session.sync_session, "after_commit", dire, once=True)
 
 
 async def lire_un_message(session: AsyncSession, poste: Poste | None, travail: UUID) -> MessageLu:

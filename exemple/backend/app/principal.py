@@ -20,9 +20,11 @@ from app.audit import routes as routes_du_journal
 from app.base.connexion import Base, OuvrirSession
 from app.base.portees import Limites
 from app.carnet import DOSSIER, Carnet
+from app.circuits import departs as circuits_de_depart
 from app.circuits import routes as routes_des_circuits
 from app.circuits.avis import Avis
 from app.circuits.demandes import AVIS
+from app.circuits.regles import Regles
 from app.compression import PagesCompressees
 from app.comptes import (
     acces,
@@ -220,20 +222,26 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     base.apports = {POSTE: poste, AVIS: avis.arriver}
     travaux = [poste.travail, OUBLI, avis.travail]
     travaux += [travail for module in branches for travail in module.travaux]
-    # Un test du socle, sans les modules du projet, n'a pas non plus leurs rôles.
+    # Un test du socle, sans les modules du projet, n'a ni leurs rôles, ni leurs circuits.
     de_depart: Mapping[str, Limites] = departs.ROLES if modules is None else {}
+    a_regler: Mapping[str, Regles] = departs.CIRCUITS if modules is None else {}
+
+    laisses: set[tuple[UUID, str]] = set()
 
     async def accueillir(session: AsyncSession) -> None:
-        """Pose chez un client les rôles de départ qui lui manquent.
+        """Pose chez un client les rôles et les circuits de départ qui lui manquent.
 
-        Avec « kora dev », dit aussi lesquels ne suivent plus roles.yaml.
+        Avec « kora dev », dit aussi lesquels ne suivent plus roles.yaml et circuits.yaml.
 
         Args:
             session: Session de la base, ouverte sur lui.
         """
         await poser_les_roles(session, catalogue, de_depart)
+        # Ensuite seulement : une étape nomme ces rôles.
+        await circuits_de_depart.poser_les_circuits(session, circuits, a_regler, laisses)
         if reglages.developpement:
             await signaler_les_ecarts(session, catalogue, de_depart)
+            await circuits_de_depart.signaler_les_ecarts(session, a_regler)
 
     ouvriers = Ouvriers(
         base,

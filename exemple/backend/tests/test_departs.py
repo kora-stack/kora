@@ -274,11 +274,12 @@ async def test_les_ouvriers_les_posent_en_arrivant(base_a_jour: Adresses) -> Non
 async def test_une_panne_chez_un_client_n_arrete_rien(
     base_a_jour: Adresses, caplog: pytest.LogCaptureFixture
 ) -> None:
-    acme, globex = (creer_client(base_a_jour, nom) for nom in ("acme", "globex"))
-    vus: set[object] = set()
+    for nom in ("acme", "globex"):
+        creer_client(base_a_jour, nom)
+    vus: list[object] = []
 
     async def echouer(session: AsyncSession) -> None:
-        """Échoue chez « acme » seulement.
+        """Échoue chez le premier client vu, quel qu'il soit : la base ne promet aucun ordre.
 
         Args:
             session: Session de la base.
@@ -286,24 +287,23 @@ async def test_une_panne_chez_un_client_n_arrete_rien(
         Raises:
             ZeroDivisionError: Chez lui.
         """
-        vus.add(session.info[REGLAGE])
-        if session.info[REGLAGE] == acme:
+        vus.append(session.info[REGLAGE])
+        if session.info[REGLAGE] == vus[0]:
             raise ZeroDivisionError
 
-    async def tous_vus() -> bool:
-        """Dit si l'application est passée partout.
+    async def un_autre_ensuite() -> bool:
+        """Dit si l'application est passée chez un autre client après la panne.
 
         Returns:
-            Vrai une fois les deux clients vus. Celui que toute base a au départ compte aussi : en
-            attendre un nombre exact ne marcherait qu'en regardant au bon moment.
+            Vrai dès qu'un autre est vu. Sans nombre exact : toute base a aussi un client au départ.
         """
-        return vus >= {acme, globex}
+        return any(client != vus[0] for client in vus)
 
     async with ouverte(base_a_jour.application) as base:
         ouvriers = Ouvriers(base, [], ZoneInfo("Africa/Abidjan"), accueil=echouer)
         ouvriers.demarrer()
         try:
-            await attendre(tous_vus)
+            await attendre(un_autre_ensuite)
         finally:
             await ouvriers.arreter()
     assert "✗ Ce que l'application prépare" in caplog.text

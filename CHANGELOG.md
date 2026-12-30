@@ -62,6 +62,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- Sur un téléphone, un nom de page très long, comme « Réservations de la salle des fêtes », ne fait plus grandir le menu du bas : il tient en deux lignes et finit par « … ». Le nombre à côté d'un nom, comme « (3) », reste toujours visible. Avec le texte agrandi, le menu ne cache plus le bas de la page. Un lecteur d'écran et la fenêtre « Plus » donnent les noms entiers.
 - `kora test --navigateur`, `kora build` et `kora doctor` ne s'arrêtent plus sur « les pages ne se compilent pas » quand `kora dev` tourne dans un autre terminal : la compilation prenait pour des fautes les types que `kora dev` écrit pour lui. Une vraie faute de type l'arrête toujours. Pour un projet déjà créé : `kora upgrade`.
 - Essayer un circuit dont le nom d'une étape contenait un caractère coupé en deux donnait une erreur au lieu d'un refus. Tous les champs de texte le refusent maintenant.
 - `kora verifier` attaquait trois adresses des circuits de validation avec un exemple que l'application refuse d'entrée, et ne testait donc pas la suite. L'exemple suit maintenant le circuit du projet.

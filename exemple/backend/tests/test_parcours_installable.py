@@ -195,6 +195,48 @@ def test_les_menus_du_telephone_marchent_au_clavier(ecran: Ecran) -> None:
     assert bas >= boite["height"]
 
 
+RENOMMER = """(lien, nom) => {
+    document.createTreeWalker(lien, NodeFilter.SHOW_TEXT).nextNode().data = nom;
+}"""
+"""Donne un autre nom à une page du menu : ce parcours ne connaît pas celles du projet."""
+
+LONG = "Réservations de la salle des fêtes"
+"""Un nom de page trop long pour une ligne du menu."""
+
+AGRANDIR = """(menu) => {
+    for (const lien of menu.children)
+        lien.style.fontSize = `${2 * parseFloat(getComputedStyle(lien).fontSize)}px`;
+}"""
+"""Double la taille du texte seul, comme le réglage d'un téléphone pour qui voit mal."""
+
+
+@pytest.mark.parametrize("agrandi", [False, True])
+def test_un_nom_tres_long_tient_en_deux_lignes(ecran: Ecran, *, agrandi: bool) -> None:
+    ecran.entrer(ADMINISTRATEUR)
+    ecran.attendre("Se déconnecter")
+    ecran.passer_au_telephone()
+    # Le menu d'un ordinateur s'appelle aussi « Pages », et reste un instant : le nom donné
+    # partirait avec lui.
+    menu = ecran.page.locator("[data-menu-du-bas]")
+    lien = menu.get_by_role("link").first
+    lien.evaluate(RENOMMER, LONG)
+    if agrandi:
+        menu.evaluate(AGRANDIR)
+
+    texte = lien.locator("span").first
+    expect(texte).to_have_text(LONG)
+    ligne = texte.evaluate("(texte) => parseFloat(getComputedStyle(texte).lineHeight)")
+    boite, barre = texte.bounding_box(), menu.bounding_box()
+    assert boite is not None
+    assert barre is not None
+    assert boite["height"] <= 2 * ligne + 1
+    # La page laisse cette place sous elle : rien ne finit derrière la barre.
+    bas = ecran.page.evaluate("parseFloat(getComputedStyle(document.body).paddingBottom)")
+    assert barre["height"] <= bas
+    # Coupé à l'écran seulement : un lecteur d'écran dit le nom entier.
+    expect(lien).to_have_accessible_name(LONG)
+
+
 def test_une_saisie_en_cours_survit_a_la_coupure(ecran: Ecran) -> None:
     ecran.entrer(ADMINISTRATEUR)
     ecran.suivre("Rôles")

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BarreDuCompte } from "@/components/barre-du-compte";
 import { Installation } from "@/components/compte/installation";
 import { Connecte } from "@/components/connecte";
+import { MenuDuBas } from "@/components/menu-du-bas";
 import type { Telephone } from "@/contrats/comptes";
 
 import { COMPTE, essai, json, TELEPHONE, visiter } from "./fausse-api";
@@ -152,6 +153,19 @@ describe("les menus d'un téléphone", () => {
       ]);
     });
   });
+
+  it.each(["Réservations de la salle des fêtes", "Ventes"])(
+    "garde le nombre hors du nom que l'écran peut couper : %s",
+    (titre) => {
+      const longue = { adresse: "/salle/", titre };
+      render(<MenuDuBas bas={[longue]} plus={[]} ici="/" nombre={() => 3} />);
+
+      // Un lecteur d'écran dit le nom entier, puis le nombre.
+      const lien = screen.getByRole("link", { name: new RegExp(`^${titre} ?\\(3\\)$`) });
+      const nombre = within(lien).getByText("(3)");
+      expect(within(lien).getByText(titre).contains(nombre)).toBe(false);
+    },
+  );
 
   it("ferme « Plus » avec Échap", async () => {
     poser({ etroit: true });

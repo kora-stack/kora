@@ -64,10 +64,7 @@ export function MenuDuBas({
             aria-current={ici === adresse ? "page" : undefined}
             className={`${CASE} ${ici === adresse ? ICI : ""}`}
           >
-            <span>
-              {titre}
-              <Attente nombre={nombre(adresse)} />
-            </span>
+            <Nom titre={titre} nombre={nombre(adresse)} />
           </Link>
         ))}
         {plus.length > 0 && (
@@ -80,10 +77,7 @@ export function MenuDuBas({
               setOuvert(true);
             }}
           >
-            <span>
-              Plus
-              <Attente nombre={attend} />
-            </span>
+            <Nom titre="Plus" nombre={attend} />
           </button>
         )}
       </nav>
@@ -122,6 +116,31 @@ export function MenuDuBas({
         </Fenetre>
       )}
     </>
+  );
+}
+
+/**
+ * Nom d'une page dans la barre, sur deux lignes au plus : la barre ne grandit pas, et ce que MARGE
+ * réserve sous la page suffit, même si la personne agrandit le texte.
+ *
+ * Un nom trop long finit par « … » à l'écran seulement : un lecteur d'écran le dit en entier.
+ *
+ * @param props - Propriétés du nom.
+ * @param props.titre - Le nom de la page.
+ * @param props.nombre - Ce qui y attend la personne, zéro pour rien.
+ * @returns Le nom, puis le nombre, qui n'est jamais coupé.
+ */
+function Nom({ titre, nombre }: { titre: string; nombre: number }) {
+  return (
+    <span className="min-w-0">
+      {/* Avec un nombre, le nom n'a qu'une ligne : le nombre se met à côté s'il y tient, sinon dessous. */}
+      <span
+        className={nombre > 0 ? "inline-block max-w-full truncate align-bottom" : "line-clamp-2"}
+      >
+        {titre}
+      </span>
+      <Attente nombre={nombre} />
+    </span>
   );
 }
 

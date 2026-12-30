@@ -28,7 +28,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import horloge
 from app.base import duree
-from app.base.connexion import Base, BaseIndisponibleError, ClientFermeError, agir_pour
+from app.base.connexion import (
+    Base,
+    BaseIndisponibleError,
+    ClientFermeError,
+    TravailArreteError,
+    agir_pour,
+)
 from app.base.portees import sans_limite
 from app.carnet import Carnet
 from app.diagnostic import raconter
@@ -77,6 +83,7 @@ INCONNU = "L'application ne connaît plus ce travail : son module a été retir�
 ILLISIBLE = "Ce travail a été demandé par une version qui l'écrivait autrement."
 TROP_LONG = "Le travail n'a pas fini à temps."
 IMPREVU = "Une erreur imprévue ({nom}). Le journal du serveur en dit plus."
+OCCUPE = "Quelqu'un d'autre, ou un autre travail, changeait la même chose. Rien n'a été enregistré."
 INTERROMPU = "L'application s'est arrêtée pendant le travail, à chaque essai."
 
 _PERSONNE = UUID(int=0)
@@ -480,6 +487,9 @@ class Ouvriers:
                 # page. Un service qui ne répond pas lève aussi « TimeoutError » : il vient ici.
                 journal.exception("✗ Travail « %s » : essai %d", pris.travail.nom, pris.essai)
                 raison, genre = IMPREVU.format(nom=type(erreur).__name__), "imprevu"
+                if isinstance(erreur, TravailArreteError) and erreur.occupe:
+                    # Deux travaux qui se croisent : recommencer suffit, et personne n'a de faute.
+                    raison = OCCUPE
                 imprevue = erreur
         else:
             secondes = time.perf_counter() - depart

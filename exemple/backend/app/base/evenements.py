@@ -35,6 +35,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.base.periodes import refus_de_la_periode
 from app.base.portees import refus_du_champ
 from app.base.suites import refus_de_la_suite
 from app.base.unicite import DejaPrisError, refus_de_l_unicite
@@ -242,6 +243,7 @@ class Annonces[Element: BaseModel]:
                             or refus_du_verrou(erreur)
                             or refus_de_l_unicite(erreur)
                             or refus_de_la_suite(erreur)
+                            or refus_de_la_periode(erreur)
                         )
                         if refus is None:
                             raise

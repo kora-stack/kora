@@ -22,6 +22,7 @@ from app.base.connexion import Base, agir_pour
 from app.base.corbeille import jeter, remettre
 from app.base.evenements import Annonces
 from app.base.modeles import DuClient, Jetable, Modele
+from app.base.periodes import interdire_les_chevauchements
 from app.base.portees import SIENNES, dire_les_limites, sans_limite
 from app.base.tables import (
     CORBEILLE,
@@ -1327,3 +1328,43 @@ def test_un_circuit_demande_une_table_suivie(base_a_jour: Adresses) -> None:
     ):
         with pytest.raises(ValueError, match=raison):
             jouer(base_a_jour, geste)
+
+
+@pytest.mark.anyio
+async def test_rouvrir_ne_reprend_pas_une_place_deja_donnee(c: Clinique) -> None:
+    """Refusée, une réservation libère la salle. Rouverte, elle la redemande."""
+
+    def reserver_une_salle() -> None:
+        """Donne aux dépenses une salle et deux heures, comme la migration d'un module."""
+        for colonne in ("salle text", "de timestamp", "a timestamp"):
+            op.execute(f"alter table {TABLE} add column {colonne}")
+        interdire_les_chevauchements(TABLE, "salle", debut="de", fin="a")
+
+    await asyncio.to_thread(jouer, c.adresses, reserver_une_salle)
+
+    async def prendre(depense: UUID, heures: tuple[int, int]) -> None:
+        """Réserve la salle pour une dépense.
+
+        Args:
+            depense: La dépense.
+            heures: Du début à la fin.
+        """
+        de, a = (f"2027-03-12T{heure}:00" for heure in heures)
+        ordre = sa.text(
+            f"update {TABLE} set salle = 'S', de = cast(cast(:de as text) as timestamp),"  # noqa: S608
+            " a = cast(cast(:a as text) as timestamp) where id = :id"
+        )
+        await c.par(c.koffi, lambda s: s.execute(ordre, {"de": de, "a": a, "id": depense}))
+
+    premiere, seconde = await c.saisir(c.koffi, 5_000), await c.saisir(c.koffi, 5_000)
+    await prendre(premiere, (20, 22))
+    demande = await c.envoyer(c.koffi, premiere)
+    with pytest.raises(DBAPIError, match="période déjà prise"):
+        await prendre(seconde, (21, 23))
+    await c.decider(c.awa, demande, "refuse", 1, "Hors budget")
+    await prendre(seconde, (21, 23))
+    with pytest.raises(DBAPIError, match="période déjà prise"):
+        await c.rouvrir(c.mariam, demande, vue=("refusee", 1))
+    # Rien n'a bougé : elle se rouvre dès que la salle est libre.
+    await prendre(seconde, (22, 23))
+    assert (await c.rouvrir(c.mariam, demande, vue=("refusee", 1))).etat == "rouverte"

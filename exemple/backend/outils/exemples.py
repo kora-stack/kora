@@ -110,6 +110,8 @@ class Champ:
         forme: Pour un texte, celle qu'il suit, comme « AA-000-AA ». Vide sans elle.
         suivie: Pour une date, le nom de celle qu'elle suit, comme « arrivee ». Vide sans elle.
         meme_jour: Vrai si ces deux dates peuvent être égales.
+        finit: Vrai si elle finit une période : une séance dure deux heures, pas une semaine. Rien
+            d'autre ne prend alors la même salle, et une longue période en priverait les suivantes.
     """
 
     nom: str
@@ -129,6 +131,7 @@ class Champ:
     forme: str = ""
     suivie: str = ""
     meme_jour: bool = False
+    finit: bool = False
 
 
 @dataclass
@@ -203,6 +206,8 @@ class Tirage:
     ) -> None:
         """Retarde une date qui vient trop tôt après celle qu'elle suit : on ne part pas avant.
 
+        Celle qui finit une période vient toujours peu après son début.
+
         Args:
             champ: Le champ. S'il ne suit rien, elle ne fait rien.
             rang: Numéro de l'élément.
@@ -216,7 +221,7 @@ class Tirage:
         date, autre = valeurs[champ.nom], valeurs[champ.suivie]
         if not isinstance(date, str) or not isinstance(autre, str):
             return
-        if date > autre or (champ.meme_jour and date == autre):
+        if not champ.finit and (date > autre or (champ.meme_jour and date == autre)):
             return
         moment = datetime.datetime.fromisoformat(autre)
         if champ.unique and not suivie.unique:

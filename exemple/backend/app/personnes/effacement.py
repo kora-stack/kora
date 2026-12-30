@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import horloge
 from app.base.connexion import ClientFermeError, OuvrirSession, est_une_perte
 from app.base.corbeille import ouvrir_la_corbeille
+from app.base.periodes import CHEVAUCHE
 from app.base.portees import sans_limite
 from app.base.tables import EFFACE, EFFACEMENT, citer
 from app.fichiers import menage
@@ -285,7 +286,8 @@ async def _essayer(session: AsyncSession, fouille: Fouille, ids: Sequence[UUID])
                 return await _vider(session, fouille, ids, distinguer=distinguer)
         except DBAPIError as erreur:
             # « _COLONNES » ne voit pas un index unique sur un calcul, comme lower(nom).
-            if _code(erreur) == _DOUBLON and not distinguer:
+            # Deux périodes ne se gênent pas non plus tant que chaque « Effacé » reste différent.
+            if _code(erreur) in (_DOUBLON, CHEVAUCHE) and not distinguer:
                 continue
             if _est_un_arret(erreur):
                 raise

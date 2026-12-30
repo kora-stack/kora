@@ -20,6 +20,7 @@ from app.base.audit import cacher_au_journal, tenir_le_journal
 from app.base.connexion import Base
 from app.base.corbeille import jeter, ouvrir_la_corbeille
 from app.base.lignes import creer_les_lignes
+from app.base.periodes import interdire_les_chevauchements
 from app.base.portees import sans_limite
 from app.base.tables import creer_table_du_client
 from app.base.verrous import VerrouilleError
@@ -255,6 +256,22 @@ def test_un_nom_unique_le_reste(scene: Scene, chef: TestClient) -> None:
 
 def test_un_index_sur_un_calcul_ne_bloque_pas_la_deuxieme(scene: Scene, chef: TestClient) -> None:
     executer(scene.adresses, f"create unique index on {PATIENTS} (tenant_id, lower(nom))")
+    deux = [inscrire(scene, nom) for nom in ("Fatou Diop", "Koffi Yao")]
+    assert [effacer(chef, (PATIENTS, id)).status_code for id in deux] == [200, 200]
+    lus = {nom for (nom,) in lire(scene, f"select nom from {PATIENTS}")}  # noqa: S608
+    assert lus == {"Effacé", f"Effacé {deux[1].hex[-12:]}"}
+
+
+def test_deux_effaces_au_meme_moment_ne_se_genent_pas(scene: Scene, chef: TestClient) -> None:
+    """Un patient n'a pas deux rendez-vous à la fois. Tous s'appellent « Effacé » ensuite."""
+    executer(
+        scene.adresses,
+        f"alter table {PATIENTS} add du date default '2027-03-12',"
+        " add au date default '2027-03-13'",
+    )
+    jouer(
+        scene.adresses, lambda: interdire_les_chevauchements(PATIENTS, "nom", debut="du", fin="au")
+    )
     deux = [inscrire(scene, nom) for nom in ("Fatou Diop", "Koffi Yao")]
     assert [effacer(chef, (PATIENTS, id)).status_code for id in deux] == [200, 200]
     lus = {nom for (nom,) in lire(scene, f"select nom from {PATIENTS}")}  # noqa: S608

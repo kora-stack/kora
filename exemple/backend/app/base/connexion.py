@@ -33,6 +33,7 @@ from app import horloge
 from app.base import duree, isolation, migrer
 from app.base.evenements import ABONNEMENTS, Abonnement
 from app.base.isolation import IsolationIncompleteError
+from app.base.periodes import refus_de_la_periode
 from app.base.portees import HorsDePorteeError, refus_du_champ
 from app.base.recherche import RESERVES
 from app.base.suites import refus_de_la_suite
@@ -223,7 +224,8 @@ def _refus_dit(
 
     Ce sont ceux de « kora_limiter », de « kora_reserver » et d'une valeur unique
     (app/base/tables.py), celui d'une date qui vient avant celle qu'elle suit (app/base/suites.py),
-    et le verrou d'un circuit de validation (app/base/verrous.py).
+    celui d'une période déjà prise (app/base/periodes.py), et le verrou d'un circuit de validation
+    (app/base/verrous.py).
 
     Args:
         erreur: Erreur levée pendant le travail.
@@ -241,6 +243,7 @@ def _refus_dit(
         or refus_du_verrou(erreur)
         or refus_de_l_unicite(erreur)
         or refus_de_la_suite(erreur)
+        or refus_de_la_periode(erreur)
     )
 
 

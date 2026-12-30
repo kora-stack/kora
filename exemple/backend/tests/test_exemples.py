@@ -343,6 +343,18 @@ def test_un_contact_suit_son_type_plutot_que_son_libelle(genre: str, forme: str)
         assert not unique or len(set(tirees)) == len(tirees)
 
 
+def test_une_periode_dure_peu() -> None:
+    champs = [
+        Champ("debut", "Début", "date-heure"),
+        Champ("fin", "Date limite de fin", "date-heure", suivie="debut", finit=True),
+    ]
+    tirage = Tirage("seances", "une séance", JOUR)
+    for rang in range(1, 41):
+        element = cast("dict[str, str]", tirage.element_numero(rang, champs, {}))
+        debut, fin = (datetime.datetime.fromisoformat(element[nom]) for nom in ("debut", "fin"))
+        assert datetime.timedelta() < fin - debut <= datetime.timedelta(hours=3)
+
+
 @pytest.mark.parametrize("genre", ["date", "date-heure"])
 @pytest.mark.parametrize("meme_jour", [False, True])
 @pytest.mark.parametrize(

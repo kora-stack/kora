@@ -83,6 +83,10 @@ UNIQUE_AVEC = "x-unique-avec"
 """Mot qu'un contrat ajoute à un champ qui ne revient jamais avec les mêmes autres, comme
 « x-unique-avec: ["debut"] ». Chaque exemple en reçoit aussi un autre, si le champ en a assez."""
 
+SANS_CHEVAUCHEMENT = "x-sans-chevauchement"
+"""Mot qu'un contrat ajoute au début d'une période, avec ce qu'elle prend : « x-sans-chevauchement:
+["salle"] ». Chaque exemple commence alors un autre jour, sinon le second serait refusé."""
+
 MINIMUM, MAXIMUM = "x-minimum", "x-maximum"
 """Mots qu'un contrat ajoute à un nombre qui a des bornes, comme « x-minimum: "36.5" ». Le code du
 module les contrôle : un exemple en dehors serait refusé avant d'atteindre ce qu'il attaque."""
@@ -191,7 +195,8 @@ def exemple(contrat: str, forme: Any, dans: tuple[int, ...] = ()) -> Any:  # noq
         if forme.get(cle):
             return forme[cle][0]
     # Un lien désigne un élément qui existe : « ordinaire » le remplace, et il ne s'invente pas.
-    change = (forme.get(UNIQUE) or forme.get(UNIQUE_AVEC)) and LIEN not in forme
+    differe = any(forme.get(mot) for mot in (UNIQUE, UNIQUE_AVEC, SANS_CHEVAUCHEMENT))
+    change = differe and LIEN not in forme
     if MINIMUM in forme or MAXIMUM in forme:
         return _entre_ses_bornes(forme, next(NUMEROS) if change else 0)
     if change:

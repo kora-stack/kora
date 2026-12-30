@@ -15,6 +15,7 @@ from alembic import op
 
 from app.base.audit import renommer_au_journal
 from app.base.numeros import renommer_le_numero
+from app.base.periodes import renommer_dans_les_periodes
 from app.base.tables import (
     RECHERCHE,
     citer,
@@ -76,8 +77,8 @@ def renommer_une_colonne(table: str, ancien: str, nouveau: str) -> None:
 
     À appeler dans une migration. Les données ne bougent pas : c'est immédiat, même sur une grande
     table. Suivent aussi la liste de ses valeurs permises, son minimum et son maximum, la règle qui
-    la rend unique, sa suite de numéros, sa place dans la recherche, le droit qui la réserve, ce que
-    le journal d'audit en cache, et sa place dans un circuit de validation.
+    la rend unique, celle de ses périodes, sa suite de numéros, sa place dans la recherche, le droit
+    qui la réserve, ce que le journal d'audit en cache, et sa place dans un circuit de validation.
     Un lien et son index n'ont besoin de rien.
 
     Deux choses gardent l'ancien nom. Le droit d'un champ réservé, comme « factures.marge », car
@@ -126,6 +127,7 @@ def renommer_une_colonne(table: str, ancien: str, nouveau: str) -> None:
                 f" to {citer(f'{nouveau}_{regle}')}"
             )
     _suivre_les_uniques(table, ancien, nouveau)
+    renommer_dans_les_periodes(table, ancien, nouveau)
     if reserve := _arguments(table, f"kora_reserver_{ancien}"):
         ne_plus_reserver(table, ancien)
         reserver(table, nouveau, droit=reserve[0])

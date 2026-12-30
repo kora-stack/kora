@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import horloge as heure
 from app import projet, services
 from app.base import connexion, migrer
-from app.base.connexion import Base, agir_pour
+from app.base.connexion import Base, TravailArreteError, agir_pour
 from app.forme import Forme
 from app.travaux import ouvriers as fichier
 from app.travaux.ouvriers import (
@@ -23,6 +23,7 @@ from app.travaux.ouvriers import (
     IMPREVU,
     INCONNU,
     INTERROMPU,
+    OCCUPE,
     PAR_CLIENT,
     REPRISE,
     TROP_LONG,
@@ -393,6 +394,32 @@ async def test_un_travail_trop_long_est_arrete(documents: Adresses) -> None:
         await ouvriers.tout_faire()
         ligne = await seul(base, acme)
         assert (ligne.etat, ligne.erreur) == (Etat.ECHEC, TROP_LONG)
+        assert await ecrits(base, acme) == []
+
+
+async def test_deux_travaux_qui_se_croisent_le_disent(documents: Adresses) -> None:
+    acme = creer_client(documents, "acme")
+
+    async def croiser(session: AsyncSession, donnees: Nom) -> None:
+        """Écrit, puis PostgreSQL l'arrête, car un autre attend ce qu'il tient.
+
+        Args:
+            session: Session de la base.
+            donnees: Nom du document.
+
+        Raises:
+            TravailArreteError: Toujours.
+        """
+        await ajouter(session, donnees.nom)
+        raise TravailArreteError("select 1", occupe=True)
+
+    quoi = travail(croiser, essais=1)
+    async with application(documents, quoi) as (base, ouvriers):
+        await lancer(base, acme, quoi, "croisé")
+        await ouvriers.tout_faire()
+        ligne = await seul(base, acme)
+        # La page « Travaux » se lit plus tard : la phrase ne demande rien à une personne absente.
+        assert (ligne.etat, ligne.erreur) == (Etat.ECHEC, OCCUPE)
         assert await ecrits(base, acme) == []
 
 

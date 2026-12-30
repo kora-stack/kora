@@ -7,7 +7,7 @@ import json
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from decimal import Decimal
-from itertools import chain
+from itertools import chain, pairwise
 from pathlib import Path
 from typing import Any, cast
 
@@ -513,3 +513,19 @@ def test_un_exemple_met_ses_dates_dans_l_ordre(genre: str, regle: str, *, unique
     if unique:
         for champ in ("arrivee", "depart", "menage"):
             assert len({element[champ] for element in exemples}) == len(exemples)
+
+
+def test_deux_exemples_ne_prennent_pas_la_meme_place() -> None:
+    jour = {"type": "string", "format": "date-time-local"}
+    forme = {
+        "type": "object",
+        "properties": {
+            "salle": {"type": "string"},
+            "debut": jour | {"x-sans-chevauchement": ["salle"]},
+            "fin": jour | {"x-apres": "debut"},
+        },
+    }
+    exemples = [exemple("commun.yaml", forme) for _ in range(20)]
+    exemples.sort(key=lambda element: element["debut"])
+    for premier, suivant in pairwise(exemples):
+        assert premier["debut"] < premier["fin"] <= suivant["debut"]

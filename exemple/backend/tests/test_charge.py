@@ -9,11 +9,13 @@ from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
+from alembic import op
 from fastapi import FastAPI, Response
 
 from app.base.client import SessionDuClient
 from app.base.connexion import Base
 from app.base.corbeille import ouvrir_la_corbeille
+from app.base.periodes import interdire_les_chevauchements
 from app.base.tables import (
     ajouter_une_corbeille,
     limiter,
@@ -160,6 +162,40 @@ def test_une_valeur_unique_sans_ses_majuscules_change_aussi(scene: Scene) -> Non
         assert await recopier(base, scene.acme, jetee, nombre=5, jetee=True) == "factures_de_test"
 
     scene.faire(remplir_les_deux)
+
+
+def test_une_periode_se_recopie_sans_en_chevaucher_une_autre(scene: Scene) -> None:
+    creer_factures(scene.adresses)
+
+    def migrer() -> None:
+        """Fait de chaque facture une location, comme la migration d'un module."""
+        for colonne in ("lieu text", "debut timestamp", "fin timestamp"):
+            op.execute(f"alter table factures_de_test add column {colonne}")
+        suivre_les_changements("factures_de_test")
+        ajouter_une_corbeille("factures_de_test")
+        interdire_les_chevauchements("factures_de_test", "lieu", debut="debut", fin="fin")
+
+    jouer(scene.adresses, migrer)
+
+    async def remplir_la_liste(base: Base) -> None:
+        """Recopie une location d'un jour, puis compte les jours différents.
+
+        Args:
+            base: La base ouverte.
+        """
+        element = await ajouter(base, scene.acme)
+        louer = (
+            "update factures_de_test set lieu = 'S', debut = '2027-03-12 08:00',"
+            " fin = '2027-03-13 08:00' where id = :id"
+        )
+        async with base.session(scene.acme) as session:
+            await session.execute(sa.text(louer), {"id": element})
+        await recopier(base, scene.acme, element, nombre=30)
+        async with base.session(scene.acme) as session:
+            debuts = "select count(distinct debut) from factures_de_test where lieu = 'S'"
+            assert await session.scalar(sa.text(debuts)) == 31
+
+    scene.faire(remplir_la_liste)
 
 
 def test_un_element_se_recopie_meme_si_les_droits_se_limitent(scene: Scene) -> None:

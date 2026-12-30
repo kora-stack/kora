@@ -12,10 +12,11 @@ Example:
         IMPORT = Import(EXCEL, contrat.PretSaisie, metier.verifier, liens=depot.LIENS)
 """
 
+from bisect import bisect_left
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import islice
-from typing import Any, get_origin
+from typing import Any, cast, get_origin
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -23,6 +24,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.liens import ABSENT, INTERDIT, Designer, Lien
 from app.base.modeles import Modele
+from app.base.periodes import (
+    Essai,
+    Moment,
+    Periode,
+    champs_de_la_periode,
+    dire_le_chevauchement,
+    finir,
+    gene,
+    lire_les_periodes,
+    lire_les_periodes_prises,
+)
 from app.base.unicite import (
     PRIS,
     Occupation,
@@ -145,8 +157,9 @@ class Import[Saisie: Forme]:
         designer: « designer » de « depot.py », pour dire quels noms existent déjà. None ne dit
             rien.
         colonnes: Colonnes que l'import lit en plus de celles de l'export.
-        uniques: Modèle du module, s'il a des champs « unique » ou un « Ensemble »
-            (app/base/unicite.py) : le contrôle dit alors quelles valeurs sont déjà prises.
+        uniques: Modèle du module, s'il a des champs « unique », un « Ensemble »
+            (app/base/unicite.py) ou une « Periode » (app/base/periodes.py) : le contrôle dit alors
+            ce qui est déjà pris.
         tables: Les feuilles, calculées au démarrage.
     """
 
@@ -367,7 +380,7 @@ class Lot[Saisie: Forme]:
     async def comparer(self, session: AsyncSession) -> None:
         """Refuse une valeur unique qu'un élément enregistré a déjà, ou une ligne plus haut.
 
-        Des champs qui ne reviennent pas tous ensemble sont comparés de même.
+        Des champs qui ne reviennent pas tous ensemble sont comparés de même, et des périodes.
 
         Après « controler » : c'est la valeur que le module gardera qui compte. La base échouerait
         aussi sur un nombre que le contrat refuse.
@@ -398,6 +411,47 @@ class Lot[Saisie: Forme]:
                     ensemble.phrase,
                     [(element, pris[valeurs]) for element, valeurs in portees],
                 )
+        for debut, periode in lire_les_periodes(modele):
+            if visibles.issuperset(champs_de_la_periode(debut, periode)):
+                await self._comparer_les_periodes(session, modele, debut, periode)
+
+    async def _comparer_les_periodes(
+        self, session: AsyncSession, modele: type[Modele], debut: str, periode: Periode
+    ) -> None:
+        """Refuse une période qu'un élément enregistré occupe déjà, ou une ligne plus haut.
+
+        Args:
+            session: Session de la base.
+            modele: Modèle du module.
+            debut: Champ où la période commence.
+            periode: La règle.
+        """
+        bout = periode.fin or periode.duree or ""
+        toutes = [
+            (element, Essai(tuple(occupe), cast("Moment", de), finir(cast("Moment", de), a)))
+            for element, (*occupe, de, a) in self._portees([*periode.occupe, debut, bout])
+            if not (periode.sauf and _garder(element, periode.sauf[0]) == periode.sauf[1])
+        ]
+        # Comme pour la base, une période vide ou à l'envers n'occupe rien.
+        portees = [(element, essai) for element, essai in toutes if essai.fin > essai.debut]
+        dites = await lire_les_periodes_prises(
+            session, modele, debut, periode, [essai for _, essai in portees]
+        )
+        # Au même endroit, la première ligne garde sa place. Rangées par début, celles qui l'ont
+        # ne se chevauchent pas : seules les deux voisines peuvent gêner.
+        lues: dict[str, list[tuple[Essai, int]]] = {}
+        for (element, essai), dite in zip(portees, dites, strict=True):
+            la = lues.setdefault(dite.cle, [])
+            place = bisect_left(la, essai.debut, key=_commencer)
+            voisines = la[max(place - 1, 0) : place + 1]
+            avant = next((rang for autre, rang in voisines if gene(autre, essai)), None)
+            if dite.prise:
+                raison = dire_le_chevauchement(periode.phrase, dite.prise)
+                self._situer(element, [debut], raison)
+            elif avant is not None:
+                self._situer(element, [debut], f"{periode.phrase} Voyez la ligne {avant}.")
+            else:
+                la.insert(place, (essai, element.ligne.rang))
 
     def _portees(self, champs: Sequence[str]) -> list[tuple[_Element[Saisie], tuple[object, ...]]]:
         """Donne ce que chaque élément a dans des champs.
@@ -812,6 +866,18 @@ class Lot[Saisie: Forme]:
         self._refuser(
             table, ligne.rang, titre, raison if titre or not champ else f"« {champ} » : {raison}"
         )
+
+
+def _commencer(place: tuple[Essai, int]) -> Moment:
+    """Range une période déjà lue dans un fichier.
+
+    Args:
+        place: La période, et sa ligne.
+
+    Returns:
+        Son début.
+    """
+    return place[0].debut
 
 
 def _garder(element: _Element[Any], champ: str) -> object:

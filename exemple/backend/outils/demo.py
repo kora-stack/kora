@@ -21,7 +21,7 @@ import os
 import secrets
 import sys
 import threading
-from collections.abc import Callable, Coroutine, Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Coroutine, Generator, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from graphlib import CycleError, TopologicalSorter
@@ -409,7 +409,9 @@ def _lire_la_fiche(dit: dict[str, Any]) -> ModuleAExemples:
         dit["titre"],
         dit["element"],
         (
-            *_lire_les_champs(dit["champs"]),
+            *_lire_les_champs(
+                dit["champs"], {periode.get("fin", "") for periode in dit.get("periodes", ())}
+            ),
             *(
                 Champ(
                     lignes["identifiant"].replace("-", "_"),
@@ -425,11 +427,14 @@ def _lire_la_fiche(dit: dict[str, Any]) -> ModuleAExemples:
     )
 
 
-def _lire_les_champs(dits: Sequence[dict[str, Any]]) -> tuple[Champ, ...]:
+def _lire_les_champs(
+    dits: Sequence[dict[str, Any]], finissent: Collection[str] = ()
+) -> tuple[Champ, ...]:
     """Lit les champs d'un module, ou ceux de ses lignes.
 
     Args:
         dits: Ce que module.json dit de chacun.
+        finissent: Noms de ceux qui finissent une période.
 
     Returns:
         Les champs, sans les codes des choix.
@@ -453,6 +458,7 @@ def _lire_les_champs(dits: Sequence[dict[str, Any]]) -> tuple[Champ, ...]:
             forme=champ.get("forme", ""),
             suivie=champ.get("apres", "") or champ.get("a_partir_de", ""),
             meme_jour="a_partir_de" in champ,
+            finit=champ["nom"] in finissent,
         )
         for champ in dits
     )

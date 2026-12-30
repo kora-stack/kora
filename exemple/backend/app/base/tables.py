@@ -580,10 +580,24 @@ def index_unique(table: str, *colonnes: str) -> str:
         PostgreSQL coupe un nom de plus de 63 caractères : le milieu est alors remplacé par une
         empreinte, pour la même raison.
     """
-    nom = "__".join((table, *sorted(colonnes))) + "_unique"
+    return nommer_une_regle((table, *sorted(colonnes)), "unique")
+
+
+def nommer_une_regle(noms: Sequence[str], genre: str) -> str:
+    """Nomme une règle d'après ce qu'elle regarde.
+
+    Args:
+        noms: La table, puis les colonnes.
+        genre: Ce qu'elle interdit, comme « unique ».
+
+    Returns:
+        Tous ces noms, séparés par deux traits, puis le genre. Au-delà de 63 caractères, une
+        empreinte remplace le milieu : voir « index_unique ».
+    """
+    nom = "__".join(noms) + f"_{genre}"
     if len(nom) <= _NOM_AU_PLUS:
         return nom
-    return f"{nom[:40]}_{hashlib.sha256(nom.encode()).hexdigest()[:12]}_unique"
+    return f"{nom[:40]}_{hashlib.sha256(nom.encode()).hexdigest()[:12]}_{genre}"
 
 
 def rendre_unique(table: str, *colonnes: str, chiffres: bool | Collection[str] = False) -> None:

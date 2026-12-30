@@ -84,6 +84,12 @@ select a.attname as nom, format_type(a.atttypid, a.atttypmod) as genre,
                 -- « lower(code) » : un calcul n'a pas de numéro de colonne.
                 or pg_get_expr(i.indexprs, i.indrelid) ~ ('\\m' || a.attname || '\\M')
             )
+    ) or exists (
+        -- Le début et la fin d'une période que rien ne chevauche (app/base/periodes.py) : ce sont
+        -- le deuxième et le troisième argument de sa règle.
+        select from pg_trigger d where d.tgrelid = a.attrelid
+            and d.tgfoid = to_regproc('public.kora_periode')
+            and a.attname = any((string_to_array(encode(d.tgargs, 'escape'), '\\000'))[2:3])
     ) as unique
 from pg_attribute a
 join pg_type t on t.oid = a.atttypid
@@ -91,7 +97,8 @@ join pg_attribute cle on cle.attrelid = a.attrelid and cle.attname = 'id'
 where a.attrelid = cast(:table as regclass) and a.attnum > 0 and not a.attisdropped
     and a.attgenerated = '' and a.attidentity <> 'a'
 """
-"""Colonnes à recopier. « unique » : deux lignes ne peuvent pas y avoir la même valeur."""
+"""Colonnes à recopier. « unique » : deux lignes ne peuvent pas y avoir la même valeur, ou pas en
+même temps."""
 
 VARIER = {
     "S": """{0} || '-' || "kora rang\"""",

@@ -82,8 +82,8 @@ Ces protections font partie du socle Kora Stack, mais ne sont pas encore en plac
 
 - Fichiers de verrouillage des dépendances obligatoires.
 - Aucun paquet avec une CVE critique.
-- La CI cherche les failles connues de ce qui est livré avec l'application. Côté API, la moindre faille l'arrête, car pip-audit ne donne pas la gravité. Mettez le paquet à jour : `uv lock --project backend --upgrade-package <paquet>`.
-- Une faille sans correction, qui ne touche pas le projet, s'accepte en équipe : ajoutez `--ignore-vuln <identifiant>` à la commande de `.github/workflows/ci.yml`, avec la raison en commentaire.
+- La CI de chaque PR, et `.github/workflows/failles.yml` chaque lundi, cherchent les failles connues de ce qui est livré avec l'application. Côté API, la moindre faille l'arrête, car pip-audit ne donne pas la gravité. Mettez le paquet à jour : `uv lock --project backend --upgrade-package <paquet>`.
+- Une faille sans correction, qui ne touche pas le projet, s'accepte en équipe : ajoutez-la, avec la raison, à `.github/failles-acceptees.toml`. Dès qu'une version corrigée existe, la CI s'arrête de nouveau.
 
 ## Revue de code
 

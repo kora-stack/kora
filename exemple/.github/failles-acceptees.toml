@@ -1,0 +1,14 @@
+# Les failles connues que l'équipe a étudiées, et qu'elle accepte : aucune correction n'existe encore,
+# et le code du projet n'est pas touché. La CI de chaque PR et la recherche du lundi lisent cette liste.
+#
+# Chaque ligne se décide en équipe, dans une PR. Dès qu'une version corrigée existe, la faille revient
+# d'elle-même : corrigez-la, puis retirez-la d'ici.
+#
+# [[faille]]
+# nom = "CVE-…" ou "GHSA-…"
+# raison = "Pourquoi le projet n'est pas touché."
+
+# Pillow, toutes versions : un calcul d'ImageMath arrête le programme. À revoir si votre code s'en sert.
+[[faille]]
+nom = "GHSA-rr9w-vmjp-9cg9"
+raison = "Kora n'emploie pas ImageMath : Pillow n'y réduit que des images."

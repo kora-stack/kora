@@ -70,15 +70,10 @@ jobs:
       - name: Vérifier que les types suivent les contrats
         run: uv run python -m outils.types_contrats --verifier
 
-      # Seulement ce qui est livré avec l'application. La correction, ou le moyen d'accepter
-      # une faille sans correction, est dans docs/securite.md.
-      # GHSA-rr9w-vmjp-9cg9, toutes versions de Pillow : un calcul d'ImageMath arrête le programme.
-      # Kora ne s'en sert pas : Pillow n'y réduit que le logo de l'équipe. À retirer dès qu'une
-      # version la corrige, et à revoir si votre code emploie ImageMath.
+      # Seulement ce qui est livré avec l'application. Une faille sans correction s'accepte dans
+      # .github/failles-acceptees.toml : voir docs/securite.md.
       - name: Chercher les failles connues
-        run: |
-          uv export --quiet --locked --no-dev --no-emit-project --output-file "$RUNNER_TEMP/livrees.txt"
-          uv run pip-audit --progress-spinner off --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --requirement "$RUNNER_TEMP/livrees.txt"
+        run: uv run python -m outils.failles api
 
       # Les mêmes comptes que sur un serveur : l'application n'a aucun privilège.
       - name: Préparer la base
@@ -103,6 +98,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Pour la recherche des failles, écrite en Python.
+      - name: Installer uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Installer Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -131,7 +130,8 @@ jobs:
         run: pnpm types:verifier
 
       - name: Chercher les failles critiques connues
-        run: pnpm audit --prod --audit-level critical
+        working-directory: backend
+        run: uv run --no-project python -m outils.failles pages
 
       # 70 % de couverture par module.
       - name: Lancer les tests

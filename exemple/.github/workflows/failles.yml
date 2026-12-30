@@ -1,0 +1,99 @@
+# Cherche chaque lundi les failles connues des bibliothèques livrées avec l'application, même si
+# personne ne touche plus au code. Une faille ouvre une fiche dans « Issues », une seule, qui se
+# ferme quand elle est corrigée. À la main : onglet « Actions », « Failles connues ».
+#
+# Dans un dépôt public, aucune fiche : elle montrerait à tous par où attaquer. L'exécution échoue.
+name: Failles connues
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+# L'une après l'autre : deux à la fois ouvriraient deux fiches.
+concurrency:
+  group: ${{ github.workflow }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: backend
+
+jobs:
+  # Installe les bibliothèques du projet, donc du code venu d'ailleurs : ce travail ne peut que lire.
+  recherche:
+    name: Recherche
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      resultat: ${{ steps.recherche.outputs.resultat }}
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # uv installe lui-même la version de Python du projet.
+      - name: Installer uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # Avant d'installer quoi que ce soit : seule cette étape a le jeton, qui ne peut que lire. Sans
+      # réponse claire, le dépôt est tenu pour public.
+      - name: Savoir si le dépôt est privé
+        id: depot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --no-project python -m outils.failles prive
+
+      - name: Installer Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Installer pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.21.0
+
+      - name: Installer les dépendances
+        run: uv sync --locked
+
+      # GitHub écrit dans le journal ce que ce travail remet au suivant. Dans un dépôt public, que tous
+      # lisent, ce n'est donc que le nombre de failles.
+      - name: Chercher les failles connues
+        id: recherche
+        env:
+          PRIVE: ${{ steps.depot.outputs.prive }}
+        run: uv run python -m outils.failles chercher
+
+  # Le seul droit d'écrire, et seulement des fiches. Aucune bibliothèque n'est installée ici, et le
+  # résultat reçu est contrôlé de nouveau. Lancée depuis une autre branche, la recherche ne touche
+  # pas à la fiche.
+  fiche:
+    name: Fiche
+    needs: recherche
+    if: github.event_name == 'schedule' || github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # Le résultat passe par l'environnement, jamais par le texte de la commande, qui l'exécuterait.
+      - name: Tenir la fiche
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESULTAT: ${{ needs.recherche.outputs.resultat }}
+        run: uv run --no-project python -m outils.failles fiche

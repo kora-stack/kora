@@ -35,8 +35,9 @@ from tests.donnees import (
 )
 from tests.scene import Scene
 
-pytest_plugins = ["tests.etapes", "tests.navigateur"]
-"""Phrases communes aux scénarios : tout fichier « test_scenarios.py » les connaît."""
+pytest_plugins = ["tests.etapes", "tests.navigateur", "tests.preuve"]
+"""Phrases communes aux scénarios, que tout fichier « test_scenarios.py » connaît, et ce que
+« kora report » dit d'eux."""
 
 
 def choisir_la_base() -> None:

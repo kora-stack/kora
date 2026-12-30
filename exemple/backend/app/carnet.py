@@ -10,7 +10,8 @@ une saisie, ni l'adresse exacte, ni une valeur envoyée à la base. Le message r
 serveur. Qui ajoute une clé à une note doit tenir cette règle : tests/test_carnet.py la contrôle.
 
 Le mode détaillé, que l'administrateur du serveur allume pour une demi-heure, note chaque demande,
-même rapide. L'application ne fait qu'en lire l'heure de fin : elle ne peut pas l'allumer.
+même rapide. L'application ne fait qu'en lire l'heure de fin : elle ne peut pas l'allumer. Avec
+« kora dev », chaque demande est notée : « kora carte » les montre au développeur.
 
 L'application passe avant ses notes. « noter » n'attend jamais le disque, et ne lève rien.
 """
@@ -89,6 +90,7 @@ class Carnet:
         *,
         par_jour: int = PAR_JOUR,
         par_detail: int = PAR_DETAIL,
+        toujours: bool = False,
     ) -> None:
         """Prépare le carnet, sans rien écrire.
 
@@ -97,10 +99,14 @@ class Carnet:
             version: Version de l'application, écrite dans chaque note.
             par_jour: Octets de notes par jour.
             par_detail: Octets au-delà desquels le mode détaillé n'écrit plus rien ce jour-là.
+            toujours: Vrai pour noter chaque demande, sans que personne l'allume. Avec « kora dev »
+                seulement : « kora carte » montre alors le chemin de chacune. Un fichier plein
+                est vidé, et ne garde que la suite.
         """
         self.dossier = dossier
         self._version = version
         self._par_jour, self._par_detail = par_jour, par_detail
+        self._toujours = toujours
         self._detail_jusqu_a: datetime | None = None
         self._file: queue.Queue[Note | Literal["tour", "fin"]] = queue.Queue(EN_ATTENTE)
         self._fil: threading.Thread | None = None
@@ -162,8 +168,11 @@ class Carnet:
         """Dit si le mode détaillé est allumé. Le disque n'est pas lu : c'est le fil qui le fait.
 
         Returns:
-            Vrai jusqu'à l'heure écrite par l'administrateur, même si le fil est bloqué.
+            Vrai jusqu'à l'heure écrite par l'administrateur, même si le fil est bloqué, et toujours
+            avec « kora dev ».
         """
+        if self._toujours:
+            return True
         fin = self._detail_jusqu_a
         maintenant = horloge.maintenant()
         return fin is not None and maintenant < fin <= maintenant + DETAIL_MAX
@@ -286,7 +295,8 @@ class Carnet:
 
         Args:
             note: La note.
-            place: Octets que ce fichier peut avoir, ou None sans limite.
+            place: Octets que ce fichier peut avoir, ou None sans limite. Au-delà, la note n'est
+                pas écrite ; avec « toujours », le fichier est vidé et repart d'elle.
 
         Returns:
             Faux si elle n'est pas écrite.
@@ -299,7 +309,11 @@ class Carnet:
             self.dossier.mkdir(mode=0o700, parents=True, exist_ok=True)
             with _ouvrir(self.dossier / f"notes-{str(note['heure'])[:10]}.jsonl") as sortie:
                 if place is not None and sortie.tell() + len(ligne) > place:
-                    return False
+                    if not self._toujours:
+                        return False
+                    # Avec « kora dev », ces notes ne servent qu'à montrer les dernières demandes :
+                    # s'arrêter éteindrait la carte en pleine journée de travail.
+                    sortie.truncate(0)
                 _ajouter(sortie, ligne)
         except OSError as erreur:
             if not self._en_panne:

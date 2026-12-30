@@ -461,6 +461,21 @@ def test_le_mode_detaille_note_chaque_demande_puis_s_eteint_seul(
         assert len(notees()) == 1
 
 
+@pytest.mark.parametrize("developpement", [True, False])
+def test_avec_kora_dev_chaque_demande_est_notee_sans_saisie(
+    scene: Scene, tmp_path: Path, developpement: bool
+) -> None:
+    with scene.ouvrir(
+        ajouter=page_de_l_hotel, donnees=tmp_path, developpement=developpement
+    ) as visite:
+        visite.get("/api/essai/vide", params={"recherche": NOM})
+        scene.api.state.carnet.vider()
+
+    notees = [n["http.route"] for n in des_essais(tmp_path)]
+    assert notees == (["/api/essai/vide"] if developpement else [])
+    assert NOM not in tout(tmp_path / DOSSIER)
+
+
 @pytest.mark.parametrize(
     "contenu",
     [
@@ -509,3 +524,15 @@ def test_le_mode_detaille_laisse_la_place_aux_erreurs(tmp_path: Path) -> None:
     assert 1 <= len([n for n in notes if n.get("detail")]) < 50
     assert len([n for n in notes if "reference" in n]) == 5
     assert not [n for n in notes if n["sorte"] == "perdues"], "rien d'attendu n'est perdu"
+
+
+def test_avec_kora_dev_un_carnet_plein_repart_des_dernieres_demandes(tmp_path: Path) -> None:
+    carnet = Carnet(tmp_path / DOSSIER, par_detail=1000, toujours=True)
+    for numero in range(50):
+        carnet.detailler({"sorte": "demande", "http.route": f"/api/{numero}"})
+        carnet.vider()
+    carnet.arreter()
+
+    routes = [n["http.route"] for n in lire(tmp_path / DOSSIER) if n.get("detail")]
+    assert routes[-1] == "/api/49", "la carte en direct s'éteindrait"
+    assert len(routes) < 50, "le fichier grandirait toute la journée"

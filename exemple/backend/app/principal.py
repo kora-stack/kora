@@ -128,7 +128,11 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     veille = antivirus.Veille(controle, reglages.donnees)
     # Pour la surveillance en direct, et pour dire pourquoi une page est lente.
     base.chronometrer()
-    carnet = Carnet(reglages.donnees / DOSSIER if reglages.donnees else None, reglages.version)
+    carnet = Carnet(
+        reglages.donnees / DOSSIER if reglages.donnees else None,
+        reglages.version,
+        toujours=reglages.developpement,
+    )
 
     @asynccontextmanager
     async def vie(_: FastAPI) -> AsyncGenerator[None]:

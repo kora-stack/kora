@@ -29,6 +29,16 @@ def compter() -> list[float]:
     return attente
 
 
+def lire() -> float | None:
+    """Dit combien la demande en cours a attendu la base.
+
+    Returns:
+        Des secondes, ou None hors d'une demande, ou si personne ne compte.
+    """
+    attente = _ATTENTE.get()
+    return None if attente is None else attente[0]
+
+
 @contextlib.contextmanager
 def attendre() -> Generator[None]:
     """Compte tout un bloc comme une attente de la base.

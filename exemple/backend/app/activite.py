@@ -57,7 +57,7 @@ DU_SOCLE = {
 _TITRE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
 
-def _partie(chemin: str) -> str:
+def partie(chemin: str) -> str:
     """Trouve la partie de l'API à laquelle appartient une adresse.
 
     Args:
@@ -82,7 +82,7 @@ def titres_de_l_api(modules: Sequence[Module]) -> dict[str, str]:
     titres = dict(DU_SOCLE)
     for module in modules:
         for route in iter_route_contexts(module.routeur.routes):
-            titres.setdefault(_partie(route.path or ""), module.titre)
+            titres.setdefault(partie(route.path or ""), module.titre)
     return titres
 
 
@@ -176,7 +176,7 @@ class Activite:
         if est_de_l_api(chemin):
             # Absente si aucune route ne convient, ou si la demande est refusée avant.
             route: str = getattr(scope.get("route"), "path", "")
-            return route, self._api.get(_partie(route), "") if route else ""
+            return route, self._api.get(partie(route), "") if route else ""
         adresse = chemin.rstrip("/")
         if adresse in self._pages:
             return adresse or "/", self._pages[adresse]

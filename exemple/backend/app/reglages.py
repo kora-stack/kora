@@ -175,6 +175,8 @@ class Reglages:
             (app/activite.py).
         direct: Clé qui signe l'accès à ce que le wrapper envoie aux pages (app/direct.py), ou None
             s'il n'envoie rien. Elle ne s'affiche pas avec les autres réglages.
+        version: Version de l'application livrée, comme « 1.4.0 », pour ses notes de diagnostic
+            (app/carnet.py). Vide avec « kora dev ».
         services: Code secret de chaque service extérieur réglé (app/services.py). Ils ne
             s'affichent pas avec les autres réglages.
 
@@ -204,6 +206,7 @@ class Reglages:
     adresse: str | None = None
     activite: bool = False
     direct: bytes | None = field(default=None, repr=False)
+    version: str = ""
     services: Mapping[str, str] = field(default_factory=dict[str, str], repr=False)
 
     @classmethod
@@ -215,9 +218,9 @@ class Reglages:
                 KORA_PORT et KORA_SECRET (obligatoires), KORA_HOTE (127.0.0.1 par
                 défaut), KORA_BASE, KORA_DONNEES, KORA_FICHIERS_PAR_CLIENT (en octets, 0 pour
                 aucune limite), KORA_ANTIVIRUS, KORA_CLAMAV, KORA_DOMAINE, KORA_ADRESSE,
-                KORA_COURRIEL, KORA_FUSEAU, KORA_DIRECT (en base64), KORA_ACTIVITE, KORA_DEV et
-                KORA_TRACE (« 1 » pour activer), et celles d'« AccesAuStockage.lire » et de
-                « services.lire ».
+                KORA_COURRIEL, KORA_FUSEAU, KORA_DIRECT (en base64), KORA_ACTIVITE,
+                KORA_APPLICATION_VERSION, KORA_DEV et KORA_TRACE (« 1 » pour activer), et celles
+                d'« AccesAuStockage.lire » et de « services.lire ».
 
         Returns:
             Les réglages, contrôlés.
@@ -285,6 +288,7 @@ class Reglages:
             adresse=environnement.get("KORA_ADRESSE", "").rstrip("/") or None,
             activite=environnement.get("KORA_ACTIVITE") == "1",
             direct=base64.b64decode(environnement.get("KORA_DIRECT", "")) or None,
+            version=environnement.get("KORA_APPLICATION_VERSION", ""),
             services=codes,
         )
 

@@ -19,6 +19,7 @@ from app.audit import droits as droits_du_journal
 from app.audit import routes as routes_du_journal
 from app.base.connexion import Base, OuvrirSession
 from app.base.portees import Limites
+from app.carnet import DOSSIER, Carnet
 from app.circuits import routes as routes_des_circuits
 from app.circuits.avis import Avis
 from app.circuits.demandes import AVIS
@@ -123,6 +124,7 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
         developpement=reglages.developpement,
     )
     veille = antivirus.Veille(controle, reglages.donnees)
+    carnet = Carnet(reglages.donnees / DOSSIER if reglages.donnees else None, reglages.version)
 
     @asynccontextmanager
     async def vie(_: FastAPI) -> AsyncGenerator[None]:
@@ -138,6 +140,7 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
             IsolationIncompleteError: La base ne sépare pas les clients ; le serveur
                 refuse alors de démarrer.
         """
+        carnet.demarrer()
         await base.ouvrir()
         await tenue.demarrer()
         if attente is not None:
@@ -161,6 +164,7 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
         await veille.arreter()
         await tenue.arreter()
         await base.fermer()
+        await asyncio.to_thread(carnet.arreter)
 
     # Les pages de documentation de FastAPI chargent des fichiers depuis
     # Internet, et montreraient toute l'API à un visiteur : elles sont coupées.
@@ -177,7 +181,9 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     api.state.antivirus = controle
     # None sans dossier de données : une base restaurée montrerait de nouveau les fiches effacées.
     api.state.effaces = effaces
-    erreurs.installer(api, reglages)
+    # Un test y attend que tout soit écrit.
+    api.state.carnet = carnet
+    erreurs.installer(api, reglages, carnet)
     api.include_router(systeme.routeur)
     api.include_router(routes_installables.routeur)
     declarer(api, "Utilisateurs", DROITS)
@@ -264,7 +270,7 @@ def assembler(api: FastAPI, reglages: Reglages) -> ASGIApp:
     # Lève une erreur si le front n'est pas compilé : mieux vaut refuser de
     # démarrer que servir une application sans pages.
     pages = creer_front(reglages.front)
-    erreurs.installer(pages, reglages)
+    erreurs.installer(pages, reglages, api.state.carnet)
     servies = routes_installables.IconeDuClient(PagesCompressees(pages, reglages.front), api)
     aiguillage = Aiguillage(api, servies)
     entiere = Protection(aiguillage, reglages, politiques_des_pages(reglages.front))

@@ -333,6 +333,11 @@ def test_une_erreur_interne_ne_montre_rien_mais_donne_sa_reference(
     assert recu.reference in caplog.text
     assert "Traceback" in caplog.text
     assert "ZeroDivisionError" in caplog.text
+    # La suite est décalée : la page « Journaux » garde ainsi l'erreur entière, message compris.
+    premiere, *suite = caplog.records[-1].getMessage().split("\n")
+    assert recu.reference in premiere
+    assert suite
+    assert all(ligne.startswith("  ") for ligne in suite)
 
 
 @pytest.mark.parametrize("trace", [False, True])

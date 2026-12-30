@@ -101,6 +101,7 @@ source_modules = [
     "app.alertes",
     "app.audit",
     "app.base",
+    "app.carnet",
     "app.circuits",
     "app.comptes",
     "app.compression",

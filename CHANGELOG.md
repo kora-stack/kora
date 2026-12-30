@@ -8,6 +8,11 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- `kora-wrapper diagnostic` montre les erreurs des sept derniers jours où l'application a tourné : la page, le fichier et la ligne de code, combien de fois, chez quels clients, et depuis quelle version. Avec la référence affichée à l'écran, comme `K7F3M2QX`, il montre celle de cette personne. L'application note ses erreurs dans son dossier de données, sans leur message, ni nom, ni saisie ; 20 Mo par jour au plus, hors des sauvegardes.
+- `kora-wrapper diagnostic exporter` écrit un fichier de texte à envoyer au développeur : les erreurs, les versions, le système et le nom des contrôles de `doctor` qui ne sont pas bons. Aucun message n'y entre, donc ni le domaine, ni les adresses, ni le nom du serveur ; les clients y ont un numéro. `--clients` garde leur nom court, et `--vers` choisit le dossier. Kora ne l'envoie à personne.
+- La page d'administration a une partie « Diagnostic » : la recherche d'une référence, les erreurs, le fichier à relire puis à enregistrer, et le message de chaque erreur dans le journal.
+- L'alerte « Trop d'erreurs » nomme l'erreur la plus fréquente, avec son fichier et sa ligne.
+- Dans la partie « Journaux », le filtre garde une erreur entière, avec son message, et non la seule ligne trouvée. Pour cela, l'application décale de deux espaces la suite d'une erreur dans son journal.
 - `kora release` publie une version de l'application pour un canal : stable, rc, beta, alpha ou canary. Le numéro et les notes viennent des commits, `paquet.version` de `kora.yaml` est un minimum, et `--notes` donne un texte à vous. Le projet doit être enregistré dans git et ses tests passer ; aucune option ne les évite (ceux d'une application déjà prête, que Kora n'assemble pas, restent à lancer vous-même). Les paquets, un `CHANGELOG.md` et un catalogue signé sont rangés dans `versions`, à côté des projets, ou dans le dossier de `--dossier`. `--canal` et `--oui` évitent les questions.
 - `kora release promote 1.4.0-beta.1 --to stable` donne un essai à un canal plus stable sans le refabriquer : seuls le numéro et la signature changent, et la copie est relue en entier avant d'être publiée.
 - `kora release retirer 1.4.1 --raison "…"` écarte une version ratée : ses paquets sont effacés, son numéro reste pris, et les essais qui ont les mêmes fichiers partent avec elle. `kora release lister` montre ce qui est publié et ce que reçoit chaque canal.
@@ -47,6 +52,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Pour qui voit les alertes du serveur, un vide restait en haut de chaque page quand il n'y avait aucune alerte.
 - `kora build` refusait une application toute neuve, encore sans module : un de ses parcours dans le navigateur y cherchait un lien « Accueil » qui n'apparaît qu'avec un premier module.
 - Les tests des pages ont 20 secondes chacun au lieu de 5 : sur un poste occupé, une longue liste échouait sans rien de cassé.
+- Sur une machine lente, un parcours au téléphone pouvait échouer après un lien suivi : `ecran.suivre` ouvrait « Plus » sur l'ancienne page, puis attendait une fenêtre déjà partie. Il attend maintenant l'arrivée de la page. Pour un projet déjà créé : `kora upgrade`.
 - Un test des fichiers joints ne confond plus la demande qu'il suit avec les tâches de fond de l'application, qui se servent aussi de la base.
 - Un travail de fond, comme l'envoi d'un rappel de rendez-vous, pouvait attendre une minute de plus et perdre un de ses essais quand deux ouvriers se croisaient sur la même ligne. Il se fait maintenant tout de suite.
 - Ctrl+C pendant la saisie d'un mot de passe ou d'un code secret pouvait laisser un terminal qui n'affiche plus ce que l'on tape. L'affichage est maintenant toujours remis.

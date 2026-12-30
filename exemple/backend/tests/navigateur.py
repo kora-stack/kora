@@ -23,7 +23,7 @@ import socket
 import threading
 import time
 from collections.abc import Generator, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -44,6 +44,7 @@ from playwright.sync_api import (
     expect,
     sync_playwright,
 )
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from pyotp.totp import TOTP
 from starlette.types import ASGIApp
 
@@ -77,6 +78,11 @@ PRET = """(attente) => Promise.race([
 ])"""
 """Attend que le navigateur ait de quoi montrer « Pas de connexion ». « wait_for_function », de
 Playwright, exécuterait un texte à chaque essai, ce que les pages refusent."""
+
+CHANGE_DE_PAGE = """(lien) => lien.origin === location.origin
+    && !lien.target && !lien.hasAttribute("download") && !lien.pathname.startsWith("/api/")
+    && lien.pathname + lien.search !== location.pathname + location.search"""
+"""Dit si un lien ouvre une autre page de l'application : un fichier à télécharger n'en est pas."""
 
 type Genre = Literal["button", "link"]
 """Ce sur quoi une personne clique."""
@@ -173,7 +179,7 @@ class Ecran:
         return self._scene.faire(lambda base: creer_role(base, self._scene.acme, nom, *droits))
 
     def suivre(self, nom: str) -> None:
-        """Clique sur un lien.
+        """Clique sur un lien, et attend la page où il mène.
 
         Sur un téléphone, celui d'une page rangée sous « Plus » est cherché là.
 
@@ -183,7 +189,25 @@ class Ecran:
         __tracebackhide__ = True
         if self._telephone:
             self._ouvrir_plus(nom)
-        self._trouver("link", nom).click()
+        lien = self._trouver("link", nom)
+        depart = self.page.url
+        change = lien.evaluate(CHANGE_DE_PAGE)
+        lien.click()
+        if change:
+            self._arriver(depart)
+
+    def _arriver(self, depart: str) -> None:
+        """Attend d'avoir quitté une page : le geste suivant viserait encore l'ancienne.
+
+        Args:
+            depart: Son adresse.
+        """
+        # La page d'un projet peut retenir la personne, pour lui poser une question. Le geste
+        # suivant dira alors ce qui est à l'écran.
+        with suppress(PlaywrightTimeoutError):
+            self.page.wait_for_url(
+                lambda adresse: adresse != depart, wait_until="commit", timeout=ATTENTE
+            )
 
     def _ouvrir_plus(self, nom: str) -> None:
         """Ouvre « Plus », en bas d'un téléphone, si un lien n'est pas déjà à l'écran.
@@ -200,7 +224,10 @@ class Ecran:
         # Cherché dans la fenêtre seulement : il a pu arriver derrière elle, avec la page.
         dedans = fenetre.get_by_role("link", name=nom, exact=True)
         if self._parait(fenetre) and not dedans.count():
-            fenetre.get_by_role("button", name="Fermer").click()
+            # Une autre page peut arriver à cet instant et emporter la fenêtre : un clic ordinaire
+            # attendrait un bouton disparu, et Échap fermerait autre chose sur la nouvelle page.
+            fermer = fenetre.get_by_role("button", name="Fermer")
+            fermer.evaluate_all("(boutons) => boutons.forEach((bouton) => bouton.click())")
 
     def cliquer(self, nom: str) -> None:
         """Clique sur un bouton.

@@ -12,16 +12,36 @@ le dernier endroit du projet par où l'erreur est passée, avec son code::
 Il sert à « kora dev », pour les erreurs d'une demande (app/erreurs.py) et pour
 celles du chargement (app/demarrage.py). En production, le journal garde la
 trace complète.
+
+« raconter » dit la même chose sans aucun message, pour les notes de la console de
+diagnostic (app/carnet.py).
 """
 
 import linecache
+import sysconfig
 import traceback
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 # Ces dossiers sont dans le projet, mais leur code vient d'ailleurs.
 DOSSIERS_ECARTES = {".venv", "node_modules"}
+
+PYTHON_LIVRE = "python"
+"""Dossier d'un paquet installé où sont Python et ses bibliothèques, à côté du code du projet."""
+
+LIVRES = ("backend/", f"{PYTHON_LIVRE}/")
+"""Débuts des chemins que connaît le code compilé d'un paquet installé."""
+
+LIGNES_GARDEES = 20
+"""Lignes traversées que « raconter » garde, les plus proches de l'erreur."""
+
+_LONGUEUR = 200
+"""Longueur, en caractères, d'un nom gardé par « raconter »."""
+
+_BIBLIOTHEQUES = "site-packages"
+_PYTHON = Path(sysconfig.get_path("stdlib"))
+_MODULES = Path("backend", "app", "modules")
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +95,141 @@ def expliquer(erreur: BaseException, racine: Path, repli: Endroit | None = None)
         premiere, *suite = _nommer(cause)
         lignes += [f"Première cause : {premiere}", *suite, *_situer(cause, racine)]
     return lignes
+
+
+def raconter(erreur: BaseException, racine: Path, repli: Endroit | None = None) -> dict[str, Any]:
+    """Dit où une erreur s'est produite, sans aucun mot de son message.
+
+    Un message cite souvent ce que quelqu'un a saisi : « Key (email)=(awa@…) already exists ». Il
+    n'a rien à faire dans une note que l'on envoie au développeur.
+
+    Args:
+        erreur: L'erreur attrapée. Un groupe d'erreurs est ouvert.
+        racine: Dossier du projet.
+        repli: La route demandée. C'est elle qui est montrée si elle est dans un module et que
+            l'erreur, elle, n'est passée que par le socle de Kora.
+
+    Returns:
+        Le genre de l'erreur, l'endroit à regarder, les lignes traversées, de la première à la
+        dernière, et la première cause s'il y en a une. Les noms sont ceux d'OpenTelemetry.
+
+    Example:
+        Une clé absente d'un dictionnaire, dans un module::
+
+            raconter(erreur, RACINE)
+            # {"exception.type": "KeyError",
+            #  "code.file.path": "backend/app/modules/ordonnances/impression.py",
+            #  "code.line.number": 48, "code.function.name": "imprimer",
+            #  "lignes": […]}
+    """
+    erreur = _au_fond_du_groupe(erreur)
+    dit = _raconter_une(erreur, racine, repli)
+    cause = _premiere_cause(erreur)
+    if cause is not None:
+        dit["cause"] = _raconter_une(cause, racine)
+    return dit
+
+
+def _raconter_une(
+    erreur: BaseException, racine: Path, repli: Endroit | None = None
+) -> dict[str, Any]:
+    """Raconte une erreur sans sa cause.
+
+    Args:
+        erreur: L'erreur.
+        racine: Dossier du projet.
+        repli: La route demandée, comme pour « raconter ».
+
+    Returns:
+        Ce que « raconter » rend, sans « cause ».
+    """
+    passages = [
+        Endroit(_complet(p.filename, racine), p.lineno or 0, p.name)
+        for p in traceback.extract_tb(erreur.__traceback__)
+    ]
+    if repli is not None:
+        repli = replace(repli, fichier=_complet(repli.fichier, racine))
+    dit: dict[str, Any] = {"exception.type": type(erreur).__name__[:_LONGUEUR]}
+    # D'abord un module : le socle de Kora est sur le chemin de toutes les erreurs, et réunirait
+    # des fautes qui n'ont rien à voir.
+    dans_un_module = [p for p in passages if _du_module(p.fichier, racine)]
+    if dans_un_module:
+        endroit = dans_un_module[-1]
+    elif repli is not None and _du_module(repli.fichier, racine):
+        endroit = repli
+    else:
+        endroit = _endroit(erreur, racine) or repli
+    if endroit is not None:
+        dit |= _decrire(endroit, racine)
+    dit["lignes"] = [_decrire(p, racine) for p in passages[-LIGNES_GARDEES:]]
+    return dit
+
+
+def _complet(fichier: str, racine: Path) -> str:
+    """Rend le chemin complet d'un fichier traversé par une erreur.
+
+    Args:
+        fichier: Chemin donné par Python.
+        racine: Dossier du projet.
+
+    Returns:
+        Le même, sauf dans un paquet installé : le code y est compilé d'avance, et ne connaît que
+        son chemin depuis le projet, écrit comme sur le poste qui l'a construit. Une bibliothèque
+        écrite en C donne aussi un chemin sans début, « asyncpg/protocol/protocol.pyx » : elle
+        reste telle quelle, sans quoi elle passerait pour le code du projet.
+
+    Example:
+        Un module, chez le client::
+
+            _complet("backend/app/modules/billets/metier.py", Path("/opt/kora/cinema/application"))
+            # "/opt/kora/cinema/application/backend/app/modules/billets/metier.py"
+    """
+    # « <string> » et « <frozen …> » ne sont pas des fichiers.
+    if fichier.startswith("<") or Path(fichier).is_absolute():
+        return fichier
+    fichier = fichier.replace("\\", "/")
+    return str(racine / fichier) if fichier.startswith(LIVRES) else fichier
+
+
+def _du_module(fichier: str, racine: Path) -> bool:
+    """Dit si un fichier est dans un module du projet, et non dans le socle de Kora.
+
+    Args:
+        fichier: Chemin complet du fichier.
+        racine: Dossier du projet.
+
+    Returns:
+        Vrai s'il est sous « backend/app/modules ».
+    """
+    return Path(fichier).is_relative_to(racine / _MODULES)
+
+
+def _decrire(endroit: Endroit, racine: Path) -> dict[str, Any]:
+    """Décrit une ligne de code avec les noms d'OpenTelemetry.
+
+    Args:
+        endroit: La ligne.
+        racine: Dossier du projet.
+
+    Returns:
+        Son fichier, son numéro et sa fonction. Le fichier part du projet, ou du nom de sa
+        bibliothèque : le reste du chemin dirait où le serveur range ses programmes.
+    """
+    chemin = Path(endroit.fichier)
+    if _BIBLIOTHEQUES in chemin.parts:
+        suite = chemin.parts[chemin.parts.index(_BIBLIOTHEQUES) + 1 :]
+        court = Path(*suite)
+    elif _du_projet(endroit.fichier, racine):
+        court = chemin.relative_to(racine)
+    elif chemin.is_relative_to(_PYTHON):
+        court = "python" / chemin.relative_to(_PYTHON)
+    else:
+        court = Path(chemin.name)
+    return {
+        "code.file.path": court.as_posix()[:_LONGUEUR],
+        "code.line.number": endroit.ligne,
+        "code.function.name": endroit.fonction[:_LONGUEUR],
+    }
 
 
 def _au_fond_du_groupe(erreur: BaseException) -> BaseException:
@@ -220,15 +375,16 @@ def _endroit(erreur: BaseException, racine: Path) -> Endroit | None:
     # Un fichier mal écrit n'a pas été exécuté : il n'est pas dans la trace,
     # mais l'erreur le nomme.
     if isinstance(erreur, SyntaxError):
-        fichier, ligne = erreur.filename, erreur.lineno
-        if fichier and ligne and _du_projet(fichier, racine):
+        fichier, ligne = _complet(erreur.filename or "<inconnu>", racine), erreur.lineno
+        if ligne and _du_projet(fichier, racine):
             return Endroit(fichier, ligne)
     # La trace va du premier appel au dernier : on part de la fin, au plus
     # près de l'erreur, et on s'arrête à la première ligne du projet.
     for passage in reversed(traceback.extract_tb(erreur.__traceback__)):
-        if passage.lineno and _du_projet(passage.filename, racine):
+        fichier = _complet(passage.filename, racine)
+        if passage.lineno and _du_projet(fichier, racine):
             fonction = "" if passage.name == "<module>" else passage.name
-            return Endroit(passage.filename, passage.lineno, fonction)
+            return Endroit(fichier, passage.lineno, fonction)
     return None
 
 
@@ -241,7 +397,7 @@ def _du_projet(fichier: str, racine: Path) -> bool:
 
     Returns:
         Vrai si le fichier est dans le projet, hors des dépendances installées
-        (backend/.venv et node_modules).
+        (backend/.venv et node_modules, ou python dans un paquet installé).
 
     Example:
         Le code du projet, puis celui d'une dépendance::
@@ -250,7 +406,9 @@ def _du_projet(fichier: str, racine: Path) -> bool:
             _du_projet("/projet/backend/.venv/lib/x.py", Path("/projet"))  # False
     """
     chemin = Path(fichier)
-    return chemin.is_relative_to(racine) and DOSSIERS_ECARTES.isdisjoint(chemin.parts)
+    if not chemin.is_relative_to(racine) or chemin.is_relative_to(racine / PYTHON_LIVRE):
+        return False
+    return DOSSIERS_ECARTES.isdisjoint(chemin.parts)
 
 
 def _extrait(endroit: Endroit) -> list[str]:

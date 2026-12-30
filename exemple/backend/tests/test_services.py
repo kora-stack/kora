@@ -12,6 +12,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 from app import projet, services
+from app.carnet import Carnet
 from app.erreurs import installer
 from app.reglages import RACINE, Reglages
 from tests.donnees import SECRET
@@ -53,7 +54,7 @@ def test_dit_ce_qui_manque_sans_erreur_interne() -> None:
     routeur = APIRouter()
     routeur.add_api_route("/envoyer", lambda: services.secret("sms"))
     api.include_router(routeur)
-    installer(api, Reglages(hote="127.0.0.1", port=1, secret=SECRET))
+    installer(api, Reglages(hote="127.0.0.1", port=1, secret=SECRET), Carnet(None))
 
     reponse = TestClient(api).get("/envoyer")
 

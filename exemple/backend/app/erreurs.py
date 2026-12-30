@@ -18,6 +18,8 @@ Example:
 
 import logging
 import secrets
+import textwrap
+import time
 import traceback
 from collections.abc import Mapping
 from http import HTTPStatus
@@ -28,13 +30,16 @@ from fastapi.responses import Response
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.activite import partie
+from app.base import duree
 from app.base.connexion import ATTENTE, BaseIndisponibleError, TravailArreteError
 from app.base.evenements import SuiteRefuseeError
 from app.base.portees import HorsDePorteeError
 from app.base.unicite import PRIS, DejaPrisError
 from app.base.verrous import VerrouilleError
+from app.carnet import Carnet
 from app.contrats.commun import ErreurDeChamp, Probleme
-from app.diagnostic import Endroit, expliquer
+from app.diagnostic import Endroit, expliquer, raconter
 from app.reglages import RACINE, Reglages
 from app.saisie import SaisieRefuseeError
 from app.services import ServiceNonRegleError
@@ -127,6 +132,9 @@ CHAMPS = {
 # Sans 0, 1, I, L, O et U : la référence se dicte au téléphone.
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
 
+METHODES = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+"""Méthodes que le carnet nomme. Une autre est un texte choisi par un visiteur."""
+
 
 class ProblemeError(HTTPException):
     """Refus que la page doit reconnaître, ou qui nomme des champs.
@@ -194,7 +202,7 @@ class ModifieEntreTempsError(ProblemeError):
         )
 
 
-def installer(api: FastAPI, reglages: Reglages) -> None:
+def installer(api: FastAPI, reglages: Reglages, carnet: Carnet) -> None:
     """Donne à toutes les erreurs d'une application la même forme.
 
     À appeler une fois, juste après la création de l'application FastAPI.
@@ -203,6 +211,7 @@ def installer(api: FastAPI, reglages: Reglages) -> None:
         api: Application FastAPI à équiper. Elle est modifiée.
         reglages: Réglages de l'application ; ils décident si le journal reçoit un
             bloc court (développement) ou la trace complète (production).
+        carnet: Où noter les erreurs imprévues, pour la console de diagnostic.
     """
     # La classe de Starlette, dont hérite celle de FastAPI : les adresses
     # inconnues lèvent la première, les routes la seconde.
@@ -219,7 +228,7 @@ def installer(api: FastAPI, reglages: Reglages) -> None:
     # Un middleware plutôt qu'un gestionnaire : Starlette relance toujours
     # l'erreur après un gestionnaire général, et le serveur en écrirait la
     # trace une seconde fois.
-    api.add_middleware(ErreursInternes, reglages=reglages)
+    api.add_middleware(ErreursInternes, reglages=reglages, carnet=carnet)
 
 
 def repondre(probleme: Probleme, entetes: Mapping[str, str] | None = None) -> Response:
@@ -587,23 +596,26 @@ class ErreursInternes:
     """Middleware qui transforme une erreur imprévue en réponse 500.
 
     Le client ne voit qu'une référence de huit caractères. Le journal reçoit la
-    même, avec l'explication : l'utilisateur donne la référence au support, qui
-    retrouve l'erreur.
+    même, avec l'explication, et le carnet aussi, sans aucun message : l'utilisateur
+    donne la référence au support, qui retrouve l'erreur.
 
     Attributes:
         app: Application à protéger.
         reglages: Réglages, qui décident de la forme du compte rendu.
+        carnet: Où l'erreur est notée pour la console de diagnostic.
     """
 
-    def __init__(self, app: ASGIApp, reglages: Reglages) -> None:
+    def __init__(self, app: ASGIApp, reglages: Reglages, carnet: Carnet) -> None:
         """Entoure une application ASGI.
 
         Args:
             app: Application à protéger, donnée par FastAPI.
             reglages: Réglages de l'application.
+            carnet: Carnet de l'application.
         """
         self.app = app
         self.reglages = reglages
+        self.carnet = carnet
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Transmet une demande, et répond à la place de l'application si elle échoue.
@@ -626,6 +638,7 @@ class ErreursInternes:
         # Une fois le code et les en-têtes envoyés, il est trop tard pour
         # répondre 500 : on note donc le moment où la réponse commence.
         commencee = False
+        depart = time.perf_counter()
 
         async def suivre(message: Message) -> None:
             """Transmet un morceau de réponse, et note que la réponse a commencé.
@@ -644,6 +657,7 @@ class ErreursInternes:
             # retrouver l'erreur sans rien montrer de ses détails.
             reference = "".join(secrets.choice(ALPHABET) for _ in range(8))
             journal.error(rapport(erreur, scope, reference, self.reglages))
+            self._noter(erreur, scope, reference, time.perf_counter() - depart)
             if commencee:
                 # Le début de la réponse est déjà parti : seule la coupure de
                 # la connexion dit au client qu'elle est incomplète.
@@ -658,6 +672,39 @@ class ErreursInternes:
                 )
             )
             await reponse(scope, receive, send)
+
+    def _noter(self, erreur: Exception, scope: Scope, reference: str, secondes: float) -> None:
+        """Ajoute l'erreur au carnet. Un défaut du carnet ne change pas la réponse.
+
+        Args:
+            erreur: L'erreur imprévue.
+            scope: Description de la demande. Son adresse et sa méthode viennent du visiteur : la
+                note prend le modèle de la route, et une méthode connue.
+            reference: Référence donnée au client.
+            secondes: Durée de la demande.
+        """
+        try:
+            route: str = getattr(scope.get("route"), "path", "")
+            titres: Mapping[str, str] = getattr(scope["app"].state, "titres", {})
+            attente = duree.lire()
+            self.carnet.noter(
+                {
+                    "sorte": "demande",
+                    "reference": reference,
+                    "http.request.method": (
+                        scope["method"] if scope["method"] in METHODES else "_OTHER"
+                    ),
+                    "http.route": route,
+                    "http.response.status_code": 500,
+                    "page": titres.get(partie(route), "") if route else "",
+                    "client": scope.get("state", {}).get("client_servi", ""),
+                    "duree_ms": round(secondes * 1000, 1),
+                    **({} if attente is None else {"base_ms": round(attente * 1000, 1)}),
+                    **raconter(erreur, RACINE, _route(scope)),
+                }
+            )
+        except Exception:
+            journal.exception("✗ L'erreur %s n'est pas notée pour le diagnostic", reference)
 
 
 def rapport(erreur: Exception, scope: Scope, reference: str, reglages: Reglages) -> str:
@@ -679,7 +726,10 @@ def rapport(erreur: Exception, scope: Scope, reference: str, reglages: Reglages)
     entete = f"✗ Erreur sur {nommer(scope)}"
     trace = "".join(traceback.format_exception(erreur)).rstrip()
     if not reglages.developpement:
-        return f"{entete}, référence {reference}\n{trace}"
+        # Décalée, lignes vides comprises : la page « Journaux » sait ainsi où l'erreur finit, et
+        # montre son message avec sa référence.
+        suite = textwrap.indent(trace, "  ", lambda _: True)
+        return f"{entete}, référence {reference}\n{suite}"
     lignes = [entete, *expliquer(erreur, RACINE, _route(scope)), f"Référence : {reference}"]
     if not reglages.trace:
         return "\n  ".join([*lignes, "Trace complète : kora dev --trace"])

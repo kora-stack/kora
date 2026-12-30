@@ -4,11 +4,12 @@
 """
 
 import io
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
 import pytest
 from PIL import Image
-from playwright.sync_api import expect
+from playwright.sync_api import Locator, expect
 from starlette.responses import Response
 from starlette.types import Receive, Scope, Send
 
@@ -16,6 +17,7 @@ from app.comptes import connexion
 from app.droits.modeles import ADMINISTRATEUR, MEMBRE
 from app.installable import routes
 from app.installable.choix import Choix
+from tests import navigateur
 from tests.navigateur import Ecran
 
 GARDE = """async () => ({
@@ -258,3 +260,96 @@ def test_un_lien_arrive_pendant_que_plus_s_ouvre(ecran: Ecran) -> None:
     ecran.suivre("Lien tardif")
     ecran.attendre("Mon compte")
     assert ecran.page.url.endswith("/compte/")
+
+
+PAGE_SUIVANTE = """(corps) => {
+    document.querySelector("dialog").remove();
+    document.querySelector("main").innerHTML = corps;
+    document.querySelector("main dialog")?.showModal();
+}"""
+"""Fait arriver une autre page, qui emporte la fenêtre « Plus »."""
+
+
+@pytest.fixture
+def arrivee(ecran: Ecran, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    """Fait arriver la page suivante au pire moment : « Plus » vient de s'ouvrir.
+
+    C'est ce qui arrive sur une machine lente, quand un lien vient d'être suivi. Ici, la page
+    n'attend pas la chance pour arriver.
+
+    Args:
+        ecran: L'écran. Il est mis sur un téléphone.
+        monkeypatch: Remet l'écran ensuite.
+
+    Returns:
+        De quoi donner le corps de cette page.
+    """
+    ecran.entrer(ADMINISTRATEUR)
+    ecran.passer_au_telephone()
+    ecran.attendre("Se déconnecter")
+    regarder = cast("Callable[[Ecran, Locator], bool]", vars(Ecran)["_parait"])
+    fenetre = ecran.page.get_by_role("dialog", name="Autres pages")
+
+    def preparer(corps: str) -> None:
+        """Retient la page à faire arriver.
+
+        Args:
+            corps: Son HTML.
+        """
+
+        def regarder_puis_arriver(cible: Locator) -> bool:
+            """Regarde, puis change de page si « Plus » est ouvert.
+
+            Args:
+                cible: Ce qui est attendu.
+
+            Returns:
+                Vrai si c'était à l'écran.
+            """
+            vu = regarder(ecran, cible)
+            if fenetre.count():
+                ecran.page.evaluate(PAGE_SUIVANTE, corps)
+            return vu
+
+        monkeypatch.setattr(ecran, "_parait", regarder_puis_arriver)
+
+    return preparer
+
+
+def test_le_lien_se_cherche_encore_sur_la_page_suivante(
+    ecran: Ecran, arrivee: Callable[[str], None]
+) -> None:
+    arrivee('<a href="/compte/">Lien de la suite</a>')
+    ecran.suivre("Lien de la suite")
+    ecran.attendre("Mon compte")
+
+
+def test_un_lien_absent_de_la_page_suivante_est_dit(
+    ecran: Ecran, arrivee: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arrivee('<a href="/compte/">Autre lien</a>')
+    monkeypatch.setattr(navigateur, "ATTENTE", 500)
+    with pytest.raises(AssertionError, match=r"« Lien de la suite » : aucun lien .*« Autre lien »"):
+        ecran.suivre("Lien de la suite")
+
+
+def test_rien_d_autre_ne_se_ferme_sur_la_page_suivante(
+    ecran: Ecran, arrivee: Callable[[str], None]
+) -> None:
+    arrivee(
+        """<dialog aria-label="Nouvelle note"><label>Texte <input value="à finir"></label>
+        <form method="dialog"><button>Fermer</button></form>
+        <a href="#suite">Lien de la suite</a></dialog>"""
+    )
+    ecran.suivre("Lien de la suite")
+    fenetre = ecran.page.get_by_role("dialog", name="Nouvelle note")
+    expect(fenetre).to_be_visible()
+    expect(fenetre.get_by_label("Texte")).to_have_value("à finir")
+
+
+def test_un_lien_suivi_attend_sa_page(ecran: Ecran) -> None:
+    # Comme une machine lente : React attend avant chaque morceau de son travail.
+    ecran.page.add_init_script("window.setImmediate = (faire) => setTimeout(faire, 100);")
+    ecran.entrer(ADMINISTRATEUR)
+    ecran.suivre("Journal")
+    assert ecran.page.url.endswith("/journal/")

@@ -121,13 +121,17 @@ export function visiter(adresse: string) {
     hash: url.hash,
     assign: (suivante: string) => essai.departs.push(suivante),
   });
-  vi.stubGlobal("history", {
-    state: null,
-    replaceState: (_etat: unknown, _titre: string, suivante: string) => {
+  const historique = {
+    state: null as unknown,
+    replaceState: (etat: unknown, _titre: string, suivante?: string) => {
+      historique.state = etat;
+      // Sans adresse, celle de la page reste, comme dans un navigateur.
+      if (suivante === undefined) return;
       const { pathname, search, hash } = new URL(suivante, url);
       Object.assign(location, { pathname, search, hash });
     },
-  });
+  };
+  vi.stubGlobal("history", historique);
 }
 
 /**

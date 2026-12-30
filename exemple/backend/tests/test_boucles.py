@@ -19,6 +19,7 @@ from sqlalchemy.orm import Mapped
 from xlsxwriter import Workbook  # pyright: ignore[reportMissingTypeStubs]
 
 from app.base import corbeille, liens
+from app.base.arbre import lire_l_arbre
 from app.base.boucles import (
     EN_ROND,
     SOI_MEME,
@@ -30,6 +31,7 @@ from app.base.boucles import (
 from app.base.client import SessionDuClient
 from app.base.connexion import Base, TravailArreteError, agir_pour
 from app.base.corbeille import ouvrir_la_corbeille
+from app.base.listes import PAR_PAGE, Nombre, Page
 from app.base.modeles import Jetable, Modele
 from app.base.portees import dire_les_limites
 from app.base.recherche import sans_accent as cle_de_la_base
@@ -45,7 +47,7 @@ from app.base.tables import (
 )
 from app.base.unicite import DejaPrisError
 from app.comptes.acces import droit
-from app.contrats.commun import ImportFait
+from app.contrats.commun import Arbre, ImportFait
 from app.droits.catalogue import Droit
 from app.droits.modeles import ADMINISTRATEUR
 from app.forme import Forme
@@ -179,6 +181,26 @@ async def remettre(session: SessionDuClient, id: UUID) -> AgentLu:
     return rendre(ligne)
 
 
+async def ouvrir_l_arbre(
+    session: SessionDuClient,
+    sous: UUID | None = None,
+    page: Page = 1,
+    nombre: Nombre = PAR_PAGE,
+) -> Arbre:
+    """Donne un étage de l'arbre des agents.
+
+    Args:
+        session: Session de la base.
+        sous: L'agent que l'on ouvre.
+        page: Numéro de la page.
+        nombre: Nombre d'agents d'une page.
+
+    Returns:
+        L'étage.
+    """
+    return await lire_l_arbre(session, Agent.nom, Agent.chef, sous, nombre, page)
+
+
 async def designer(session: AsyncSession, noms: Collection[str]) -> Mapping[str, list[UUID]]:
     """Trouve les agents qui portent chaque nom.
 
@@ -244,6 +266,7 @@ DROITS = (Droit(LIRE, "Voir les agents", membre=True),)
 routeur = APIRouter(prefix=ADRESSE)
 _ACCES = [droit(LIRE)]
 routeur.add_api_route("", ajouter, methods=["POST"], dependencies=_ACCES, status_code=201)
+routeur.add_api_route("/arbre", ouvrir_l_arbre, methods=["GET"], dependencies=_ACCES)
 routeur.add_api_route("/import", importer, methods=["POST"], dependencies=_ACCES)
 routeur.add_api_route("/{id}", modifier, methods=["PUT"], dependencies=_ACCES)
 routeur.add_api_route("/{id}", jeter, methods=["DELETE"], dependencies=_ACCES, status_code=204)
@@ -815,3 +838,111 @@ def test_une_colonne_renommee_garde_sa_regle(scene: Scene) -> None:
     jouer(scene.adresses, creer_la_table, creer_la_regle, renommer)
     with pytest.raises(DBAPIError, match="dépendrait de lui-même"):
         jouer(scene.adresses, deranger)
+
+
+def lire_un_etage(visite: TestClient, sous: str | None = None, **page: int) -> dict[str, Any]:
+    """Ouvre un étage de l'arbre.
+
+    Args:
+        visite: Navigateur de qui le lit.
+        sous: L'agent ouvert. Absent : l'étage du haut.
+        **page: « page » et « nombre ».
+
+    Returns:
+        L'étage, où chaque agent n'est plus que son nom et le nombre de ceux qui en dépendent.
+    """
+    reponse = visite.get(f"{ADRESSE}/arbre", params=page | ({"sous": sous} if sous else {}))
+    assert reponse.status_code == 200, reponse.text
+    lu = reponse.json()
+    return lu | {"elements": [(un["nom"], un["dependants"]) for un in lu["elements"]]}
+
+
+def test_l_arbre_s_ouvre_un_etage_a_la_fois(awa: TestClient) -> None:
+    koffi = embaucher(awa, "koffi")
+    awa_kone = embaucher(awa, "Awa", koffi)
+    embaucher(awa, "Yao", koffi)
+    embaucher(awa, "Mariam", awa_kone)
+    embaucher(awa, "Binta")
+    # Dans l'ordre des noms, sans tenir compte des majuscules.
+    haut = {"total": 2, "pages": 1, "elements": [("Binta", 0), ("koffi", 2)]}
+    assert lire_un_etage(awa) == haut
+    assert lire_un_etage(awa, koffi)["elements"] == [("Awa", 1), ("Yao", 0)]
+    assert lire_un_etage(awa, awa_kone)["elements"] == [("Mariam", 0)]
+    # Page par page, comme la liste.
+    assert lire_un_etage(awa, koffi, page=2, nombre=1) == {
+        "total": 2,
+        "pages": 2,
+        "elements": [("Yao", 0)],
+    }
+    # Son chef est dans la corbeille : sans ce déplacement, plus rien ne mènerait à Mariam.
+    assert awa.delete(f"{ADRESSE}/{awa_kone}", params={"version": 1}).status_code == 204
+    assert lire_un_etage(awa)["elements"] == [("Binta", 0), ("koffi", 1), ("Mariam", 0)]
+    assert awa.post(f"{ADRESSE}/corbeille/{awa_kone}").status_code == 200
+    assert lire_un_etage(awa) == haut
+
+
+def test_des_numeros_se_rangent_dans_l_ordre_ou_ils_sont_donnes(
+    scene: Scene, awa: TestClient
+) -> None:
+    for rang in range(8, 12):
+        embaucher(awa, f"F-{rang}")
+
+    async def lire(base: Base) -> list[list[str]]:
+        """Lit l'étage du haut, comme des noms puis comme des numéros.
+
+        Args:
+            base: La base ouverte.
+
+        Returns:
+            Les deux ordres.
+        """
+        async with base.session(scene.acme) as session:
+            etages = [
+                await lire_l_arbre(session, Agent.nom, Agent.chef, None, 50, 1, par_numero=numero)
+                for numero in (False, True)
+            ]
+        return [[un.nom for un in etage.elements] for etage in etages]
+
+    noms, numeros = scene.faire(lire)
+    assert noms == ["F-10", "F-11", "F-8", "F-9"]
+    assert numeros == ["F-8", "F-9", "F-10", "F-11"]
+
+
+def test_l_arbre_ne_montre_que_ce_que_la_personne_peut_voir(scene: Scene) -> None:
+    def limiter_la_table() -> None:
+        """Fait suivre à la table la portée de ses droits, comme la migration d'un module."""
+        limiter(TABLE, lire=LIRE, modifier=MODIFIER, supprimer=MODIFIER)
+
+    jouer(scene.adresses, creer_la_table, creer_la_regle, limiter_la_table)
+    awa, koffi = (scene.inscrire(f"{nom}@exemple.ci") for nom in ("awa", "koffi"))
+
+    async def essayer(base: Base) -> list[list[tuple[str, int]]]:
+        """Range deux agents d'Awa et un de Koffi l'un sous l'autre, puis lit l'arbre d'Awa.
+
+        Args:
+            base: La base ouverte.
+
+        Returns:
+            L'étage du haut, puis ceux des deux agents d'Awa.
+        """
+        haut, cache, bas = uuid7(), uuid7(), uuid7()
+        for qui, id, nom, chef in (
+            (awa, haut, "Haut", None),
+            (koffi, cache, "Secret de Koffi", haut),
+            (awa, bas, "Bas", cache),
+        ):
+            async with base.session(scene.acme) as session:
+                await agir_pour(session, qui.id)
+                await dire_les_limites(session, {LIRE: "siennes"})
+                session.add(Agent(id=id, nom=nom, chef=chef))
+        async with base.session(scene.acme) as session:
+            await agir_pour(session, awa.id)
+            await dire_les_limites(session, {LIRE: "siennes"})
+            etages = [
+                await lire_l_arbre(session, Agent.nom, Agent.chef, sous, 50, 1)
+                for sous in (None, haut, bas)
+            ]
+        return [[(un.nom, un.dependants) for un in etage.elements] for etage in etages]
+
+    # Ni son nom, ni même son existence : « Haut » n'a personne sous lui.
+    assert scene.faire(essayer) == [[("Bas", 0), ("Haut", 0)], [], []]

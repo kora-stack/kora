@@ -142,6 +142,39 @@ export type GenreAccepte = {
 };
 
 /**
+ * Un élément dans l'arbre de son module, avec de quoi savoir s'il s'ouvre.
+ */
+export type Branche = {
+    /**
+     * Son identifiant.
+     */
+    id: string;
+    /**
+     * Ce qui le nomme.
+     */
+    nom: string;
+    /**
+     * Combien d'éléments en dépendent directement, parmi ceux que la personne peut voir.
+     */
+    dependants: number;
+};
+
+/**
+ * Un étage de l'arbre d'un module, page par page, dans l'ordre des noms ou des numéros.
+ */
+export type Arbre = {
+    /**
+     * Nombre d'éléments de cet étage, toutes pages comprises.
+     */
+    total: number;
+    /**
+     * Nombre de pages. 0 si l'étage est vide.
+     */
+    pages: number;
+    elements: Array<Branche>;
+};
+
+/**
  * Ce que la page veut dans un fichier Excel.
  */
 export type DemandeDExport = {

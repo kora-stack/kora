@@ -137,6 +137,47 @@ class GenreAccepte(Forme):
     """
 
 
+class Branche(Forme):
+    """
+    Un élément dans l'arbre de son module, avec de quoi savoir s'il s'ouvre.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: UUID
+    """
+    Son identifiant.
+    """
+    nom: str
+    """
+    Ce qui le nomme.
+    """
+    dependants: int
+    """
+    Combien d'éléments en dépendent directement, parmi ceux que la personne peut voir.
+    """
+
+
+class Arbre(Forme):
+    """
+    Un étage de l'arbre d'un module, page par page, dans l'ordre des noms ou des numéros.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    total: int
+    """
+    Nombre d'éléments de cet étage, toutes pages comprises.
+    """
+    pages: int
+    """
+    Nombre de pages. 0 si l'étage est vide.
+    """
+    elements: list[Branche]
+
+
 class DemandeDExport(Forme):
     """
     Ce que la page veut dans un fichier Excel.

@@ -198,6 +198,37 @@ components:
           description: Fins de nom qui lui vont, comme « .jpg ».
           type: array
           items: { type: string }
+    Branche:
+      description: Un élément dans l'arbre de son module, avec de quoi savoir s'il s'ouvre.
+      type: object
+      required: [id, nom, dependants]
+      additionalProperties: false
+      properties:
+        id:
+          description: Son identifiant.
+          type: string
+          format: uuid
+        nom:
+          description: Ce qui le nomme.
+          type: string
+        dependants:
+          description: Combien d'éléments en dépendent directement, parmi ceux que la personne peut voir.
+          type: integer
+    Arbre:
+      description: Un étage de l'arbre d'un module, page par page, dans l'ordre des noms ou des numéros.
+      type: object
+      required: [total, pages, elements]
+      additionalProperties: false
+      properties:
+        total:
+          description: Nombre d'éléments de cet étage, toutes pages comprises.
+          type: integer
+        pages:
+          description: Nombre de pages. 0 si l'étage est vide.
+          type: integer
+        elements:
+          type: array
+          items: { $ref: "#/components/schemas/Branche" }
     DemandeDExport:
       description: Ce que la page veut dans un fichier Excel.
       type: object

@@ -60,6 +60,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- `kora test --navigateur`, `kora build` et `kora doctor` ne s'arrêtent plus sur « les pages ne se compilent pas » quand `kora dev` tourne dans un autre terminal : la compilation prenait pour des fautes les types que `kora dev` écrit pour lui. Une vraie faute de type l'arrête toujours. Pour un projet déjà créé : `kora upgrade`.
 - Essayer un circuit dont le nom d'une étape contenait un caractère coupé en deux donnait une erreur au lieu d'un refus. Tous les champs de texte le refusent maintenant.
 - `kora verifier` attaquait trois adresses des circuits de validation avec un exemple que l'application refuse d'entrée, et ne testait donc pas la suite. L'exemple suit maintenant le circuit du projet.
 - Dans le même navigateur, la saisie inachevée d'une personne ne reste plus à l'écran quand une autre se connecte dans un second onglet : dès que la page relit la session, elle repart à neuf, sans le nombre de demandes « À valider » de la première. Un envoi qui finit tard n'efface plus la saisie de la suivante. Les saisies inachevées et les alertes masquées se rangent maintenant sous le compte, et non sous l'adresse e-mail. Celles d'avant la mise à jour sont reprises.

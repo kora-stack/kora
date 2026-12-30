@@ -54,7 +54,16 @@ function politique(python: string): string {
  */
 export default function configurer(phase: string): NextConfig {
   // « pnpm build » : des fichiers dans out/, et rien d'autre à installer.
-  if (phase !== PHASE_DEVELOPMENT_SERVER) return { ...commune, output: "export" };
+  if (phase !== PHASE_DEVELOPMENT_SERVER) {
+    return {
+      ...commune,
+      output: "export",
+      // Tant que « kora dev » tourne dans un autre terminal, il garde dans .next/dev des types que les
+      // règles du projet refusent. Ce réglage les laisse de côté, comme « pnpm typecheck ». Les ôter
+      // de tsconfig.json ne servirait à rien : Next.js les y remet.
+      typescript: { tsconfigPath: "tsconfig.verifier.json" },
+    };
+  }
 
   // « kora dev » : Next.js sert les pages, et transmet /api/ à FastAPI. Le
   // navigateur ne voit qu'une adresse, comme en production.

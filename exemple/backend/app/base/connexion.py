@@ -35,6 +35,7 @@ from app.base.evenements import ABONNEMENTS, Abonnement
 from app.base.isolation import IsolationIncompleteError
 from app.base.portees import HorsDePorteeError, refus_du_champ
 from app.base.recherche import RESERVES
+from app.base.suites import refus_de_la_suite
 from app.base.tables import COMPTE, HORS_DE_PORTEE, JOUR, LIMITES, REGLAGE
 from app.base.unicite import DejaPrisError, refus_de_l_unicite
 from app.base.verrous import VerrouilleError, refus_du_verrou
@@ -221,7 +222,8 @@ def _refus_dit(
     """Reconnaît les refus que la base adresse à une personne.
 
     Ce sont ceux de « kora_limiter », de « kora_reserver » et d'une valeur unique
-    (app/base/tables.py), et le verrou d'un circuit de validation (app/base/verrous.py).
+    (app/base/tables.py), celui d'une date qui vient avant celle qu'elle suit (app/base/suites.py),
+    et le verrou d'un circuit de validation (app/base/verrous.py).
 
     Args:
         erreur: Erreur levée pendant le travail.
@@ -234,7 +236,12 @@ def _refus_dit(
     code, detail = getattr(origine, "sqlstate", None), str(getattr(origine, "detail", ""))
     if code == HORS_DE_PORTEE:
         return HorsDePorteeError(detail)
-    return refus_du_champ(erreur) or refus_du_verrou(erreur) or refus_de_l_unicite(erreur)
+    return (
+        refus_du_champ(erreur)
+        or refus_du_verrou(erreur)
+        or refus_de_l_unicite(erreur)
+        or refus_de_la_suite(erreur)
+    )
 
 
 class Base:

@@ -511,6 +511,7 @@ async def _saisie_refusee(requete: Request, erreur: Exception) -> Response:
             ErreurDeChamp(champ=f"body.{champ}", message=raison)
             for champ, raison in erreur.refus.items()
         ],
+        {f"body.{champ}": raison for champ, raison in erreur.au_journal.items()},
     )
 
 
@@ -550,12 +551,13 @@ def lire_les_raisons(erreur: SuiteRefuseeError) -> list[str]:
         erreur: Son refus.
 
     Returns:
-        Une phrase par raison.
+        Une phrase par raison. Aucune ne montre une valeur de cet autre module : la personne n'a
+        peut-être pas le droit de la voir, et le journal reçoit ces phrases aussi.
     """
     if isinstance(erreur.refus, VerrouilleError | DejaPrisError):
         return [str(erreur.refus)]
     if isinstance(erreur.refus, SaisieRefuseeError):
-        return [f"{champ} : {raison}" for champ, raison in erreur.refus.refus.items()]
+        return [f"{champ} : {raison}" for champ, raison in erreur.refus.au_journal.items()]
     return [
         f"{'.'.join(str(partie) for partie in refus['loc'])} : "
         + dire_le_refus(refus["type"], refus["msg"], refus.get("ctx", {}))
@@ -563,22 +565,26 @@ def lire_les_raisons(erreur: SuiteRefuseeError) -> list[str]:
     ]
 
 
-def _refuser_les_champs(requete: Request, champs: list[ErreurDeChamp]) -> Response:
+def _refuser_les_champs(
+    requete: Request, champs: list[ErreurDeChamp], au_journal: Mapping[str, str] | None = None
+) -> Response:
     """Répond que des champs ne conviennent pas, et l'écrit au journal.
 
     Args:
         requete: La demande reçue, pour la nommer dans le journal.
         champs: Les champs, et ce qui ne va pas dans chacun.
+        au_journal: La phrase du journal, par champ, là où celle de la réponse montre une valeur.
 
     Returns:
         Une réponse 422, dont « erreurs » liste les champs.
     """
     # La valeur reçue n'est pas écrite : ce peut être un mot de passe.
+    phrases = {champ.champ: champ.message for champ in champs} | dict(au_journal or {})
     journal.warning(
         "\n  ".join(
             [
                 f"✗ Données refusées sur {nommer(requete.scope)}",
-                *(f"{_lisible(champ.champ)} : {_lisible(champ.message)}" for champ in champs),
+                *(f"{_lisible(champ)} : {_lisible(raison)}" for champ, raison in phrases.items()),
             ]
         )
     )

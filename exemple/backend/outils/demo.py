@@ -451,6 +451,8 @@ def _lire_les_champs(dits: Sequence[dict[str, Any]]) -> tuple[Champ, ...]:
             maximum=champ.get("max", ""),
             pays=champ.get("pays"),
             forme=champ.get("forme", ""),
+            suivie=champ.get("apres", "") or champ.get("a_partir_de", ""),
+            meme_jour="a_partir_de" in champ,
         )
         for champ in dits
     )

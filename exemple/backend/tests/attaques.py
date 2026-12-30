@@ -86,6 +86,10 @@ module les contrôle : un exemple en dehors serait refusé avant d'atteindre ce 
 FORME = "x-forme"
 """Mot qu'un contrat ajoute à un texte qui suit une forme, comme « x-forme: "AA-000-AA" »."""
 
+APRES, A_PARTIR_DE = "x-apres", "x-a-partir-de"
+"""Mots qu'un contrat ajoute à une date qui en suit une autre, comme « x-apres: "arrivee" ». Un
+exemple qui les mettrait dans le désordre serait refusé avant d'atteindre ce qu'il attaque."""
+
 GENRE = "genre de"
 """Devant l'adresse d'un envoi, le genre de fichier que son champ accepte."""
 
@@ -279,7 +283,43 @@ def _objet(contrat: str, forme: Mapping[str, Any], dans: tuple[int, ...]) -> Any
     """
     champs = {nom: exemple(contrat, f, dans) for nom, f in forme.get("properties", {}).items()}
     finis = {nom: valeur for nom, valeur in champs.items() if valeur is not SANS_FIN}
+    _ranger_les_dates(forme.get("properties", {}), finis)
     return SANS_FIN if set(forme.get("required", [])) & (champs.keys() - finis.keys()) else finis
+
+
+def _ranger_les_dates(formes: Mapping[str, Any], valeurs: dict[str, Any]) -> None:
+    """Retarde chaque date qui en suit une autre, si elle vient trop tôt.
+
+    Args:
+        formes: La forme de chaque champ d'un objet.
+        valeurs: Leurs exemples. Ceux qui viennent trop tôt y sont remplacés.
+    """
+
+    def ranger(nom: str) -> Any:  # noqa: ANN401
+        """Donne la date d'un champ, une fois rangée celle qu'il suit.
+
+        Args:
+            nom: Son nom.
+
+        Returns:
+            La date, telle que JSON l'écrit.
+        """
+        lue = formes.get(nom)
+        # Une forme peut n'être que « true ».
+        forme: Mapping[str, Any] = (
+            cast("Mapping[str, Any]", lue) if isinstance(lue, Mapping) else {}
+        )
+        suivie = forme.get(APRES) or forme.get(A_PARTIR_DE)
+        autre = ranger(suivie) if suivie else None
+        if isinstance(autre, str) and isinstance(valeurs.get(nom), str):
+            jour, *heure = autre.split("T")
+            apres = "T".join([(date.fromisoformat(jour) + timedelta(days=1)).isoformat(), *heure])
+            # Celle d'un champ unique reste la sienne si elle convient déjà.
+            valeurs[nom] = max(valeurs[nom], apres)
+        return valeurs.get(nom)
+
+    for nom in formes:
+        ranger(nom)
 
 
 def _reunir(contrat: str, forme: Mapping[str, Any], dans: tuple[int, ...]) -> Any:  # noqa: ANN401

@@ -326,3 +326,35 @@ def test_un_contact_suit_son_type_plutot_que_son_libelle(genre: str, forme: str)
         tirees = [str(v) for v in valeurs(Champ("x", "Contact", genre, unique=unique))]
         assert all(re.fullmatch(forme, valeur) for valeur in tirees), tirees
         assert not unique or len(set(tirees)) == len(tirees)
+
+
+@pytest.mark.parametrize("genre", ["date", "date-heure"])
+@pytest.mark.parametrize("meme_jour", [False, True])
+@pytest.mark.parametrize(
+    ("premiere_unique", "suivante_unique"), [(False, False), (True, True), (False, True)]
+)
+def test_une_date_en_suit_une_autre(
+    genre: str, *, meme_jour: bool, premiere_unique: bool, suivante_unique: bool
+) -> None:
+    # Dans le désordre, comme un schéma peut les écrire.
+    champs = [
+        Champ("menage", "Ménage", genre, suivie="depart", meme_jour=meme_jour),
+        Champ(
+            "depart",
+            "Départ",
+            genre,
+            suivie="arrivee",
+            meme_jour=meme_jour,
+            unique=suivante_unique,
+        ),
+        Champ("arrivee", "Date limite d'arrivée", genre, unique=premiere_unique),
+    ]
+    tirage = Tirage("sejours", "un séjour", JOUR)
+    departs: list[str] = []
+    for rang in range(1, 41):
+        element = cast("dict[str, str]", tirage.element_numero(rang, champs, {}))
+        arrivee, depart, menage = (element[nom] for nom in ("arrivee", "depart", "menage"))
+        assert len(arrivee) == len(depart) == len(menage)
+        assert (arrivee <= depart <= menage) if meme_jour else (arrivee < depart < menage)
+        departs.append(depart)
+    assert not suivante_unique or len(set(departs)) == len(departs)

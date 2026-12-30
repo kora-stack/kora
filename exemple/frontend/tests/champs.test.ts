@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { ErreurApi } from "@/lib/api";
 import {
+  aPartirDe,
+  apres,
   borne,
   deLaForme,
   duPays,
@@ -407,5 +409,90 @@ describe("montrer", () => {
         somme,
       );
     }
+  });
+});
+
+describe("une date qui en suit une autre", () => {
+  /** Un séjour à l'hôtel, le ménage de la chambre, et une séance de cinéma. */
+  const SEJOUR = {
+    // Avant celle qu'elle suit : l'ordre des champs ne compte pas.
+    depart: apres("date", "arrivee", "Arrivée"),
+    arrivee: "date",
+    menage: aPartirDe("date?", "depart", "Départ"),
+    debut: "date-heure?",
+    fin: apres("date-heure?", "debut", "Début"),
+  } as const;
+
+  it("laisse passer des dates dans l'ordre, et attend celle qui manque", () => {
+    const dates = { arrivee: "2027-03-12", depart: "2027-03-13", menage: "2027-03-13" };
+    expect(lireSaisie({ ...dates, fin: "2027-03-12T20:30" }, SEJOUR)).toEqual({
+      ...dates,
+      debut: null,
+      fin: "2027-03-12T20:30",
+    });
+  });
+
+  it("dit la date à dépasser, avec la phrase de l'API", () => {
+    const lire = () =>
+      lireSaisie(
+        {
+          arrivee: "2027-03-12",
+          depart: "2027-03-12",
+          menage: "2027-03-11",
+          debut: "2027-03-12T20:30",
+          fin: "2027-03-12T20:30",
+        },
+        SEJOUR,
+      );
+    expect(refuses(lire)).toEqual({
+      "body.depart": "Donnez une date après « Arrivée » (12/03/2027).",
+      "body.menage":
+        "Donnez une date à partir de « Départ » (12/03/2027) : le même jour ou plus tard.",
+      "body.fin": "Donnez une date après « Début » (12/03/2027 à 20\u00a0h\u00a030).",
+    });
+  });
+
+  it("dit une heure à partir d'une autre", () => {
+    const forme = { debut: "date-heure", fin: aPartirDe("date-heure", "debut", "Début") } as const;
+    const debut = "2027-03-12T20:30";
+    expect(lireSaisie({ debut, fin: debut }, forme).fin).toBe(debut);
+    expect(refuses(() => lireSaisie({ debut, fin: "2027-03-12T20:29" }, forme))).toEqual({
+      "body.fin":
+        "Donnez une date à partir de « Début » (12/03/2027 à 20\u00a0h\u00a030) : au même moment ou plus tard.",
+    });
+  });
+
+  it("ne compare pas une date que la page ne montre pas, ni une date refusée", () => {
+    const { depart } = SEJOUR;
+    expect(lireSaisie({ depart: "2027-03-12" }, { depart }).depart).toBe("2027-03-12");
+    expect(
+      refuses(() => lireSaisie({ depart: "2027-03-12" }, { depart, arrivee: "date" })),
+    ).toEqual({
+      "body.arrivee": "Ce champ est obligatoire.",
+    });
+  });
+
+  it.each(["12027-03-13", "13/03/2027"])(
+    "laisse l'API juger une date mal écrite : %s",
+    (depart) => {
+      const { arrivee } = SEJOUR;
+      const forme = { depart: SEJOUR.depart, arrivee };
+      expect(lireSaisie({ arrivee: "2027-03-12", depart }, forme).depart).toBe(depart);
+      expect(lireSaisie({ arrivee: depart, depart: "2027-03-12" }, forme).arrivee).toBe(depart);
+    },
+  );
+
+  it("place le refus dans la bonne ligne", () => {
+    const etapes = lignes({ debut: "date", fin: apres("date", "debut", "Début") });
+    const valeurs = {
+      etapes: ecrireLignes(["", ""]),
+      "etapes.0.debut": "2027-03-12",
+      "etapes.0.fin": "2027-03-13",
+      "etapes.1.debut": "2027-03-12",
+      "etapes.1.fin": "2027-03-12",
+    };
+    expect(refuses(() => lireSaisie(valeurs, { etapes }))).toEqual({
+      "body.etapes.1.fin": "Donnez une date après « Début » (12/03/2027).",
+    });
   });
 });

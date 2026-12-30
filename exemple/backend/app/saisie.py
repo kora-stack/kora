@@ -47,17 +47,22 @@ class SaisieRefuseeError(Exception):
     """Des champs ne conviennent pas. L'API répond 422 et nomme chacun (app/erreurs.py).
 
     Attributes:
-        refus: Ce qui ne va pas, par nom de champ.
+        refus: Ce qui ne va pas, par nom de champ, pour la personne qui a saisi.
+        au_journal: La même chose, sans rien de ce qu'elle a saisi : une date de naissance n'a pas à
+            rester dans le journal, ni à se montrer à quelqu'un d'autre.
     """
 
-    def __init__(self, refus: dict[str, str]) -> None:
+    def __init__(self, refus: dict[str, str], au_journal: dict[str, str] | None = None) -> None:
         """Prépare le refus.
 
         Args:
             refus: Ce qui ne va pas, par nom de champ.
+            au_journal: Une autre phrase pour le journal, par nom de champ, là où celle de « refus »
+                montre une valeur saisie.
         """
         super().__init__(", ".join(refus))
         self.refus = refus
+        self.au_journal = refus | (au_journal or {})
 
 
 class Controle:
@@ -79,15 +84,22 @@ class Controle:
     def __init__(self) -> None:
         """Commence sans aucun refus."""
         self._refus: dict[str, str] = {}
+        self._au_journal: dict[str, str] = {}
 
-    def refuser(self, champ: str, raison: str) -> None:
+    def refuser(self, champ: str, raison: str, *, au_journal: str | None = None) -> None:
         """Refuse un champ. S'il l'est déjà, la première raison reste.
 
         Args:
             champ: Son nom dans le contrat.
             raison: Ce qui ne va pas, pour la personne.
+            au_journal: La phrase du journal, si « raison » montre une valeur saisie : elle peut
+                être réservée à certains, et le journal se lit par d'autres.
         """
-        self._refus.setdefault(champ, raison)
+        if champ in self._refus:
+            return
+        self._refus[champ] = raison
+        if au_journal is not None:
+            self._au_journal[champ] = au_journal
 
     def texte(self, champ: str, valeur: str) -> str:
         """Nettoie un texte obligatoire, sur une ligne.
@@ -443,6 +455,44 @@ class Controle:
             self.refuser(champ, "Cette heure n'existe pas : cette nuit-là, les horloges avancent.")
         return valeur
 
+    def suivre[Jour: (date, datetime)](
+        self,
+        champ: str,
+        valeur: Jour | None,
+        autre: Jour | None,
+        libelle: str,
+        *,
+        meme_jour: bool = False,
+    ) -> None:
+        """Refuse une date qui vient avant une autre du même élément : un départ avant l'arrivée.
+
+        À n'appeler que si la personne a saisi les deux : la phrase montre l'autre date, peut-être
+        réservée. La base tient la règle dans tous les cas (app/base/suites.py).
+
+        Args:
+            champ: Nom du champ.
+            valeur: La date, ou None si le champ est vide : il convient alors.
+            autre: Celle qu'elle suit, ou None si elle n'est pas encore connue : la règle attend.
+            libelle: Nom de l'autre champ à l'écran.
+            meme_jour: Vrai si les deux peuvent être égales, comme un livre rendu l'après-midi même.
+
+        Example:
+            On quitte l'hôtel au moins un jour après y être arrivé::
+
+                controle.suivre("depart", propre.depart, propre.arrivee, "Arrivée")
+        """
+        if valeur is None or autre is None or valeur > autre or (meme_jour and valeur == autre):
+            return
+        # Celle du journal ne montre pas la date : ce peut être une naissance.
+        jour, egales = f"{autre:%d/%m/%Y}", "le même jour"
+        if isinstance(autre, datetime):
+            jour, egales = f"{jour} à {horloge.ecrire_l_heure(autre)}", "au même moment"
+        if meme_jour:
+            phrase = f"Donnez une date à partir de « {libelle} » ({jour}) : {egales} ou plus tard."
+        else:
+            phrase = f"Donnez une date après « {libelle} » ({jour})."
+        self.refuser(champ, phrase, au_journal=f"Cette date vient trop tôt après « {libelle} ».")
+
     def finir(self) -> None:
         """Termine le contrôle.
 
@@ -450,7 +500,7 @@ class Controle:
             SaisieRefuseeError: Au moins un champ a été refusé.
         """
         if self._refus:
-            raise SaisieRefuseeError(self._refus)
+            raise SaisieRefuseeError(self._refus, self._au_journal)
 
 
 def _lisible(nombre: int | str | None) -> str:

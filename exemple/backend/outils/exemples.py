@@ -108,6 +108,8 @@ class Champ:
         maximum: Pour un nombre, le plus grand admis. Vide sans lui.
         pays: Pour un téléphone, le pays dont il suit la règle, comme « CI ».
         forme: Pour un texte, celle qu'il suit, comme « AA-000-AA ». Vide sans elle.
+        suivie: Pour une date, le nom de celle qu'elle suit, comme « arrivee ». Vide sans elle.
+        meme_jour: Vrai si ces deux dates peuvent être égales.
     """
 
     nom: str
@@ -125,6 +127,8 @@ class Champ:
     maximum: str = ""
     pays: CodePays | None = None
     forme: str = ""
+    suivie: str = ""
+    meme_jour: bool = False
 
 
 @dataclass
@@ -180,12 +184,50 @@ class Tirage:
         debut = self.jour - datetime.timedelta(days=jours // (3**essai))
         rang += essai * self.nombre
         self._somme = 0
-        return {
+        valeurs = {
             champ.nom: self._valeur(champ, rang, personne, debut, liens)
             for champ in champs
             # PostgreSQL le donne : l'API refuserait qu'on le choisisse.
             if champ.type != "numero"
         }
+        for champ in champs:
+            self._apres(champ, rang, {c.nom: c for c in champs}, valeurs)
+        return valeurs
+
+    def _apres(
+        self, champ: Champ, rang: int, champs: Mapping[str, Champ], valeurs: dict[str, object]
+    ) -> None:
+        """Retarde une date qui vient trop tôt après celle qu'elle suit : on ne part pas avant.
+
+        Args:
+            champ: Le champ. S'il ne suit rien, elle ne fait rien.
+            rang: Numéro de l'élément.
+            champs: Tous les champs, par nom.
+            valeurs: Leurs valeurs. Celle du champ y est remplacée si elle vient trop tôt.
+        """
+        if not champ.suivie:
+            return
+        suivie = champs[champ.suivie]
+        self._apres(suivie, rang, champs, valeurs)
+        date, autre = valeurs[champ.nom], valeurs[champ.suivie]
+        if not isinstance(date, str) or not isinstance(autre, str):
+            return
+        if date > autre or (champ.meme_jour and date == autre):
+            return
+        moment = datetime.datetime.fromisoformat(autre)
+        if champ.unique and not suivie.unique:
+            # Loin après toutes les autres : le numéro de l'élément rend la date différente.
+            jour = self.jour + datetime.timedelta(days=100 + rang)
+            # Un jour de plus au moins : la date suivie est peut-être déjà plus loin.
+            lendemain = moment + datetime.timedelta(days=1)
+            moment = max(lendemain, datetime.datetime.combine(jour, moment.time()))
+        elif champ.unique:
+            moment += datetime.timedelta(days=1)
+        elif champ.type == "date-heure":
+            moment += datetime.timedelta(hours=self._hasard.randint(1, 3))
+        else:
+            moment += datetime.timedelta(days=self._hasard.randint(1, 5))
+        valeurs[champ.nom] = moment.isoformat(timespec="minutes")[: len(autre)]
 
     def _personne(self) -> str:
         """Invente une personne.

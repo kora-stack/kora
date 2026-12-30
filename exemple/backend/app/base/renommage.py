@@ -100,8 +100,9 @@ def renommer_une_colonne(table: str, ancien: str, nouveau: str) -> None:
         raise ValueError(f"la table « {table} » a déjà une colonne « {nouveau} »")
 
     op.alter_column(table, ancien, new_column_name=nouveau)
-    # Celle d'une liste de choix, puis celle d'un minimum et d'un maximum.
-    for regle in ("connu", "bornes"):
+    # Celle d'une liste de choix, celle d'un minimum et d'un maximum, puis celle d'une date qui en
+    # suit une autre. Celle-ci nomme aussi l'autre colonne : PostgreSQL y suit seul son nouveau nom.
+    for regle in ("connu", "bornes", "apres"):
         if connexion.scalar(_CONTRAINTE, {"table": citer(table), "nom": f"{ancien}_{regle}"}):
             op.execute(
                 f"alter table {citer(table)} rename constraint {citer(f'{ancien}_{regle}')}"

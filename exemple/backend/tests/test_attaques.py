@@ -491,3 +491,25 @@ def test_une_valeur_piegee_est_refusee_ou_sans_effet(
         if connues and operation.methode != "GET" and reponse.status_code not in {400, 422}:
             # L'élément a changé, ou n'est plus là : la demande suivante en vise un autre.
             connues.update(existants(visite, operation))
+
+
+@pytest.mark.parametrize("unique", [False, True])
+@pytest.mark.parametrize(
+    ("genre", "regle"), [("date", "x-apres"), ("date-time-local", "x-a-partir-de")]
+)
+def test_un_exemple_met_ses_dates_dans_l_ordre(genre: str, regle: str, *, unique: bool) -> None:
+    jour = {"type": "string", "format": genre} | ({"x-unique": True} if unique else {})
+    forme = {
+        "type": "object",
+        "properties": {
+            "menage": jour | {regle: "depart"},
+            "depart": jour | {regle: "arrivee"},
+            "arrivee": jour,
+        },
+    }
+    exemples = [exemple("commun.yaml", forme) for _ in range(20)]
+    for element in exemples:
+        assert element["arrivee"] < element["depart"] < element["menage"], element
+    if unique:
+        for champ in ("arrivee", "depart", "menage"):
+            assert len({element[champ] for element in exemples}) == len(exemples)

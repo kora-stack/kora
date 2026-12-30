@@ -41,8 +41,11 @@ def creer_les_tables() -> None:
         sa.Column("visa", sa.Text),
         sa.Column("billetterie", sa.Text),
         sa.Column("duree", sa.BigInteger),
+        sa.Column("debut", sa.DateTime),
+        sa.Column("fin", sa.DateTime),
         sa.CheckConstraint(sa.column("genre").in_(["comedie", "drame"]), name="genre_connu"),
         sa.CheckConstraint('"duree" between 5 and 240', name="duree_bornes"),
+        sa.CheckConstraint('"fin" > "debut"', name="fin_apres"),
     )
     relier(SEANCES, "salle", SALLES)
     chercher_dans(SEANCES, "film", "projectionniste")
@@ -144,6 +147,8 @@ def decrire(adresses: Adresses, table: str = SEANCES) -> dict[str, list[Any]]:
         ("visa", "numero_de_visa"),
         ("billetterie", "numero"),
         ("duree", "longueur"),
+        ("debut", "commence"),
+        ("fin", "finit"),
         # Un mot de SQL, et un nom qui en contient un autre.
         ("genre", "order"),
         ("film", "film_projete"),

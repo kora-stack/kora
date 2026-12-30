@@ -1,6 +1,6 @@
 """Contrôle de ce qu'une personne a saisi, sans base ni web."""
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from zoneinfo import ZoneInfo
@@ -237,6 +237,67 @@ def test_un_nombre_reste_entre_ses_bornes(
         with pytest.raises(SaisieRefuseeError) as refus:
             controle.finir()
         assert refus.value.refus == {"remise": raison}
+
+
+ARRIVEE = date(2027, 3, 12)
+SEANCE = datetime(2027, 3, 12, 20, 30)  # noqa: DTZ001
+
+
+@pytest.mark.parametrize(
+    ("valeur", "autre", "meme_jour", "raison"),
+    [
+        (date(2027, 3, 13), ARRIVEE, False, None),
+        (ARRIVEE, ARRIVEE, False, "Donnez une date après « Arrivée » (12/03/2027)."),
+        (date(2027, 3, 11), ARRIVEE, False, "Donnez une date après « Arrivée » (12/03/2027)."),
+        (ARRIVEE, ARRIVEE, True, None),
+        (
+            date(2027, 3, 11),
+            ARRIVEE,
+            True,
+            "Donnez une date à partir de « Arrivée » (12/03/2027) : le même jour ou plus tard.",
+        ),
+        (SEANCE + timedelta(minutes=1), SEANCE, False, None),
+        (
+            SEANCE,
+            SEANCE,
+            False,
+            "Donnez une date après « Arrivée » (12/03/2027 à 20\u00a0h\u00a030).",
+        ),
+        (SEANCE, SEANCE, True, None),
+        (
+            SEANCE - timedelta(minutes=1),
+            SEANCE,
+            True,
+            "Donnez une date à partir de « Arrivée » (12/03/2027 à 20\u00a0h\u00a030) : "
+            "au même moment ou plus tard.",
+        ),
+        # La règle attend l'autre date.
+        (None, ARRIVEE, False, None),
+        (ARRIVEE, None, False, None),
+    ],
+)
+def test_une_date_en_suit_une_autre(
+    valeur: date | None, autre: date | None, meme_jour: bool, raison: str | None
+) -> None:
+    controle = Controle()
+    controle.suivre("depart", valeur, autre, "Arrivée", meme_jour=meme_jour)
+    if raison is None:
+        controle.finir()
+        return
+    with pytest.raises(SaisieRefuseeError) as refus:
+        controle.finir()
+    assert refus.value.refus == {"depart": raison}
+    # Le journal se lit par d'autres : il ne reçoit aucune des deux dates.
+    assert refus.value.au_journal == {"depart": "Cette date vient trop tôt après « Arrivée »."}
+
+
+def test_un_champ_deja_refuse_garde_sa_phrase_au_journal() -> None:
+    controle = Controle()
+    controle.refuser("depart", "L'hôtel est fermé.")
+    controle.suivre("depart", ARRIVEE, ARRIVEE, "Arrivée")
+    with pytest.raises(SaisieRefuseeError) as refus:
+        controle.finir()
+    assert refus.value.refus == refus.value.au_journal == {"depart": "L'hôtel est fermé."}
 
 
 def test_une_heure_qui_n_existe_pas_ce_jour_la_est_refusee(monkeypatch: pytest.MonkeyPatch) -> None:

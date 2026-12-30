@@ -36,6 +36,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.portees import refus_du_champ
+from app.base.suites import refus_de_la_suite
 from app.base.unicite import DejaPrisError, refus_de_l_unicite
 from app.base.verrous import VerrouilleError, refus_du_verrou
 from app.saisie import SaisieRefuseeError
@@ -240,6 +241,7 @@ class Annonces[Element: BaseModel]:
                             refus_du_champ(erreur)
                             or refus_du_verrou(erreur)
                             or refus_de_l_unicite(erreur)
+                            or refus_de_la_suite(erreur)
                         )
                         if refus is None:
                             raise

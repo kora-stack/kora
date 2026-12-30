@@ -120,6 +120,32 @@ class DeLaForme<Genre extends Textes> {
   }
 }
 
+/** Les genres de champs qui sont une date, avec ou sans son heure. */
+type Dates = Extract<keyof Genres, `date${"" | "-heure"}${"" | "?"}`>;
+
+/** Une date qui vient après une autre. {@link apres} et {@link aPartirDe} en font. */
+class Suite<Genre extends Dates> {
+  readonly genre: Genre;
+  readonly suivie: string;
+  readonly libelle: string;
+  readonly memeJour: boolean;
+
+  /**
+   * Garde ce que l'on attend de la date.
+   *
+   * @param genre - Son genre.
+   * @param suivie - Le nom du champ qu'elle suit.
+   * @param libelle - Le nom de celui-ci à l'écran.
+   * @param memeJour - Vrai si les deux dates peuvent être égales.
+   */
+  constructor(genre: Genre, suivie: string, libelle: string, memeJour: boolean) {
+    this.genre = genre;
+    this.suivie = suivie;
+    this.libelle = libelle;
+    this.memeJour = memeJour;
+  }
+}
+
 /** Des cases où cocher plusieurs choix. {@link plusieurs} en fait. */
 class Plusieurs<Liste extends Noms, Vide extends boolean> {
   readonly liste: Liste;
@@ -143,6 +169,7 @@ type Simple =
   | Borne<Chiffres>
   | DuPays<Telephones>
   | DeLaForme<Textes>
+  | Suite<Dates>
   | Plusieurs<Noms, boolean>
   | Noms
   | readonly [Noms, "?"];
@@ -175,13 +202,15 @@ type Lu<Champ extends Attendu> =
         ? Genres[Genre]
         : Champ extends DeLaForme<infer Genre>
           ? Genres[Genre]
-          : Champ extends Plusieurs<infer Liste, infer Vide>
-            ? (keyof Liste)[] | (Vide extends true ? null : never)
-            : Champ extends keyof Genres
-              ? Genres[Champ]
-              : Champ extends readonly [infer Liste, "?"]
-                ? keyof Liste | null
-                : keyof Champ;
+          : Champ extends Suite<infer Genre>
+            ? Genres[Genre]
+            : Champ extends Plusieurs<infer Liste, infer Vide>
+              ? (keyof Liste)[] | (Vide extends true ? null : never)
+              : Champ extends keyof Genres
+                ? Genres[Champ]
+                : Champ extends readonly [infer Liste, "?"]
+                  ? keyof Liste | null
+                  : keyof Champ;
 
 /** Une valeur lue, ou la raison de la refuser. */
 type Lecture = { valeur: string | number | boolean | string[] | null } | { raison: string };
@@ -262,6 +291,53 @@ export function deLaForme<const Genre extends Textes>(
   modele: string,
 ): DeLaForme<Genre> {
   return new DeLaForme(genre, modele);
+}
+
+/**
+ * Dit à {@link lireSaisie} qu'une date vient plus tard qu'une autre du même formulaire, comme un
+ * départ après l'arrivée. Si l'une des deux est vide, ou si la page ne montre pas l'autre, la règle
+ * attend.
+ *
+ * L'API fait le même contrôle, avec la même phrase : ici, la personne l'apprend avant d'envoyer.
+ *
+ * @typeParam Genre - Le genre du champ.
+ * @param genre - « date » ou « date-heure », avec « ? » s'il peut rester vide.
+ * @param suivie - Le nom de l'autre champ. Les deux ont le même genre.
+ * @param libelle - Son nom à l'écran.
+ * @returns Le genre du champ.
+ * @example
+ * ```ts
+ * lireSaisie(valeurs, { arrivee: "date", depart: apres("date", "arrivee", "Arrivée") });
+ * ```
+ */
+export function apres<const Genre extends Dates>(
+  genre: Genre,
+  suivie: string,
+  libelle: string,
+): Suite<Genre> {
+  return new Suite(genre, suivie, libelle, false);
+}
+
+/**
+ * Fait comme {@link apres}, et admet aussi deux dates égales : un livre se rend parfois l'après-midi
+ * même.
+ *
+ * @typeParam Genre - Le genre du champ.
+ * @param genre - « date » ou « date-heure », avec « ? » s'il peut rester vide.
+ * @param suivie - Le nom de l'autre champ. Les deux ont le même genre.
+ * @param libelle - Son nom à l'écran.
+ * @returns Le genre du champ.
+ * @example
+ * ```ts
+ * lireSaisie(valeurs, { prete: "date", rendu: aPartirDe("date?", "prete", "Prêté le") });
+ * ```
+ */
+export function aPartirDe<const Genre extends Dates>(
+  genre: Genre,
+  suivie: string,
+  libelle: string,
+): Suite<Genre> {
+  return new Suite(genre, suivie, libelle, true);
 }
 
 /**
@@ -356,19 +432,53 @@ function lireLaForme(
           ? lireChamp(texte, attendu.genre, attendu.pays)
           : attendu instanceof DeLaForme
             ? lireSelonLaForme(texte, attendu)
-            : attendu instanceof Plusieurs
-              ? lireLesCases(champ, valeurs, attendu)
-              : typeof attendu !== "string"
-                ? lireChoix(texte, attendu)
-                : attendu === "lien" || attendu === "lien?"
-                  ? lireLien(texte, valeurs[nomDuLien(champ)] ?? "", attendu)
-                  : attendu === "fichiers"
-                    ? lireLesFichiers(champ, valeurs)
-                    : lireChamp(texte, attendu);
+            : attendu instanceof Suite
+              ? lireChamp(texte, attendu.genre)
+              : attendu instanceof Plusieurs
+                ? lireLesCases(champ, valeurs, attendu)
+                : typeof attendu !== "string"
+                  ? lireChoix(texte, attendu)
+                  : attendu === "lien" || attendu === "lien?"
+                    ? lireLien(texte, valeurs[nomDuLien(champ)] ?? "", attendu)
+                    : attendu === "fichiers"
+                      ? lireLesFichiers(champ, valeurs)
+                      : lireChamp(texte, attendu);
     if ("raison" in lecture) erreurs.push({ champ: `body.${champ}`, message: lecture.raison });
     else lues[nom] = lecture.valeur;
   }
+  // En dernier : la date suivie peut être plus bas dans le formulaire.
+  for (const [nom, attendu] of Object.entries(forme)) {
+    if (!(attendu instanceof Suite)) continue;
+    const raison = direLeRetard(lues[nom], lues[attendu.suivie], attendu);
+    if (raison) erreurs.push({ champ: `body.${debut}${nom}`, message: raison });
+  }
   return lues;
+}
+
+/**
+ * Dit si une date vient trop tôt après celle qu'elle suit.
+ *
+ * @param date - La date, telle que l'API la reçoit, ou autre chose si elle est vide ou refusée.
+ * @param suivie - L'autre, pareil.
+ * @param attendu - Ce que la première attend de la seconde.
+ * @returns La raison de la refuser, ou rien.
+ */
+function direLeRetard(
+  date: unknown,
+  suivie: unknown,
+  { libelle, memeJour }: Suite<Dates>,
+): string | undefined {
+  if (typeof date !== "string" || typeof suivie !== "string") return undefined;
+  // « 12027-03-13 », ou une date tapée dans un navigateur sans calendrier : l'API dira ce qui ne va
+  // pas dans celle-là. La phrase d'ici accuserait l'autre.
+  if (![date, suivie].every((lue) => /^\d{4}-\d{2}-\d{2}(T|$)/.test(lue))) return undefined;
+  // L'année d'abord : deux dates écrites ainsi se comparent comme deux textes.
+  if (date > suivie || (memeJour && date === suivie)) return undefined;
+  const avecHeure = suivie.includes("T");
+  const jour = avecHeure ? montrerDateHeure(suivie) : montrerDate(suivie);
+  if (!memeJour) return `Donnez une date après « ${libelle} » (${jour}).`;
+  const egales = avecHeure ? "au même moment" : "le même jour";
+  return `Donnez une date à partir de « ${libelle} » (${jour}) : ${egales} ou plus tard.`;
 }
 
 /**

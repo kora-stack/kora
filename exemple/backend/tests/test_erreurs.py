@@ -16,7 +16,7 @@ from app.base.verrous import VALIDEE, VerrouilleError
 from app.contrats.commun import Probleme
 from app.erreurs import VERROU
 from app.reglages import Reglages
-from app.saisie import SaisieRefuseeError
+from app.saisie import Controle, SaisieRefuseeError
 from tests.donnees import SECRET, socle
 
 
@@ -232,6 +232,45 @@ def test_une_donnee_refusee_nomme_le_champ(
     assert "douze" not in reponse.text
     assert "POST /api/factures" in caplog.text
     assert "body.montant : " in caplog.text
+
+
+def test_le_journal_ne_recoit_pas_la_date_que_la_phrase_montre(
+    api: FastAPI, client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    @api.post("/api/dossiers/{par}")
+    def dossier(par: str) -> None:
+        """Refuse un vaccin daté d'avant la naissance, qui peut être réservée.
+
+        Args:
+            par: « abonne » pour que le refus vienne d'un module qui écoute.
+
+        Raises:
+            SaisieRefuseeError: Le vaccin vient trop tôt.
+            SuiteRefuseeError: La même chose, chez l'abonné.
+        """
+        naissance = date(1987, 4, 23)
+        controle = Controle()
+        controle.suivre("vaccin", date(1980, 1, 1), naissance, "Né le")
+        try:
+            controle.finir()
+        except SaisieRefuseeError as refus:
+            if par == "abonne":
+                raise SuiteRefuseeError("Dossiers", refus) from None
+            raise
+
+    with caplog.at_level(logging.WARNING, "app"):
+        directe = client.post("/api/dossiers/personne")
+        suite = client.post("/api/dossiers/abonne")
+
+    # Celui qui a saisi les deux dates les lit. Celui d'un autre module n'a peut-être pas ce droit.
+    recu = probleme(directe.content)
+    assert recu.erreurs is not None
+    assert recu.erreurs[0].message == "Donnez une date après « Né le » (23/04/1987)."
+    assert suite.status_code == 409
+    assert "vaccin : Cette date vient trop tôt après « Né le »." in suite.text
+    assert "1987" not in suite.text
+    assert caplog.text.count("vaccin : Cette date vient trop tôt après « Né le ».") == 2
+    assert "1987" not in caplog.text
 
 
 def test_le_nom_d_un_champ_invente_ne_trompe_pas_le_journal(

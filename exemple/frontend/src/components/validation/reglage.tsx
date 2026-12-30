@@ -19,6 +19,7 @@ import type {
 } from "@/contrats/validation";
 import { envoyer, ErreurApi, lire, MODIFIE } from "@/lib/api";
 import { montrerArgent } from "@/lib/champs";
+import { nomDe, sousLeNom } from "@/lib/personnes";
 import {
   CHAMPS_D_UNE_ETAPE,
   ETAPE_VIDE,
@@ -497,10 +498,10 @@ function PersonnesDeLEtape({
         libelle={CHAMPS_D_UNE_ETAPE.comptes}
         adresse="/api/validation/decideurs"
         titre="Utilisateurs"
-        nommer={(personne) => personne.nom || personne.email}
-        preciser={(personne) => personne.nom && personne.email}
+        nommer={nomDe}
+        preciser={sousLeNom}
         choisir={(personne) => {
-          const choisie = { id: personne.id, nom: personne.nom || personne.email };
+          const choisie = { id: personne.id, nom: nomDe(personne) };
           const deja = personnes.some(({ id }) => id === personne.id);
           setFait(`${deja ? "Déjà dans la liste" : "Ajouté"} : ${choisie.nom}.`);
           if (deja) return;

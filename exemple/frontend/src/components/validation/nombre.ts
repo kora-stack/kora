@@ -5,8 +5,11 @@ import type { DemandesListe } from "@/contrats/validation";
 import { ErreurApi, lire } from "@/lib/api";
 import { DEMANDES_CHANGEES } from "@/lib/validation";
 
-/** Dernier nombre lu, gardé d'une page à l'autre : le menu ne change pas sous les yeux. */
-let connu = 0;
+/**
+ * Dernier nombre lu, et le compte à qui il est. Gardé d'une page à l'autre : le menu ne change pas
+ * sous les yeux.
+ */
+let connu = { compte: "", nombre: 0 };
 
 /**
  * Compte ce qui attend la décision de la personne, et le recompte après chaque décision.
@@ -18,8 +21,9 @@ let connu = 0;
  * @returns Le nombre, ou 0.
  */
 export function useNombreAValider(actif: boolean): number {
-  const { secours } = usePersonne();
-  const [nombre, setNombre] = useState(connu);
+  const { compte, secours } = usePersonne();
+  const { id } = compte;
+  const [nombre, setNombre] = useState(connu.compte === id ? connu.nombre : 0);
   useEffect(() => {
     if (!actif) return;
     const controle = new AbortController();
@@ -29,7 +33,7 @@ export function useNombreAValider(actif: boolean): number {
         const adresse = "/api/validation/demandes?nombre=1";
         const { total } = await lire<DemandesListe>(adresse, controle.signal);
         if (controle.signal.aborted) return;
-        connu = total;
+        connu = { compte: id, nombre: total };
         setNombre(total);
       } catch (refus) {
         if (!(refus instanceof ErreurApi) && !controle.signal.aborted) throw refus;
@@ -43,6 +47,6 @@ export function useNombreAValider(actif: boolean): number {
       controle.abort();
     };
     // « secours » : le nombre revient seul avec la base.
-  }, [actif, secours]);
+  }, [actif, secours, id]);
   return actif ? nombre : 0;
 }

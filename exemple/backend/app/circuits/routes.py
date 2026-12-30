@@ -189,7 +189,7 @@ async def chercher_decideurs(
             Compte.actif.is_(True),
             contient(normaliser(recherche), sans_accent(Compte.nom, Compte.email)),
         )
-        .order_by(sa.func.lower(sa.func.coalesce(sa.func.nullif(Compte.nom, ""), Compte.email)))
+        .order_by(sa.func.lower(Compte.appellation))
         .order_by(Compte.email)
     )
     total, comptes = await lire_page(session, voulues, nombre, page)
@@ -960,9 +960,9 @@ async def _nommer(
     if not voulus:
         return {}
     lus = await session.execute(
-        sa.select(Compte.id, Compte.nom, Compte.email).where(Compte.id.in_(voulus))
+        sa.select(Compte.id, Compte.appellation).where(Compte.id.in_(voulus))
     )
-    return {compte: nom or email for compte, nom, email in lus}
+    return dict(lus.all())
 
 
 async def _decrire(

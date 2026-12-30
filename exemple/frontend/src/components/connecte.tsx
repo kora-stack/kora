@@ -115,7 +115,7 @@ export function Connecte({ children }: { children: ReactNode }) {
         if (lue.compte === null) allerALaConnexion();
         else if (lue.manque === "protection") aller(COMPTE);
         // Une autre personne a pu se connecter dans cet onglet.
-        if (lue.compte) effacerLesBrouillons(lue.compte.email);
+        if (lue.compte) effacerLesBrouillons(lue.compte);
         setPanne(undefined);
         setSession(lue);
       } catch (erreur) {
@@ -196,6 +196,9 @@ export function Connecte({ children }: { children: ReactNode }) {
   const { compte } = session;
   return (
     <Contexte
+      // Une autre personne s'est connectée dans un autre onglet : la page repart à neuf, sans ce que la
+      // première y avait tapé.
+      key={compte.id}
       value={{
         compte,
         peut: (droit, suivi) =>
@@ -207,7 +210,7 @@ export function Connecte({ children }: { children: ReactNode }) {
         actualiser,
       }}
     >
-      {compte.droits.includes(VOIR_LES_ALERTES) && <BandeauDesAlertes compte={compte.email} />}
+      {compte.droits.includes(VOIR_LES_ALERTES) && <BandeauDesAlertes compte={compte} />}
       {secours && <BandeauDeSecours />}
       {children}
     </Contexte>

@@ -174,7 +174,7 @@ class Avis:
             titre = self._circuits[demande.module].titre
             auteur = personnes.get(demande.envoyee_par) if demande.envoyee_par else None
             nom = "un élément" if demande.module in caches else demande.nom
-            de = f", de {auteur.nom or auteur.email}" if auteur else ""
+            de = f", de {auteur.appellation}" if auteur else ""
             lignes[demande.id] = f"{titre} : {nom}{de}"
         return lignes
 

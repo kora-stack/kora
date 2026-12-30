@@ -9,6 +9,7 @@ import { Cases, Formulaire } from "@/components/ui/formulaire";
 import { useGeste } from "@/components/ui/geste";
 import type { EtatDuCompte, RoleADonner, Utilisateur as Personne } from "@/contrats/utilisateurs";
 import { COMPTE } from "@/lib/navigation";
+import { nomDe, sousLeNom } from "@/lib/personnes";
 
 const ETATS: Record<EtatDuCompte, string> = {
   invite: "Invitation en attente",
@@ -54,11 +55,11 @@ export function Utilisateur({
   const presentation = (
     <span className="flex min-w-0 flex-1 flex-col text-sm">
       <span className="font-medium wrap-anywhere">
-        {personne.nom || personne.email}
+        {nomDe(personne)}
         {moi && " (vous)"}
       </span>
-      {personne.nom && (
-        <span className="wrap-anywhere text-muted-foreground">{personne.email}</span>
+      {sousLeNom(personne) && (
+        <span className="wrap-anywhere text-muted-foreground">{sousLeNom(personne)}</span>
       )}
       <span className="wrap-anywhere text-muted-foreground">
         {personne.roles.map((role) => role.nom).join(", ")} · {ETATS[etat]}

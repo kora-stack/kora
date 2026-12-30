@@ -209,6 +209,7 @@ def _presenter(
     return SessionCourante(
         manque=CeQuiManque.protection if exigee and not active else CeQuiManque.rien,
         compte=MonCompte(
+            id=compte.id,
             email=compte.email,
             nom=compte.nom,
             roles=[droits.nom(role) for role in compte.roles],

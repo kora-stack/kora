@@ -13,6 +13,7 @@ import type {
   SignatureDeCle,
 } from "@/contrats/cles_d_acces";
 import { ErreurApi } from "@/lib/api";
+import { nomDe } from "@/lib/personnes";
 
 /** Pourquoi les clés ne peuvent pas servir ici, dit à la personne. */
 const OBSTACLES = {
@@ -68,7 +69,7 @@ export async function creerLaCle(aCreer: CleACreer, nom: string): Promise<Creati
         user: {
           id: enOctets(aCreer.personne),
           name: aCreer.email,
-          displayName: aCreer.nom || aCreer.email,
+          displayName: nomDe(aCreer),
         },
         pubKeyCredParams: aCreer.algorithmes.map((alg) => ({ type: "public-key", alg })),
         excludeCredentials: aCreer.deja.map(designer),

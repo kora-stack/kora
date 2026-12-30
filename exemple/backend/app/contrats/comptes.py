@@ -48,6 +48,10 @@ class MonCompte(Forme):
     model_config = ConfigDict(
         extra='forbid',
     )
+    id: UUID
+    """
+    Son compte. Il ne change jamais, au contraire de l'adresse : c'est sous lui que la page range ce qu'elle garde dans le navigateur.
+    """
     email: str
     nom: str
     roles: list[str]

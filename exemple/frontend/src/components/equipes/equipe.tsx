@@ -12,6 +12,7 @@ import { Champ, Formulaire } from "@/components/ui/formulaire";
 import { useGeste } from "@/components/ui/geste";
 import type { Equipe, Membre } from "@/contrats/equipes";
 import { envoyer } from "@/lib/api";
+import { nomDe, sousLeNom } from "@/lib/personnes";
 import { ecrirePlace, HABITUEL } from "@/lib/place";
 
 /** Longueur d'un nom d'équipe, la même que dans l'API. */
@@ -99,8 +100,8 @@ export function FenetreDeLEquipe({ equipe, fermer }: { equipe: Equipe; fermer: (
           adresse={`${adresse}/candidats`}
           droit="equipes.gerer"
           titre="Équipes"
-          nommer={(membre) => membre.nom || membre.email}
-          preciser={(membre) => membre.nom && membre.email}
+          nommer={nomDe}
+          preciser={sousLeNom}
           required
         />
       </Formulaire>
@@ -152,16 +153,14 @@ export function FenetreDeLEquipe({ equipe, fermer }: { equipe: Equipe; fermer: (
  */
 function LigneDuMembre({ membre, retirer }: { membre: Membre; retirer: () => Promise<void> }) {
   const { faire, erreur, occupe } = useGeste();
-  const nom = membre.nom || membre.email;
+  const nom = nomDe(membre);
   return (
     <li className="flex flex-col gap-2 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="flex min-w-0 flex-1 flex-col wrap-anywhere">
           <span className="font-medium">{nom}</span>
           <span className="text-muted-foreground">
-            {[membre.nom && membre.email, !membre.actif && "compte désactivé"]
-              .filter(Boolean)
-              .join(" · ")}
+            {[sousLeNom(membre), !membre.actif && "compte désactivé"].filter(Boolean).join(" · ")}
           </span>
         </span>
         <Button

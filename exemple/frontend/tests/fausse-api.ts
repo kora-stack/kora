@@ -6,6 +6,7 @@ import type { Suivi } from "@/contrats/commun";
 import type { MonCompte as Compte, SessionCourante, Telephone } from "@/contrats/comptes";
 
 export const COMPTE: Compte = {
+  id: "019b6e00-0000-7000-8000-000000000001",
   email: "awa@exemple.ci",
   nom: "Awa",
   roles: ["Membre"],

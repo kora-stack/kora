@@ -41,7 +41,7 @@ TELEPHONE = CHOIX.pour_la_page().model_dump()
 
 
 def test_se_connecter_puis_se_deconnecter(scene: Scene, visite: TestClient) -> None:
-    scene.inscrire()
+    compte = scene.inscrire()
     assert visite.get("/api/session").json() == {
         "manque": "connexion",
         "compte": None,
@@ -57,6 +57,7 @@ def test_se_connecter_puis_se_deconnecter(scene: Scene, visite: TestClient) -> N
     assert reponse.json() == {
         "manque": "rien",
         "compte": {
+            "id": str(compte.id),
             "email": EMAIL,
             "nom": "awa",
             "roles": ["Membre"],

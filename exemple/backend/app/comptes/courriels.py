@@ -55,7 +55,7 @@ async def envoyer_un_lien(
     if not poste.est_ouvert(session, bouton=True):
         return False
     invitee = raison is Raison.INVITATION
-    qui = (auteur.nom or auteur.email) if auteur else ""
+    qui = auteur.appellation if auteur else ""
     pourquoi = raison.value.replace("{auteur}", qui)
     if raison is Raison.OUBLI:
         pourquoi += (

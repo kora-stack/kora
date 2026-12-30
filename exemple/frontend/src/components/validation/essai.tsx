@@ -7,6 +7,7 @@ import { Champ, Choix, Formulaire } from "@/components/ui/formulaire";
 import type { CircuitDuModule, EtapeEssayee, Personne, Tranche } from "@/contrats/validation";
 import { envoyer } from "@/lib/api";
 import { lireSaisie } from "@/lib/champs";
+import { nomDe, sousLeNom } from "@/lib/personnes";
 import { enumerer, situerLeRefus } from "@/lib/validation";
 
 /**
@@ -86,8 +87,8 @@ export function EssaiDuCircuit({
           libelle="Saisi par (vous, si rien n'est choisi)"
           adresse="/api/validation/decideurs"
           titre="Utilisateurs"
-          nommer={(personne) => personne.nom || personne.email}
-          preciser={(personne) => personne.nom && personne.email}
+          nommer={nomDe}
+          preciser={sousLeNom}
         />
       </Formulaire>
       <div role="status" className="text-sm empty:hidden">

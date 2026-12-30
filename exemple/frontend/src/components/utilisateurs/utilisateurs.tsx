@@ -17,6 +17,7 @@ import type {
   Utilisateur as Personne,
 } from "@/contrats/utilisateurs";
 import { envoyer, lire } from "@/lib/api";
+import { nomDe } from "@/lib/personnes";
 
 /** Fenêtre ouverte au-dessus de la liste. */
 type Ouverte =
@@ -173,7 +174,7 @@ export function Utilisateurs() {
       {ouverte?.genre === "lien" && <LienAEnvoyer lien={ouverte.lien} fermer={fermer} />}
       {ouverte?.genre === "desactivation" && (
         <Confirmation
-          titre={`Désactiver ${ouverte.personne.nom || ouverte.personne.email} ?`}
+          titre={`Désactiver ${nomDe(ouverte.personne)} ?`}
           bouton="Désactiver"
           confirmer={async () => {
             const adresse = `/api/utilisateurs/${ouverte.personne.id}/actif`;
@@ -189,7 +190,7 @@ export function Utilisateurs() {
       )}
       {ouverte?.genre === "depannage" && (
         <Confirmation
-          titre={`Téléphone perdu : dépanner ${ouverte.personne.nom || ouverte.personne.email} ?`}
+          titre={`Téléphone perdu : dépanner ${nomDe(ouverte.personne)} ?`}
           bouton="Dépanner"
           confirmer={async () => {
             const adresse = `/api/utilisateurs/${ouverte.personne.id}/depannage`;

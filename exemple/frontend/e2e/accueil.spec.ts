@@ -27,6 +27,7 @@ test.beforeEach(async ({ page }) => {
     manque: "rien",
     secours: false,
     compte: {
+      id: "019b6e00-0000-7000-8000-000000000001",
       email: "essai@essai.test",
       nom: "Personne d'essai",
       roles: ["Membre"],
@@ -142,6 +143,7 @@ test("le griot joue pendant l'attente, et reste immobile si on le demande", asyn
 
 test("changer de page ne fait pas attendre, même si l'API tarde", async ({ page }) => {
   const compte = {
+    id: "019b6e00-0000-7000-8000-000000000001",
     email: "essai@essai.test",
     nom: "Personne d'essai",
     roles: ["Administrateur"],

@@ -5,6 +5,7 @@
  * déjà reliée le reste quand l'application tombe : c'est là que l'alerte sert le plus.
  */
 import type { AccesAuDirect } from "@/contrats/alertes";
+import type { MonCompte } from "@/contrats/comptes";
 import { ErreurApi, lireEnSilence } from "@/lib/api";
 
 /** Droit de les voir. L'administrateur l'a seul au départ. */
@@ -22,9 +23,12 @@ export interface AlerteDuServeur {
   depuis: string;
 }
 
+/** De qui sont les alertes masquées. */
+type Personne = Pick<MonCompte, "id" | "email">;
+
 /** Adresse de la connexion, sur le même serveur que la page. Elle est écrite aussi dans le wrapper. */
 const CHEMIN = "/_kora/direct";
-/** Où l'onglet garde les clés des alertes masquées. */
+/** Où l'onglet garde les alertes masquées : le compte de la personne, puis leurs clés. */
 const MASQUEES = "kora:alertes-masquees";
 const AUCUNE: readonly AlerteDuServeur[] = [];
 
@@ -138,15 +142,33 @@ export function ecouterLesAlertes(prevenir: () => void): () => void {
 export const lesAlertes = (): readonly AlerteDuServeur[] => enCours;
 
 /**
+ * Garde les clés des alertes masquées.
+ *
+ * @param id - Compte de la personne.
+ * @param cles - Les clés.
+ */
+function garderLesMasquees(id: string, cles: readonly string[]) {
+  try {
+    window.sessionStorage.setItem(MASQUEES, [id, ...cles].join(" "));
+  } catch {
+    // Mémoire interdite ou pleine : le bandeau reviendra à la page suivante.
+  }
+}
+
+/**
  * Relit les alertes que la personne a masquées dans cet onglet.
  *
- * @param compte - Son adresse e-mail. Ce qu'une autre a masqué avant elle ne compte pas.
+ * Avant l'alpha.4, elles se rangeaient sous son adresse. Elles sont reprises une fois : son compte la
+ * remplace.
+ *
+ * @param compte - La personne connectée. Ce qu'une autre a masqué avant elle ne compte pas.
  * @returns Leurs clés. Vide si le navigateur interdit cette mémoire.
  */
-export function alertesMasquees(compte: string): string[] {
+export function alertesMasquees({ id, email }: Personne): string[] {
   try {
     const [qui, ...cles] = (window.sessionStorage.getItem(MASQUEES) ?? "").split(" ");
-    return qui === compte ? cles : [];
+    if (qui === email) garderLesMasquees(id, cles);
+    return qui === id || qui === email ? cles : [];
   } catch {
     return [];
   }
@@ -155,14 +177,12 @@ export function alertesMasquees(compte: string): string[] {
 /**
  * Masque des alertes dans cet onglet, tant qu'elles ne changent pas.
  *
- * @param compte - Adresse e-mail de la personne.
+ * @param compte - La personne.
  * @param alertes - Celles qu'elle a lues.
  */
-export function masquerLesAlertes(compte: string, alertes: readonly AlerteDuServeur[]) {
-  try {
-    const garde = [compte, ...alertes.map(({ cle }) => cle)].join(" ");
-    window.sessionStorage.setItem(MASQUEES, garde);
-  } catch {
-    // Mémoire interdite ou pleine : le bandeau reviendra à la page suivante.
-  }
+export function masquerLesAlertes({ id }: Personne, alertes: readonly AlerteDuServeur[]) {
+  garderLesMasquees(
+    id,
+    alertes.map(({ cle }) => cle),
+  );
 }

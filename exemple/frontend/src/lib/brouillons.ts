@@ -5,12 +5,14 @@
  * l'onglet. Une page se sert plutôt de `useBrouillon` (src/components/brouillon.tsx).
  */
 
+import type { MonCompte } from "@/contrats/comptes";
+
 /** Début du nom de chaque brouillon dans la mémoire de l'onglet. */
 const PREFIXE = "kora:brouillon:";
 
 /** Une saisie inachevée. */
 export interface Saisie<Element = unknown> {
-  /** Adresse e-mail de qui l'a tapée : personne d'autre ne la retrouve. */
+  /** Compte de qui l'a tapée : personne d'autre ne la retrouve. */
   personne: string;
   /** Les champs remplis et les cases cochées, avec leur nom. */
   valeurs: [nom: string, valeur: string][];
@@ -41,7 +43,7 @@ function avecMemoire<Resultat>(geste: (memoire: Storage) => Resultat): Resultat 
  *
  * @typeParam Element - Ce que la personne modifiait.
  * @param nom - Nom du brouillon.
- * @param personne - Adresse e-mail de la personne connectée.
+ * @param personne - Compte de la personne connectée.
  * @returns La saisie, ou `undefined` s'il n'y en a pas à elle.
  */
 export function lireBrouillon<Element>(nom: string, personne: string): Saisie<Element> | undefined {
@@ -65,26 +67,43 @@ export function garderBrouillon(nom: string, saisie: Saisie) {
 }
 
 /**
- * Efface un brouillon.
+ * Retire un brouillon de la mémoire, quelle que soit la personne.
  *
  * @param nom - Nom du brouillon.
  */
-export function effacerBrouillon(nom: string) {
+function retirer(nom: string) {
   avecMemoire((memoire) => {
     memoire.removeItem(PREFIXE + nom);
   });
 }
 
 /**
+ * Efface le brouillon d'une personne. Celui d'une autre reste : un envoi peut finir après que la
+ * suivante a commencé sa saisie.
+ *
+ * @param nom - Nom du brouillon.
+ * @param personne - Compte de qui l'a tapé.
+ */
+export function effacerBrouillon(nom: string, personne: string) {
+  if (lireBrouillon(nom, personne)) retirer(nom);
+}
+
+/**
  * Efface les brouillons de l'onglet, pour que la personne suivante n'y lise rien.
  *
- * @param saufDe - Adresse e-mail de qui les siens restent. Absente : tous s'effacent.
+ * Un brouillon d'avant l'alpha.4 porte l'adresse de la personne, et non son compte. S'il est à elle, il
+ * est repris : son compte y remplace l'adresse, qui ne sert donc qu'une fois.
+ *
+ * @param saufDe - La personne connectée, dont les brouillons restent. Absente : tous s'effacent.
  */
-export function effacerLesBrouillons(saufDe?: string) {
+export function effacerLesBrouillons(saufDe?: Pick<MonCompte, "id" | "email">) {
   const noms = avecMemoire((memoire) =>
     Object.keys(memoire).filter((nom) => nom.startsWith(PREFIXE)),
   );
   for (const nom of (noms ?? []).map((entier) => entier.slice(PREFIXE.length))) {
-    if (saufDe === undefined || !lireBrouillon(nom, saufDe)) effacerBrouillon(nom);
+    if (saufDe && lireBrouillon(nom, saufDe.id)) continue;
+    const ancien = saufDe && lireBrouillon(nom, saufDe.email);
+    if (ancien) garderBrouillon(nom, { ...ancien, personne: saufDe.id });
+    else retirer(nom);
   }
 }

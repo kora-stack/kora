@@ -834,7 +834,7 @@ async def _deja_decidee(session: AsyncSession, demande: Demande) -> ProblemeErro
     """
     derniere = (
         await session.execute(
-            sa.select(Decision.geste, Compte.nom, Compte.email)
+            sa.select(Decision.geste, Compte.appellation)
             .outerjoin(Compte, Compte.id == Decision.par)
             .where(Decision.demande_id == demande.id)
             .order_by(Decision.le.desc())
@@ -843,8 +843,8 @@ async def _deja_decidee(session: AsyncSession, demande: Demande) -> ProblemeErro
     ).one_or_none()
     if derniere is None:
         return ProblemeError(409, "Cette demande n'en est pas là.")
-    geste, nom, email = derniere
-    return ProblemeError(409, f"{nom or email or 'Une autre personne'} {_DEJA[geste]}.")
+    geste, nom = derniere
+    return ProblemeError(409, f"{nom or 'Une autre personne'} {_DEJA[geste]}.")
 
 
 async def _ecrire(

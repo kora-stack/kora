@@ -251,7 +251,7 @@ async def lister(
         sa.select(Compte)
         .where(contient(recherche, sans_accent(Compte.nom, Compte.email)))
         # Une personne invitée n'a pas encore de nom : son adresse la range.
-        .order_by(sa.func.lower(sa.func.coalesce(sa.func.nullif(Compte.nom, ""), Compte.email)))
+        .order_by(sa.func.lower(Compte.appellation))
         .order_by(Compte.email)
     )
     return await lire_page(session, comptes, nombre, page)

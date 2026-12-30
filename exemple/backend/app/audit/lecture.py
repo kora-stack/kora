@@ -162,7 +162,7 @@ async def lister_les_personnes(
         total=total,
         pages=compter_les_pages(total, PAR_PAGE),
         elements=[
-            PersonneDuJournal(id=compte.id, nom=compte.nom or compte.email, email=compte.email)
+            PersonneDuJournal(id=compte.id, nom=compte.appellation, email=compte.email)
             for compte in comptes
         ],
     )
@@ -402,10 +402,8 @@ async def _nommer_des_comptes(session: AsyncSession, ids: Collection[UUID]) -> d
     Returns:
         Les noms, par identifiant. Un compte disparu n'y est pas.
     """
-    lus = await session.execute(
-        sa.select(Compte.id, Compte.nom, Compte.email).where(Compte.id.in_(ids))
-    )
-    return {id: nom or email for id, nom, email in lus}
+    lus = await session.execute(sa.select(Compte.id, Compte.appellation).where(Compte.id.in_(ids)))
+    return dict(lus.all())
 
 
 def identifiant(valeur: object) -> UUID | None:

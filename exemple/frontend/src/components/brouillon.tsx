@@ -27,7 +27,7 @@ export function useBrouillon<Element>(
   nom: string,
   element?: Element,
 ): { brouillon: Brouillon; depart: Element | undefined; effacer: () => void } {
-  const personne = usePersonne().compte.email;
+  const personne = usePersonne().compte.id;
   const [retrouvee, setRetrouvee] = useState<Saisie<Element> | undefined>(() =>
     lireBrouillon<Element>(nom, personne),
   );
@@ -35,7 +35,7 @@ export function useBrouillon<Element>(
 
   /** Efface la saisie gardée. */
   function effacer() {
-    effacerBrouillon(nom);
+    effacerBrouillon(nom, personne);
   }
 
   return {

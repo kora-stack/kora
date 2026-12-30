@@ -229,7 +229,7 @@ def _par_nom(*conditions: sa.ColumnElement[bool]) -> sa.Select[Compte]:
     Returns:
         La requête. L'adresse remplace le nom de qui n'en a pas, et départage deux homonymes.
     """
-    qui = sa.func.lower(sa.func.coalesce(sa.func.nullif(Compte.nom, ""), Compte.email))
+    qui = sa.func.lower(Compte.appellation)
     return sa.select(Compte).where(*conditions).order_by(qui, Compte.email)
 
 

@@ -281,9 +281,15 @@ components:
       description: Le compte connecté.
       type: object
       required:
-        [email, nom, roles, droits, limites, double_active, double_obligatoire, codes_restants]
+        [id, email, nom, roles, droits, limites, double_active, double_obligatoire, codes_restants]
       additionalProperties: false
       properties:
+        id:
+          description: >-
+            Son compte. Il ne change jamais, au contraire de l'adresse : c'est sous lui que la page
+            range ce qu'elle garde dans le navigateur.
+          type: string
+          format: uuid
         email: { type: string }
         nom: { type: string }
         roles:

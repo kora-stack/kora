@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
+import type { MonCompte } from "@/contrats/comptes";
 import {
   type AlerteDuServeur,
   alertesMasquees,
@@ -23,10 +24,10 @@ const enHeureLocale = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", tim
  * Une alerte masquée revient si elle change, comme quand un second client a rempli sa place.
  *
  * @param props - Propriétés du composant.
- * @param props.compte - Adresse e-mail de la personne connectée.
+ * @param props.compte - La personne connectée.
  * @returns Le bandeau, ou rien si tout va bien.
  */
-export function BandeauDesAlertes({ compte }: { compte: string }) {
+export function BandeauDesAlertes({ compte }: { compte: MonCompte }) {
   const alertes = useSyncExternalStore(ecouterLesAlertes, lesAlertes, () => AUCUNE);
   const [masquees, setMasquees] = useState(() => alertesMasquees(compte));
   const cadre = useRef<HTMLDivElement>(null);

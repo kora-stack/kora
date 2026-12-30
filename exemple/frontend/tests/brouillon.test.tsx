@@ -178,7 +178,7 @@ describe("useBrouillon", () => {
     quitter();
     essai.reponses["GET /api/session"] = json({
       ...CONNECTEE,
-      compte: { ...COMPTE, email: "issa@exemple.ci" },
+      compte: { ...COMPTE, id: "019b6e00-0000-7000-8000-000000000002", email: "issa@exemple.ci" },
     });
     await ouvrir();
     expect(annoncee()).toBe(false);

@@ -6,6 +6,7 @@ from typing import cast
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import (
     Mapped,
     column_property,
@@ -103,6 +104,36 @@ class Compte(DuClient, Modele):
         ),
         expire_on_flush=False,
     )
+
+    @hybrid_property
+    def appellation(self) -> str:
+        """Nomme la personne, là où un nom doit se montrer.
+
+        À lire au lieu de « nom », vide pour une personne invitée qui n'est pas encore venue. Dans
+        une requête, « Compte.appellation » donne la même chose : à choisir, à trier ou à grouper.
+        Les pages suivent la même règle, avec « nomDe » (frontend/src/lib/personnes.ts).
+
+        Returns:
+            Son nom, sinon ce qui l'identifie : son adresse. Jamais vide.
+
+        Example:
+            Les noms de comptes, dans l'ordre alphabétique::
+
+                sa.select(Compte.appellation).order_by(sa.func.lower(Compte.appellation))
+        """
+        return self.nom or self.email
+
+    @appellation.inplace.expression
+    @classmethod
+    def _appellation_en_sql(cls) -> sa.ColumnElement[str]:
+        """Écrit la même règle pour PostgreSQL.
+
+        Returns:
+            L'expression. Nulle pour un compte absent d'une jointure externe.
+        """
+        # '' écrit en toutes lettres : un paramètre serait neuf à chaque lecture, et PostgreSQL ne
+        # verrait plus la même expression dans « select » et dans « group by ».
+        return sa.func.coalesce(sa.func.nullif(cls.nom, sa.literal_column("''")), cls.email)
 
     # Vrai pour un compte lu dans une copie de secours, qui ne porte pas le secret. Sans
     # annotation : SQLAlchemy y verrait une colonne.

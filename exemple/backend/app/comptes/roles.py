@@ -282,8 +282,11 @@ async def _grouper(session: AsyncSession) -> list[tuple[list[str], int, list[str
         Pour chaque sorte : les clés des rôles, combien de comptes actifs les ont, et
         NOMS_MONTRES de leurs noms au plus. L'adresse remplace un nom vide.
     """
-    qui = sa.func.coalesce(sa.func.nullif(Compte.nom, ""), Compte.email)
-    un = sa.select(Compte.roles.label("roles"), qui.label("nom")).where(Compte.actif).subquery("un")
+    un = (
+        sa.select(Compte.roles.label("roles"), Compte.appellation.label("nom"))
+        .where(Compte.actif)
+        .subquery("un")
+    )
     noms = sa.func.array_agg(
         aggregate_order_by(un.c.nom, sa.func.lower(un.c.nom)), type_=ARRAY(sa.Text)
     )

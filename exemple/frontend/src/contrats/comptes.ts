@@ -40,6 +40,10 @@ export type Telephone = {
  * Le compte connecté.
  */
 export type MonCompte = {
+    /**
+     * Son compte. Il ne change jamais, au contraire de l'adresse : c'est sous lui que la page range ce qu'elle garde dans le navigateur.
+     */
+    id: string;
     email: string;
     nom: string;
     /**

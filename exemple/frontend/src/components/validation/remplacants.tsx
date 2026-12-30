@@ -18,6 +18,7 @@ import type {
 } from "@/contrats/validation";
 import { envoyer } from "@/lib/api";
 import { debutDuJour, lireSaisie } from "@/lib/champs";
+import { nomDe, sousLeNom } from "@/lib/personnes";
 import { DEMANDES_CHANGEES, raconterLesJours } from "@/lib/validation";
 
 const ADRESSE = "/api/validation/remplacements";
@@ -193,8 +194,8 @@ function FenetreDuRemplacement({
       libelle={libelle}
       adresse="/api/validation/decideurs"
       titre="Utilisateurs"
-      nommer={(trouvee) => trouvee.nom || trouvee.email}
-      preciser={(trouvee) => trouvee.nom && trouvee.email}
+      nommer={nomDe}
+      preciser={sousLeNom}
       required
     />
   );

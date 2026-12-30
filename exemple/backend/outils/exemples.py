@@ -142,12 +142,15 @@ class Tirage:
         jour: Le jour autour duquel sont les dates.
         nombre: Combien d'éléments vont suivre. Leurs dates avancent sur trois mois, jusqu'à ce
             jour : le dernier ajouté est aussi le plus récent.
+        deja: Combien d'exemples le module a déjà. Reprise en chemin, la commande tire ainsi une
+            autre suite : la même redonnerait des couples déjà pris, comme un salarié et sa salle.
     """
 
     module: str
     element: str
     jour: datetime.date
     nombre: int = 40
+    deja: int = 0
     _hasard: random.Random = field(init=False, repr=False)
     _somme: int = field(init=False, repr=False, default=0)
     _personnes: list[str] = field(init=False, repr=False, default_factory=list[str])
@@ -155,7 +158,8 @@ class Tirage:
     def __post_init__(self) -> None:
         """Prépare la suite des valeurs."""
         # Rien de secret ici : la suite doit au contraire être la même chaque fois.
-        self._hasard = random.Random(self.module)  # noqa: S311
+        suite = f"{self.module}.{self.deja}" if self.deja else self.module
+        self._hasard = random.Random(suite)  # noqa: S311
 
     def element_numero(
         self,
@@ -284,6 +288,8 @@ class Tirage:
         if champ.facultatif and (vide or (champ.cible and not cles)):
             return None
         hasard, dit = self._hasard, simplifier(champ.libelle)
+        if champ.unique and champ.cible:
+            return self._lien_unique(champ, rang, cles)
         if champ.minimum or champ.maximum:
             return self._entre_les_bornes(champ, dit, rang)
         if champ.unique:
@@ -315,6 +321,22 @@ class Tirage:
                 return "\n".join(hasard.sample(PHRASES, 2))
             case _:
                 return self._texte(champ, dit, rang, personne, debut.year)
+
+    def _lien_unique(self, champ: Champ, rang: int, cles: Sequence[str]) -> str | None:
+        """Choisit ce que nul autre élément ne désigne : un salarié n'a qu'une fiche.
+
+        Args:
+            champ: Le lien, marqué « unique ».
+            rang: Numéro de l'élément.
+            cles: Ce qu'il peut désigner.
+
+        Returns:
+            Un identifiant, le suivant à chaque élément. Quand tous ont servi, None si le champ est
+            facultatif ; sinon l'un d'eux, que l'API refuse.
+        """
+        if not cles or (champ.facultatif and rang > len(cles)):
+            return None
+        return cles[(rang - 1) % len(cles)]
 
     def _unique(
         self, champ: Champ, dit: str, rang: int, personne: str, debut: datetime.date

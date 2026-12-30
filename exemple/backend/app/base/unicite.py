@@ -14,11 +14,18 @@ Example:
         rendre_unique("livres", "code")
 
         code: Mapped[str] = mapped_column(info=unique("Code"))
+
+    À plusieurs colonnes, c'est la table qui le dit : une salle peut revenir, une heure aussi, mais
+    pas les deux ensemble::
+
+        rendre_unique("seances", "salle", "debut")
+
+        __table_args__ = ensembles(Ensemble(("salle", "debut"), "Cette salle est déjà prise."))
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import sqlalchemy as sa
 from sqlalchemy.exc import SQLAlchemyError
@@ -33,6 +40,9 @@ _LIBELLE = "kora.unique"
 
 _CHIFFRES = "kora.chiffres"
 """Clé où une colonne dit que seuls ses chiffres comptent."""
+
+_ENSEMBLES = "kora.ensembles"
+"""Clé où une table garde ses « Ensemble »."""
 
 _DOUBLON = "23505"
 """Code de PostgreSQL pour une valeur déjà prise."""
@@ -51,21 +61,40 @@ class DejaPrisError(Exception):
     Attributes:
         table: Table du champ.
         champ: Nom du champ dans le contrat.
-        libelle: Son nom à l'écran.
+        phrase: Ce que la page montre sous le champ.
     """
 
-    def __init__(self, table: str, champ: str, libelle: str) -> None:
+    def __init__(self, table: str, champ: str, detail: str, phrase: str) -> None:
         """Prépare le refus.
 
         Args:
             table: Table du champ.
             champ: Nom du champ dans le contrat.
-            libelle: Son nom à l'écran.
+            detail: Ce que dit l'erreur hors de la page du champ : elle le nomme.
+            phrase: Ce que la page montre sous le champ.
         """
-        super().__init__(f"« {libelle} » : un autre élément a déjà cette valeur.")
+        super().__init__(detail)
         self.table = table
         self.champ = champ
-        self.libelle = libelle
+        self.phrase = phrase
+
+
+@dataclass(frozen=True, slots=True)
+class Ensemble:
+    """Des champs dont les valeurs ne reviennent jamais toutes ensemble.
+
+    Ne crée pas la règle : c'est « rendre_unique », dans une migration (app/base/tables.py).
+
+    Attributes:
+        champs: Leurs noms. La phrase se montre sous le dernier.
+        phrase: Ce qu'elle dit. Pas quel élément les a déjà : la personne n'a peut-être pas le droit
+            de le voir.
+        chiffres: Parmi eux, les téléphones, comme dans « rendre_unique ».
+    """
+
+    champs: tuple[str, ...]
+    phrase: str
+    chiffres: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +131,51 @@ def unique(libelle: str, *, chiffres: bool = False) -> dict[str, object]:
     return {_LIBELLE: libelle, _CHIFFRES: chiffres}
 
 
+def ensembles(*voulus: Ensemble) -> dict[str, Any]:
+    """Donne à un modèle les champs qui ne reviennent jamais tous ensemble, pour « __table_args__ ».
+
+    Args:
+        *voulus: Ces champs, un « Ensemble » par règle.
+
+    Returns:
+        Ce que SQLAlchemy garde avec la table.
+
+    Example:
+        ::
+
+            class LigneSeance(Jetable, Modele):
+                __tablename__ = "seances"
+                __table_args__ = ensembles(
+                    Ensemble(("salle", "debut"), "Cette salle a déjà une séance à cette heure.")
+                )
+    """
+    return {"info": {_ENSEMBLES: voulus}}
+
+
+def lire_les_ensembles(modele: type[Modele]) -> tuple[Ensemble, ...]:
+    """Donne les champs d'une table qui ne reviennent jamais tous ensemble.
+
+    Args:
+        modele: Modèle de la table.
+
+    Returns:
+        Un « Ensemble » par règle, dans l'ordre où le modèle les donne.
+    """
+    return _ensembles_de(cast("sa.Table", modele.__table__))
+
+
+def _ensembles_de(table: sa.Table) -> tuple[Ensemble, ...]:
+    """Lit ce que « ensembles » a laissé dans une table.
+
+    Args:
+        table: La table.
+
+    Returns:
+        Un « Ensemble » par règle. Aucun pour une table qui n'en a pas.
+    """
+    return table.info.get(_ENSEMBLES, ())
+
+
 def champs_uniques(modele: type[Modele]) -> list[str]:
     """Donne les champs d'une table qui ne reçoivent jamais deux fois la même valeur.
 
@@ -132,7 +206,11 @@ def refus_de_l_unicite(erreur: SQLAlchemyError) -> DejaPrisError | None:
     regle = getattr(origine, "constraint_name", None)
     for colonne in table.columns if table is not None else ():
         if _LIBELLE in colonne.info and index_unique(colonne.table.name, colonne.name) == regle:
-            return DejaPrisError(colonne.table.name, colonne.name, colonne.info[_LIBELLE])
+            detail = f"« {colonne.info[_LIBELLE]} » : un autre élément a déjà cette valeur."
+            return DejaPrisError(colonne.table.name, colonne.name, detail, PRIS)
+    for ensemble in _ensembles_de(table) if table is not None else ():
+        if table is not None and index_unique(table.name, *ensemble.champs) == regle:
+            return DejaPrisError(table.name, ensemble.champs[-1], ensemble.phrase, ensemble.phrase)
     return None
 
 
@@ -154,22 +232,69 @@ async def lire_les_prises(
     Returns:
         Une réponse par valeur.
     """
+    telephone = modele.__table__.columns[champ].info.get(_CHIFFRES, False)
+    seul = Ensemble((champ,), PRIS, frozenset({champ} if telephone else ()))
+    essais = await lire_les_ensembles_pris(session, modele, seul, [(v,) for v in valeurs])
+    return {valeur: prise for (valeur,), prise in essais.items()}
+
+
+async def lire_les_ensembles_pris(
+    session: AsyncSession,
+    modele: type[Modele],
+    ensemble: Ensemble,
+    valeurs: Collection[tuple[Any, ...]],
+) -> dict[tuple[Any, ...], Occupation]:
+    """Fait comme « lire_les_prises », pour des champs qui ne reviennent pas tous ensemble.
+
+    Args:
+        session: Session de la base.
+        modele: Modèle de la table.
+        ensemble: Ces champs.
+        valeurs: Leurs valeurs à essayer, dans l'ordre de « ensemble.champs ». Aucune n'est vide.
+
+    Returns:
+        Une réponse par groupe de valeurs.
+    """
     if not valeurs:
         return {}
-    colonne = modele.__table__.columns[champ]
     ecrites = [*dict.fromkeys(valeurs)]
-    donnees = sa.func.unnest(sa.bindparam("valeurs", ecrites, sa.ARRAY(colonne.type)))
+    colonnes = [modele.__table__.columns[champ] for champ in ensemble.champs]
+    donnees = sa.func.unnest(
+        *(
+            sa.bindparam(f"valeurs_{n}", [e[n] for e in ecrites], sa.ARRAY(colonne.type))
+            for n, colonne in enumerate(colonnes)
+        )
+    )
     # Le rang, et non la valeur : PostgreSQL rend « 12.50 » pour « 12.5 ».
-    rangees = donnees.table_valued(sa.column("valeur", colonne.type), with_ordinality="rang")
-    essai = rangees.render_derived()
-    chiffres = colonne.info.get(_CHIFFRES, False)
-    cle = _comparer(essai.c.valeur, chiffres=chiffres)
-    prise = sa.exists().where(_comparer(colonne, chiffres=chiffres) == cle)
+    recues = [sa.column(f"valeur_{n}", colonne.type) for n, colonne in enumerate(colonnes)]
+    essai = donnees.table_valued(*recues, with_ordinality="rang").render_derived()
+    cles = [
+        (_comparer(lue, chiffres=chiffres), _comparer(colonne, chiffres=chiffres))
+        for n, colonne in enumerate(colonnes)
+        for lue, chiffres in [(essai.c[f"valeur_{n}"], colonne.name in ensemble.chiffres)]
+    ]
+    prise = sa.exists().where(*(gardee == lue for lue, gardee in cles))
+    cle = _reunir([lue for lue, _ in cles])
     async with sans_limite(session):
         lues = await session.execute(
-            sa.select(essai.c.rang, sa.cast(cle, sa.Text).label("cle"), prise.label("prise"))
+            sa.select(essai.c.rang, cle.label("cle"), prise.label("prise"))
         )
         return {ecrites[rang - 1]: Occupation(lue, deja) for rang, lue, deja in lues}
+
+
+def _reunir(cles: Sequence[sa.ColumnElement[Any]]) -> sa.ColumnElement[str]:
+    """Écrit en un seul texte ce que la base compare de plusieurs champs.
+
+    Args:
+        cles: Ce qu'elle compare de chacun.
+
+    Returns:
+        Un texte : celui de la valeur s'il n'y en a qu'une. Sinon un tableau JSON, où les valeurs
+        restent séparées : « a, b » n'y vaut pas « a », puis « b ».
+    """
+    if len(cles) == 1:
+        return sa.cast(cles[0], sa.Text)
+    return sa.cast(sa.func.jsonb_build_array(*(sa.cast(cle, sa.Text) for cle in cles)), sa.Text)
 
 
 def _comparer(valeur: sa.ColumnElement[Any], *, chiffres: bool) -> sa.ColumnElement[Any]:

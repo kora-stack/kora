@@ -53,6 +53,23 @@ _CONTRAINTE = sa.text("""
     )
 """)
 
+_UNIQUES = sa.text("""
+    select c.relname::text as regle, colonnes.noms
+    from pg_index i
+    join pg_class c on c.oid = i.indexrelid
+    cross join lateral (
+        select array_agg(distinct a.attname::text) as noms
+        from pg_depend d
+        join pg_attribute a on a.attrelid = d.refobjid and a.attnum = d.refobjsubid
+        where d.classid = 'pg_class'::regclass and d.objid = i.indexrelid
+            and d.refclassid = 'pg_class'::regclass and d.refobjid = i.indrelid
+            and a.attname not in ('tenant_id', 'supprime_le')
+    ) colonnes
+    where i.indrelid = to_regclass(:table) and i.indisunique and :colonne = any(colonnes.noms)
+""")
+"""Règles d'unicité où entre une colonne, et leurs colonnes. PostgreSQL sait de quoi dépend un
+index, même par un calcul comme « lower(code) »."""
+
 
 def renommer_une_colonne(table: str, ancien: str, nouveau: str) -> None:
     """Renomme une colonne, et la suit partout où la base garde son nom.
@@ -108,11 +125,7 @@ def renommer_une_colonne(table: str, ancien: str, nouveau: str) -> None:
                 f"alter table {citer(table)} rename constraint {citer(f'{ancien}_{regle}')}"
                 f" to {citer(f'{nouveau}_{regle}')}"
             )
-    index_d_avant = index_unique(table, ancien)
-    if any(index["name"] == index_d_avant for index in sa.inspect(connexion).get_indexes(table)):
-        # Le refus de la base la nomme : l'application y retrouve le champ (app/base/unicite.py).
-        nom = citer(index_unique(table, nouveau))
-        op.execute(f"alter index {citer(index_d_avant)} rename to {nom}")
+    _suivre_les_uniques(table, ancien, nouveau)
     if reserve := _arguments(table, f"kora_reserver_{ancien}"):
         ne_plus_reserver(table, ancien)
         reserver(table, nouveau, droit=reserve[0])
@@ -120,6 +133,25 @@ def renommer_une_colonne(table: str, ancien: str, nouveau: str) -> None:
         renommer_le_numero(table, ancien, nouveau, numero[1])
     renommer_au_journal(table, ancien, nouveau)
     _suivre_dans_le_circuit(table, ancien, nouveau)
+
+
+def _suivre_les_uniques(table: str, ancien: str, nouveau: str) -> None:
+    """Garde leur nom aux règles qui la rendent unique, seule ou avec d'autres colonnes.
+
+    Le refus de la base les nomme : l'application y retrouve le champ (app/base/unicite.py).
+
+    Args:
+        table: Nom de la table, où la colonne a déjà son nouveau nom.
+        ancien: Nom de la colonne avant.
+        nouveau: Son nom maintenant.
+    """
+    regles = op.get_bind().execute(_UNIQUES, {"table": citer(table), "colonne": nouveau})
+    for regle, colonnes in regles.all():
+        avant = index_unique(table, *(ancien if c == nouveau else c for c in colonnes))
+        # Une règle écrite à la main garde le nom qu'on lui a donné.
+        if regle == avant:
+            apres = index_unique(table, *colonnes)
+            op.execute(f"alter index {citer(avant)} rename to {citer(apres)}")
 
 
 def _arguments(table: str, declencheur: str) -> list[str]:

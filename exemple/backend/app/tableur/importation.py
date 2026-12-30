@@ -23,7 +23,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.liens import ABSENT, INTERDIT, Designer, Lien
 from app.base.modeles import Modele
-from app.base.unicite import PRIS, champs_uniques, lire_les_prises
+from app.base.unicite import (
+    PRIS,
+    Occupation,
+    champs_uniques,
+    lire_les_ensembles,
+    lire_les_ensembles_pris,
+    lire_les_prises,
+)
 from app.contrats.commun import ControleDImport, RefusDImport
 from app.erreurs import dire_le_refus
 from app.forme import Forme, champs_caches, genres
@@ -52,6 +59,18 @@ CHOIX = "Choix"
 
 _ELEMENT = ""
 """Champ de la première feuille : ses lignes sont les éléments eux-mêmes."""
+
+
+def _finir(phrase: str) -> str:
+    """Termine une phrase écrite par l'équipe, pour qu'une autre la suive.
+
+    Args:
+        phrase: La phrase, avec ou sans son point.
+
+    Returns:
+        La même, avec un point s'il manquait.
+    """
+    return phrase if phrase.endswith((".", "!", "?", "…")) else f"{phrase}."
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,8 +145,8 @@ class Import[Saisie: Forme]:
         designer: « designer » de « depot.py », pour dire quels noms existent déjà. None ne dit
             rien.
         colonnes: Colonnes que l'import lit en plus de celles de l'export.
-        uniques: Modèle du module, s'il a des champs « unique » (app/base/unicite.py) : le contrôle
-            dit alors quelles valeurs sont déjà prises.
+        uniques: Modèle du module, s'il a des champs « unique » ou un « Ensemble »
+            (app/base/unicite.py) : le contrôle dit alors quelles valeurs sont déjà prises.
         tables: Les feuilles, calculées au démarrage.
     """
 
@@ -348,34 +367,79 @@ class Lot[Saisie: Forme]:
     async def comparer(self, session: AsyncSession) -> None:
         """Refuse une valeur unique qu'un élément enregistré a déjà, ou une ligne plus haut.
 
+        Des champs qui ne reviennent pas tous ensemble sont comparés de même.
+
         Après « controler » : c'est la valeur que le module gardera qui compte. La base échouerait
         aussi sur un nombre que le contrat refuse.
 
         Args:
             session: Session de la base.
         """
-        modele, table = self._import.uniques, self._import.tables[0]
-        uniques = set(champs_uniques(modele)) if modele else set[str]()
-        for entree in self._visibles[table.champ]:
-            if modele is None or entree.champ not in uniques:
-                continue
-            portees = [
-                (element, valeur)
-                for element in self._elements
-                if (valeur := _garder(element, entree.champ)) not in (None, "")
-            ]
-            essais = await lire_les_prises(
-                session, modele, entree.champ, [valeur for _, valeur in portees]
-            )
-            premieres: dict[str, int] = {}
-            for element, valeur in portees:
-                essai = essais[valeur]
-                premiere = premieres.setdefault(essai.cle, element.ligne.rang)
-                if essai.prise:
-                    self._situer(element, [entree.champ], PRIS)
-                elif premiere != element.ligne.rang:
-                    raison = f"La ligne {premiere} a déjà cette valeur."
-                    self._situer(element, [entree.champ], raison)
+        modele = self._import.uniques
+        if modele is None:
+            return
+        visibles = {entree.champ for entree in self._visibles[self._import.tables[0].champ]}
+        for champ in champs_uniques(modele):
+            if champ in visibles:
+                portees = self._portees([champ])
+                essais = await lire_les_prises(session, modele, champ, [v for _, (v,) in portees])
+                self._refuser_les_doubles(
+                    champ, PRIS, [(element, essais[v]) for element, (v,) in portees]
+                )
+        for ensemble in lire_les_ensembles(modele):
+            # Une colonne fermée à la personne : la base juge seule, sans rien dire de sa valeur.
+            if visibles.issuperset(ensemble.champs):
+                portees = self._portees(ensemble.champs)
+                pris = await lire_les_ensembles_pris(
+                    session, modele, ensemble, [valeurs for _, valeurs in portees]
+                )
+                self._refuser_les_doubles(
+                    ensemble.champs[-1],
+                    ensemble.phrase,
+                    [(element, pris[valeurs]) for element, valeurs in portees],
+                )
+
+    def _portees(self, champs: Sequence[str]) -> list[tuple[_Element[Saisie], tuple[object, ...]]]:
+        """Donne ce que chaque élément a dans des champs.
+
+        Args:
+            champs: Leurs noms.
+
+        Returns:
+            Chaque élément et ses valeurs, sauf s'il en manque une : rien n'est alors comparé.
+        """
+        toutes = (
+            (element, tuple(_garder(element, champ) for champ in champs))
+            for element in self._elements
+        )
+        return [
+            (element, valeurs)
+            for element, valeurs in toutes
+            if not any(valeur in (None, "") for valeur in valeurs)
+        ]
+
+    def _refuser_les_doubles(
+        self, champ: str, phrase: str, essais: Sequence[tuple[_Element[Saisie], Occupation]]
+    ) -> None:
+        """Refuse ce qu'un élément enregistré a déjà, ou une ligne plus haut.
+
+        Args:
+            champ: Celui sous lequel le refus se montre.
+            phrase: Ce qu'il dit.
+            essais: Chaque élément, et ce que ses valeurs valent aux yeux de la règle.
+        """
+        premieres: dict[str, int] = {}
+        for element, essai in essais:
+            premiere = premieres.setdefault(essai.cle, element.ligne.rang)
+            if essai.prise:
+                self._situer(element, [champ], phrase)
+            elif premiere != element.ligne.rang:
+                raison = (
+                    f"La ligne {premiere} a déjà cette valeur."
+                    if phrase == PRIS
+                    else f"{_finir(phrase)} Voyez la ligne {premiere}."
+                )
+                self._situer(element, [champ], raison)
 
     def dire(self) -> ControleDImport:
         """Donne le résultat du contrôle.

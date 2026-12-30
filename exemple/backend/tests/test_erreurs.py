@@ -8,6 +8,7 @@ from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -271,6 +272,33 @@ def test_le_journal_ne_recoit_pas_la_date_que_la_phrase_montre(
     assert "1987" not in suite.text
     assert caplog.text.count("vaccin : Cette date vient trop tôt après « Né le ».") == 2
     assert "1987" not in caplog.text
+
+
+def test_deux_refus_du_meme_champ_vont_tous_deux_au_journal(
+    api: FastAPI, client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    @api.post("/api/codes")
+    def coder() -> None:
+        """Refuse un code pour deux raisons.
+
+        Raises:
+            RequestValidationError: Trop court, et d'une autre forme.
+        """
+        lieu = {"loc": ("body", "code"), "input": "ab", "msg": ""}
+        raise RequestValidationError(
+            [
+                lieu | {"type": "string_too_short", "ctx": {"min_length": 3}},
+                lieu | {"type": "int_parsing"},
+            ]
+        )
+
+    with caplog.at_level(logging.WARNING, "app"):
+        recu = probleme(client.post("/api/codes").content)
+
+    assert recu.erreurs is not None
+    assert len({erreur.message for erreur in recu.erreurs}) == 2
+    for erreur in recu.erreurs:
+        assert f"body.code : {erreur.message}" in caplog.text
 
 
 def test_le_nom_d_un_champ_invente_ne_trompe_pas_le_journal(

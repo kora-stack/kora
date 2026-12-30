@@ -521,7 +521,8 @@ def _remplir_un_module(visite: Visite, module: ModuleAExemples, nombre: int, fai
                 f"« {champ.libelle} » n'a rien à désigner : remplissez d'abord « {champ.cible} »."
             )
             return
-    tirage = Tirage(module.identifiant, module.element, horloge.maintenant().date(), nombre)
+    aujourd_hui = horloge.maintenant().date()
+    tirage = Tirage(module.identifiant, module.element, aujourd_hui, nombre, len(elements))
     refuses = 0
     # Les exemples déjà là ont pris les premiers numéros.
     for rang in range(len(elements) + 1, nombre + 1):

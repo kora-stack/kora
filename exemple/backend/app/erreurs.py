@@ -35,7 +35,7 @@ from app.base import duree
 from app.base.connexion import ATTENTE, BaseIndisponibleError, TravailArreteError
 from app.base.evenements import SuiteRefuseeError
 from app.base.portees import HorsDePorteeError
-from app.base.unicite import PRIS, DejaPrisError
+from app.base.unicite import DejaPrisError
 from app.base.verrous import VerrouilleError
 from app.carnet import Carnet
 from app.contrats.commun import ErreurDeChamp, Probleme
@@ -401,7 +401,9 @@ async def _deja_pris(requete: Request, erreur: Exception) -> Response:
             title=_titre(409),
             status=409,
             detail=str(erreur),
-            erreurs=[ErreurDeChamp(champ=f"body.{erreur.champ}", message=PRIS)] if saisi else None,
+            erreurs=[ErreurDeChamp(champ=f"body.{erreur.champ}", message=erreur.phrase)]
+            if saisi
+            else None,
         )
     )
 
@@ -579,12 +581,16 @@ def _refuser_les_champs(
         Une réponse 422, dont « erreurs » liste les champs.
     """
     # La valeur reçue n'est pas écrite : ce peut être un mot de passe.
-    phrases = {champ.champ: champ.message for champ in champs} | dict(au_journal or {})
+    phrases = au_journal or {}
     journal.warning(
         "\n  ".join(
             [
                 f"✗ Données refusées sur {nommer(requete.scope)}",
-                *(f"{_lisible(champ)} : {_lisible(raison)}" for champ, raison in phrases.items()),
+                # Un champ peut être refusé pour deux raisons : la liste les garde toutes.
+                *(
+                    f"{_lisible(refus.champ)} : {_lisible(phrases.get(refus.champ, refus.message))}"
+                    for refus in champs
+                ),
             ]
         )
     )

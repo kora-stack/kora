@@ -79,6 +79,10 @@ UNIQUE = "x-unique"
 """Mot qu'un contrat ajoute à un champ où deux éléments n'ont jamais la même valeur : « x-unique:
 true ». Chaque exemple en reçoit alors une autre, sinon le second serait refusé."""
 
+UNIQUE_AVEC = "x-unique-avec"
+"""Mot qu'un contrat ajoute à un champ qui ne revient jamais avec les mêmes autres, comme
+« x-unique-avec: ["debut"] ». Chaque exemple en reçoit aussi un autre, si le champ en a assez."""
+
 MINIMUM, MAXIMUM = "x-minimum", "x-maximum"
 """Mots qu'un contrat ajoute à un nombre qui a des bornes, comme « x-minimum: "36.5" ». Le code du
 module les contrôle : un exemple en dehors serait refusé avant d'atteindre ce qu'il attaque."""
@@ -186,9 +190,11 @@ def exemple(contrat: str, forme: Any, dans: tuple[int, ...] = ()) -> Any:  # noq
     for cle in ("examples", "enum"):
         if forme.get(cle):
             return forme[cle][0]
+    # Un lien désigne un élément qui existe : « ordinaire » le remplace, et il ne s'invente pas.
+    change = (forme.get(UNIQUE) or forme.get(UNIQUE_AVEC)) and LIEN not in forme
     if MINIMUM in forme or MAXIMUM in forme:
-        return _entre_ses_bornes(forme, next(NUMEROS) if forme.get(UNIQUE) else 0)
-    if forme.get(UNIQUE):
+        return _entre_ses_bornes(forme, next(NUMEROS) if change else 0)
+    if change:
         return _differente(forme, next(NUMEROS))
     if "allOf" in forme:
         return _reunir(contrat, forme, dans)
@@ -259,6 +265,7 @@ def _differente(forme: Mapping[str, Any], numero: int) -> int | str:
     ecrits = {
         "date": jour,
         "date-time-local": f"{jour}T08:00",
+        "time-local": f"{numero // 60 % 24:02}:{numero % 60:02}",
         "decimal": f"{numero}.5",
         # Avec l'indicatif, il convient aussi à un champ qui a un autre pays.
         "telephone": f"+22507{numero:08}",

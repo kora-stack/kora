@@ -131,6 +131,21 @@ def test_les_lignes_ont_leurs_propres_valeurs() -> None:
     assert seul == suivi
 
 
+def test_une_commande_reprise_ne_redonne_pas_les_memes_couples() -> None:
+    champs = [Champ(nom, nom, "lien", cible=nom) for nom in ("salaries", "salles")]
+    liens = {nom: [f"{nom}-{n}" for n in range(40)] for nom in ("salaries", "salles")}
+    premiere, reprise, pareille = (
+        [tirage.element_numero(rang, champs, liens) for rang in range(1, 12)]
+        for tirage in (
+            Tirage("affectations", "une affectation", JOUR),
+            Tirage("affectations", "une affectation", JOUR, deja=29),
+            Tirage("affectations", "une affectation", JOUR, deja=29),
+        )
+    )
+    assert not [couple for couple in reprise if couple in premiere]
+    assert reprise == pareille
+
+
 def test_un_lien_qui_ne_se_repete_pas_ne_s_invente_qu_une_fois() -> None:
     acteur = Champ("acteur", "Acteur", "lien", cible="clients")
     lignes = Champ("x", "Rôles", "lignes", element="un rôle", champs=(acteur,), une_fois="acteur")

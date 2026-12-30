@@ -566,37 +566,43 @@ def ne_plus_reserver(table: str, colonne: str) -> None:
     op.execute(f"drop trigger {citer(f'kora_reserver_{colonne}')} on {citer(table)}")
 
 
-def index_unique(table: str, colonne: str) -> str:
+def index_unique(table: str, *colonnes: str) -> str:
     """Nomme la règle que « rendre_unique » crée.
 
     Args:
         table: Nom de la table.
-        colonne: Nom de la colonne.
+        *colonnes: Nom de la colonne, ou de chacune si la règle vaut pour toutes ensemble. Leur
+            ordre ne change rien.
 
     Returns:
-        « livres__code_unique ». Avec un seul trait entre les deux, le « livre_code » des « prets »
-        et le « code » des « prets_livre » auraient le même nom. PostgreSQL coupe un nom de plus de
-        63 caractères : le milieu est alors remplacé par une empreinte, pour la même raison.
+        « livres__code_unique », ou « seances__debut__salle_unique ». Avec un seul trait entre deux,
+        le « livre_code » des « prets » et le « code » des « prets_livre » auraient le même nom.
+        PostgreSQL coupe un nom de plus de 63 caractères : le milieu est alors remplacé par une
+        empreinte, pour la même raison.
     """
-    nom = f"{table}__{colonne}_unique"
+    nom = "__".join((table, *sorted(colonnes))) + "_unique"
     if len(nom) <= _NOM_AU_PLUS:
         return nom
     return f"{nom[:40]}_{hashlib.sha256(nom.encode()).hexdigest()[:12]}_unique"
 
 
-def rendre_unique(table: str, colonne: str, *, chiffres: bool = False) -> None:
+def rendre_unique(table: str, *colonnes: str, chiffres: bool | Collection[str] = False) -> None:
     """Interdit que deux éléments d'un client aient la même valeur, comme le code d'un livre.
 
+    Avec plusieurs colonnes, c'est l'ensemble qui ne revient pas : au cinéma, deux séances peuvent
+    avoir la même salle, ou la même heure, mais pas les deux.
+
     À appeler dans une migration, après « ajouter_une_corbeille » : un élément supprimé libère sa
-    valeur. Une valeur vide ne compte pas, et un texte se compare sans ses majuscules. Marquez aussi
-    la colonne du modèle avec « unique » (app/base/unicite.py), pour que la page dise pourquoi elle
-    refuse.
+    valeur. Une valeur vide ne compte pas, et un texte se compare sans ses majuscules. Pour une
+    colonne, marquez aussi celle du modèle avec « unique » ; pour plusieurs, donnez un « Ensemble »
+    au modèle (app/base/unicite.py). La page dit ainsi pourquoi elle refuse.
 
     Args:
         table: Nom de la table, qui a une corbeille.
-        colonne: Nom de la colonne : un texte court, un nombre ou une date.
+        *colonnes: Nom de la colonne, ou des colonnes : textes courts, nombres, dates, liens.
         chiffres: Vrai pour un téléphone : « 07 00 00 00 00 » et « 07.00.00.00.00 » sont alors le
-            même. Donnez la même chose à « unique ».
+            même. Parmi plusieurs colonnes, les noms de celles qui en sont un. Donnez la même chose
+            à « unique », ou à « Ensemble ».
 
     Raises:
         RuntimeError: Des éléments déjà enregistrés ont la même valeur. Rien n'est changé :
@@ -607,49 +613,69 @@ def rendre_unique(table: str, colonne: str, *, chiffres: bool = False) -> None:
 
             def upgrade() -> None:
                 rendre_unique("livres", "code")
+                rendre_unique("seances", "salle", "debut")
 
 
             def downgrade() -> None:
+                ne_plus_rendre_unique("seances", "salle", "debut")
                 ne_plus_rendre_unique("livres", "code")
     """
-    genre = op.get_bind().scalar(_GENRE, {"table": citer(table), "colonne": colonne})
-    compare = f"lower({citer(colonne)})" if genre in _TEXTES else citer(colonne)
-    if chiffres:
-        compare = f"regexp_replace({citer(colonne)}, '[ .()+-]', '', 'g')"
+    telephones = (colonnes if chiffres else ()) if isinstance(chiffres, bool) else chiffres
+    compares = [_comparee(table, colonne, colonne in telephones) for colonne in colonnes]
+    pleines = " and ".join(f"{compare} is not null" for compare in compares)
     nom = citer(table)
     # PostgreSQL refuserait aussi, sans dire combien. Une migration voit tous les clients
     # (app/migrations/env.py).
     doubles = op.get_bind().scalar(
         sa.text(
             f"select count(*) from (select from {nom} where supprime_le is null "  # noqa: S608
-            f"and {compare} is not null group by tenant_id, {compare} having count(*) > 1) d"
+            f"and {pleines} group by tenant_id, {', '.join(compares)} having count(*) > 1) d"
         )
     )
     if doubles:
         combien = "1 valeur sert" if doubles == 1 else f"{doubles} valeurs servent"
+        seule = f"« {colonnes[0]} » ne peut pas devenir unique"
+        ensemble = f"{', '.join(colonnes)} ne peuvent pas devenir uniques ensemble"
         raise RuntimeError(
-            f"« {colonne} » ne peut pas devenir unique dans « {table} » : {combien} à plusieurs "
+            f"{seule if len(colonnes) == 1 else ensemble} dans « {table} » : {combien} à plusieurs "
             "éléments. Corrigez-les d'abord : voir « kora docs modules#une-valeur-unique »."
         )
     op.create_index(
-        index_unique(table, colonne),
+        index_unique(table, *colonnes),
         table,
-        ["tenant_id", sa.text(compare)],
+        ["tenant_id", *map(sa.text, compares)],
         unique=True,
         postgresql_where=sa.text("supprime_le is null"),
     )
 
 
-def ne_plus_rendre_unique(table: str, colonne: str) -> None:
+def _comparee(table: str, colonne: str, telephone: bool) -> str:
+    """Écrit ce qu'une valeur unique compare d'une colonne.
+
+    Args:
+        table: Nom de la table.
+        colonne: Nom de la colonne.
+        telephone: Vrai si seuls ses chiffres comptent.
+
+    Returns:
+        Un morceau de SQL : ses chiffres, son texte en minuscules, ou elle-même.
+    """
+    if telephone:
+        return f"regexp_replace({citer(colonne)}, '[ .()+-]', '', 'g')"
+    genre = op.get_bind().scalar(_GENRE, {"table": citer(table), "colonne": colonne})
+    return f"lower({citer(colonne)})" if genre in _TEXTES else citer(colonne)
+
+
+def ne_plus_rendre_unique(table: str, *colonnes: str) -> None:
     """Défait « rendre_unique » : deux éléments peuvent à nouveau avoir la même valeur.
 
     Inutile si la même migration retire la colonne ou la table : la règle part avec elle.
 
     Args:
         table: Nom de la table.
-        colonne: Nom de la colonne.
+        *colonnes: Les colonnes données à « rendre_unique ».
     """
-    op.drop_index(index_unique(table, colonne), table)
+    op.drop_index(index_unique(table, *colonnes), table)
 
 
 def chercher_dans(table: str, *colonnes: str, sans_signes: Collection[str] = ()) -> None:

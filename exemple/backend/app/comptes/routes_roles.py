@@ -3,15 +3,17 @@
 Elles lisent la demande et laissent « roles » décider.
 """
 
-from typing import Annotated
+from collections.abc import Mapping
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Request
 
 from app.base.client import SessionDuClient
-from app.base.portees import TOUTES, Portee
+from app.base.portees import TOUTES, Limites, Portee
 from app.comptes import administration, roles
 from app.comptes.acces import LesDroits, LesPolitiques, Moi, droit
 from app.comptes.administration import Auteur
+from app.comptes.departs import comparer_les_roles
 from app.comptes.droits import GERER_LES_ROLES
 from app.comptes.suivi import lire_le_suivi, montrer_les_limites
 from app.contrats.commun import Limite
@@ -23,6 +25,7 @@ from app.contrats.roles import (
     RoleCree,
     RoleDuClient,
     RoleModifie,
+    RolePropose,
     RoleSaisi,
     VersionDuRole,
 )
@@ -59,9 +62,22 @@ def _catalogue(requete: Request) -> Catalogue:
     return catalogue_de(requete.app)
 
 
+def _de_depart(requete: Request) -> Mapping[str, Limites]:
+    """Donne à une route les rôles que l'application donne au départ.
+
+    Args:
+        requete: La demande reçue.
+
+    Returns:
+        Les droits de chacun, par nom.
+    """
+    return cast("Mapping[str, Limites]", requete.app.state.roles_de_depart)
+
+
 # « function » : comme SessionDuClient, qui ne vit pas plus longtemps que la route.
 LAuteur = Annotated[Auteur, Depends(_auteur, scope="function")]
 LeCatalogue = Annotated[Catalogue, Depends(_catalogue)]
+DeDepart = Annotated[Mapping[str, Limites], Depends(_de_depart)]
 
 
 @routeur.get("/droits", operation_id="listerDroits", dependencies=[droit(GERER_LES_ROLES)])
@@ -100,19 +116,35 @@ async def lister_droits(
 
 
 @routeur.get("/roles", operation_id="listerRoles", dependencies=[droit(GERER_LES_ROLES)])
-async def lister_roles(session: SessionDuClient, moi: Moi, droits: LesDroits) -> list[RoleDuClient]:
+async def lister_roles(
+    session: SessionDuClient,
+    moi: Moi,
+    droits: LesDroits,
+    catalogue: LeCatalogue,
+    de_depart: DeDepart,
+) -> list[RoleDuClient]:
     """Liste les rôles du client.
 
     Args:
         session: Session de la base.
         moi: Session de la personne.
         droits: Droits des rôles du client.
+        catalogue: Droits déclarés par les modules.
+        de_depart: Les rôles que l'application donne au départ.
 
     Returns:
         Les rôles fournis, puis ceux que le client a créés, par ordre alphabétique.
     """
     nombres = await roles.compter(session)
     versions = {role.cle: role.version for role in droits.crees}
+    proposes = {
+        str(role_id): RolePropose(
+            droits=sorted(propose.droits),
+            limites=montrer_les_limites(propose.droits),
+            nouveau=propose.nouveau,
+        )
+        for role_id, propose in (await comparer_les_roles(session, catalogue, de_depart)).items()
+    }
     auteur = Auteur(session, moi.compte, droits)
     return [
         RoleDuClient(
@@ -124,6 +156,8 @@ async def lister_roles(session: SessionDuClient, moi: Moi, droits: LesDroits) ->
             comptes=nombres.get(cle, 0),
             modifiable=cle not in ROLES and auteur.domine([cle]),
             version=versions.get(cle, 0),
+            # Qui ne peut pas le modifier n'a rien à choisir, et n'apprend pas ses droits d'ici.
+            propose=proposes.get(cle) if auteur.domine([cle]) else None,
         )
         for cle in droits.cles()
     ]

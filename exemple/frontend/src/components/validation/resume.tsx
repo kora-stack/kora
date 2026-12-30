@@ -1,5 +1,35 @@
-import type { CircuitDuModule } from "@/contrats/validation";
-import { nommerLaTranche } from "@/lib/validation";
+import type { CircuitDuModule, Decideur, Tranche } from "@/contrats/validation";
+import { nommerLaTranche, raconterLEtape } from "@/lib/validation";
+
+/**
+ * Toutes les étapes d'un circuit, écrites en phrases : qui décide, et à quelles conditions.
+ *
+ * @param props - Propriétés du composant.
+ * @param props.circuit - Le circuit, qui nomme ses choix et ses documents.
+ * @param props.tranches - Ses parties : celles d'aujourd'hui, d'une version, ou d'une proposition.
+ * @param props.noms - Noms des rôles et des personnes qu'elles citent.
+ * @returns Une liste par partie.
+ */
+export function EtapesRacontees({
+  circuit,
+  tranches,
+  noms,
+}: {
+  circuit: Pick<CircuitDuModule, "choix" | "somme" | "documents">;
+  tranches: readonly Tranche[];
+  noms: readonly Decideur[];
+}) {
+  return tranches.map((tranche, place) => (
+    <div key={place}>
+      <p>{nommerLaTranche(circuit, tranches, place)}</p>
+      <ol className="list-decimal pl-5">
+        {tranche.etapes.map((etape, numero) => (
+          <li key={numero}>{raconterLEtape(etape, noms, circuit.documents)}</li>
+        ))}
+      </ol>
+    </div>
+  ));
+}
 
 /**
  * Résumé d'un circuit : une ligne par limite ou par choix, avec le nom de ses étapes.

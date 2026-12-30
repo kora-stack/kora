@@ -56,6 +56,25 @@ export type RoleDuClient = {
      * Numéro de sa dernière version. 0 pour un rôle fourni.
      */
     version: number;
+    /**
+     * Ce que l'application lui donnerait aujourd'hui, si le client l'acceptait. null si c'est déjà pareil, si elle ne propose rien pour lui, ou si vous ne pouvez pas le modifier.
+     */
+    propose: RolePropose | null;
+};
+
+export type RolePropose = {
+    /**
+     * Tous les droits proposés.
+     */
+    droits: Array<string>;
+    /**
+     * Ceux de ces droits qui ne vaudraient pas pour tous les éléments.
+     */
+    limites: Array<Limite>;
+    /**
+     * Vrai si ce rôle n'a jamais eu ces droits-là. Faux si le client les a eus, puis changés.
+     */
+    nouveau: boolean;
 };
 
 export type RoleSaisi = {

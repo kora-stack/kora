@@ -21,6 +21,7 @@ from app.base.recherche import contient, sans_accent
 from app.base.verrous import A_VALIDER, EN_PLACE
 from app.circuits import attente, blocages, demandes, essai, remplacants
 from app.circuits.circuit import Circuit, Circuits, reunir_les_circuits
+from app.circuits.departs import comparer_le_circuit
 from app.circuits.modeles import Decision, Demande, Remplacement, VersionDuCircuit
 from app.circuits.regles import Etape, Regles, Tranche, ecrire, lire, lire_les_etapes
 from app.comptes.acces import DroitManquantError, LesDroits, Moi, Peut, connecte
@@ -84,6 +85,21 @@ def _circuits(requete: Request) -> Circuits:
 LesCircuits = Annotated[Circuits, Depends(_circuits)]
 
 
+def _de_depart(requete: Request) -> Mapping[str, Regles]:
+    """Donne à une route les circuits que l'application règle au départ.
+
+    Args:
+        requete: La demande reçue.
+
+    Returns:
+        Les règles de chacun, par table de module. Les rôles y sont par leur nom.
+    """
+    return cast("Mapping[str, Regles]", requete.app.state.circuits_de_depart)
+
+
+DeDepart = Annotated[Mapping[str, Regles], Depends(_de_depart)]
+
+
 def _circuit(circuits: LesCircuits, module: str) -> Circuit:
     """Trouve le circuit que l'adresse désigne.
 
@@ -131,7 +147,11 @@ ARegler = Annotated[Circuit, Depends(_a_regler)]
 
 @routeur.get("/circuits", operation_id="listerLesCircuits", dependencies=[connecte()])
 async def lister_circuits(
-    session: SessionDuClient, circuits: LesCircuits, droits: LesDroits, peut: Peut
+    session: SessionDuClient,
+    circuits: LesCircuits,
+    droits: LesDroits,
+    peut: Peut,
+    de_depart: DeDepart,
 ) -> contrat.Circuits:
     """Donne les circuits que la personne a le droit de régler.
 
@@ -140,13 +160,16 @@ async def lister_circuits(
         circuits: Les circuits de l'application.
         droits: Droits des rôles du client.
         peut: Dit si la personne a un droit.
+        de_depart: Les circuits que l'application règle au départ.
 
     Returns:
         Les circuits, réglés ou non, et les rôles à y choisir.
     """
     siens = [circuit for circuit in circuits.values() if peut(circuit.regler)]
     return contrat.Circuits(
-        circuits=[await _decrire_le_circuit(session, circuit, droits) for circuit in siens],
+        circuits=[
+            await _decrire_le_circuit(session, circuit, droits, de_depart) for circuit in siens
+        ],
         roles=[contrat.Decideur(id=cle, nom=droits.nom(cle)) for cle in droits.cles() if siens],
     )
 
@@ -304,7 +327,11 @@ async def retirer_un_remplacant(
     "/circuits/{module}", operation_id="reglerCircuit", dependencies=[connecte(preuve=True)]
 )
 async def regler_circuit(
-    session: SessionDuClient, circuit: ARegler, droits: LesDroits, recu: contrat.CircuitSaisi
+    session: SessionDuClient,
+    circuit: ARegler,
+    droits: LesDroits,
+    de_depart: DeDepart,
+    recu: contrat.CircuitSaisi,
 ) -> contrat.CircuitDuModule:
     """Règle un circuit.
 
@@ -312,13 +339,14 @@ async def regler_circuit(
         session: Session de la base.
         circuit: Le circuit.
         droits: Droits des rôles du client.
+        de_depart: Les circuits que l'application règle au départ.
         recu: Ses étapes, et la version que la page montrait.
 
     Returns:
         Le circuit, tel qu'il vaut maintenant.
     """
     await demandes.regler(session, circuit, _lire(recu.tranches), depuis=recu.version)
-    return await _decrire_le_circuit(session, circuit, droits)
+    return await _decrire_le_circuit(session, circuit, droits, de_depart)
 
 
 @routeur.post("/circuits/{module}/essai", operation_id="essayerCircuit", dependencies=[connecte()])
@@ -882,7 +910,7 @@ async def _peut_envoyer(
 
 
 async def _decrire_le_circuit(
-    session: AsyncSession, circuit: Circuit, droits: Politique
+    session: AsyncSession, circuit: Circuit, droits: Politique, de_depart: Mapping[str, Regles]
 ) -> contrat.CircuitDuModule:
     """Met un circuit dans la forme du contrat.
 
@@ -890,6 +918,7 @@ async def _decrire_le_circuit(
         session: Session de la base.
         circuit: Le circuit.
         droits: Droits des rôles du client.
+        de_depart: Les circuits que l'application règle au départ.
 
     Returns:
         Ses règles en vigueur.
@@ -910,6 +939,35 @@ async def _decrire_le_circuit(
         version=version.numero if version else 0,
         tranches=_montrer(regles),
         noms=_nommer_les_decideurs(regles, droits, await _nommer(session, _cites(regles))),
+        propose=await _decrire_ce_qui_est_propose(session, circuit, droits, de_depart),
+    )
+
+
+async def _decrire_ce_qui_est_propose(
+    session: AsyncSession, circuit: Circuit, droits: Politique, de_depart: Mapping[str, Regles]
+) -> contrat.CircuitPropose | None:
+    """Met dans la forme du contrat les étapes que l'application propose pour un circuit.
+
+    Args:
+        session: Session de la base.
+        circuit: Le circuit.
+        droits: Droits des rôles du client.
+        de_depart: Les circuits que l'application règle au départ.
+
+    Returns:
+        Ces étapes, ou None si le circuit les suit déjà, ou si l'application ne propose rien.
+    """
+    voulues = de_depart.get(circuit.table)
+    if voulues is None:
+        return None
+    propose = await comparer_le_circuit(session, circuit.table, voulues)
+    if propose is None:
+        return None
+    return contrat.CircuitPropose(
+        tranches=_montrer(propose.regles),
+        noms=_nommer_les_decideurs(propose.regles, droits, {}),
+        nouveau=propose.nouveau,
+        absents=[*propose.absents],
     )
 
 

@@ -316,7 +316,7 @@ components:
           items: { $ref: "#/components/schemas/Decideur" }
     CircuitDuModule:
       type: object
-      required: [module, titre, champ, choix, somme, documents, version, tranches, noms]
+      required: [module, titre, champ, choix, somme, documents, version, tranches, noms, propose]
       additionalProperties: false
       properties:
         module:
@@ -353,6 +353,33 @@ components:
           description: Nom de chaque rôle et de chaque personne cités dans les étapes.
           type: array
           items: { $ref: "#/components/schemas/Decideur" }
+        propose:
+          description: >-
+            Les étapes que l'application donnerait aujourd'hui, si le client l'acceptait. null si
+            c'est déjà pareil, ou si elle ne propose rien pour ce module.
+          anyOf: [{ $ref: "#/components/schemas/CircuitPropose" }, { type: "null" }]
+    CircuitPropose:
+      type: object
+      required: [tranches, noms, nouveau, absents]
+      additionalProperties: false
+      properties:
+        tranches:
+          description: Vide si un rôle manque.
+          type: array
+          items: { $ref: "#/components/schemas/Tranche" }
+        noms:
+          description: Nom de chaque rôle cité dans ces étapes.
+          type: array
+          items: { $ref: "#/components/schemas/Decideur" }
+        nouveau:
+          description: >-
+            Vrai si ce circuit n'a jamais eu ces étapes-là. Faux si le client les a eues, puis
+            changées, ou si un rôle manque.
+          type: boolean
+        absents:
+          description: Rôles que ces étapes demandent, et que le client a supprimés.
+          type: array
+          items: { type: string }
     Choix:
       type: object
       required: [valeur, nom]

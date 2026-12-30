@@ -8,8 +8,8 @@ qui n'en a pas n'a donc été réglé ni par le client, ni par l'application.
 """
 
 import logging
-from collections.abc import Iterable, Mapping
-from dataclasses import replace
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, replace
 from typing import cast
 from uuid import UUID
 
@@ -27,6 +27,23 @@ from app.erreurs import ModifieEntreTempsError
 from app.saisie import SaisieRefuseeError
 
 journal = logging.getLogger("app")
+
+
+@dataclass(frozen=True, slots=True)
+class CircuitPropose:
+    """Les règles que l'application donnerait aujourd'hui à un circuit, si le client l'acceptait.
+
+    Attributes:
+        regles: Les règles, avec les clés de ses rôles. Vide s'il en manque un.
+        nouveau: Vrai si ce circuit n'a jamais eu ces règles-là chez ce client : une nouvelle
+            version de l'application les propose. Faux s'il les a eues : le client a choisi
+            autre chose.
+        absents: Noms des rôles cités que le client a supprimés : les règles ne conviennent pas.
+    """
+
+    regles: Regles
+    nouveau: bool
+    absents: tuple[str, ...] = ()
 
 
 async def poser_les_circuits(
@@ -94,6 +111,39 @@ async def poser_les_circuits(
     return poses
 
 
+async def comparer_le_circuit(
+    session: AsyncSession, table: str, voulues: Regles
+) -> CircuitPropose | None:
+    """Dit si un circuit n'a plus chez un client les règles que l'application propose.
+
+    Rien ne change ici : la page « Circuits » montre les deux, et la personne choisit.
+
+    Args:
+        session: Session de la base, ouverte sur le client.
+        table: La table du module.
+        voulues: Les règles de circuits.yaml. Les rôles y sont par leur nom.
+
+    Returns:
+        Ce que l'application propose, ou None si le circuit suit déjà ces règles.
+    """
+    cles = await _chercher_les_roles(session, _cites(voulues))
+    if absents := tuple(nom for nom in _cites(voulues) if nom not in cles):
+        return CircuitPropose(regles=(), nouveau=False, absents=absents)
+    regles = _avec_les_cles(voulues, cles)
+    rangees = ranger(regles)
+    gardees = await session.scalars(
+        sa.select(VersionDuCircuit.regles)
+        .where(VersionDuCircuit.module == table)
+        .order_by(VersionDuCircuit.numero.desc())
+    )
+    passees = [ranger(lire(version)) for version in gardees]
+    if passees and passees[0] == rangees:
+        return None
+    encore = {str(cle) for cle in await session.scalars(sa.select(Role.id))} | ROLES.keys()
+    deja_eues = any(_reviendrait_au_meme(passee, rangees, encore) for passee in passees)
+    return CircuitPropose(regles=regles, nouveau=not deja_eues)
+
+
 async def signaler_les_ecarts(session: AsyncSession, departs: Mapping[str, Regles]) -> None:
     """Écrit au journal les circuits dont les règles ne sont plus celles de circuits.yaml.
 
@@ -105,15 +155,23 @@ async def signaler_les_ecarts(session: AsyncSession, departs: Mapping[str, Regle
     """
     ecarts: list[str] = []
     for table, regles in departs.items():
-        version = await demandes.en_vigueur(session, table)
-        cles = await _chercher_les_roles(session, _cites(regles))
-        complet = len(cles) == len(_cites(regles))
-        if version is None or not complet or lire(version.regles) != _avec_les_cles(regles, cles):
-            ecarts.append(f"« {table} »")
+        propose = await comparer_le_circuit(session, table, regles)
+        if propose is None:
+            continue
+        if propose.absents:
+            # La page n'offre alors rien à reprendre : y renvoyer ferait chercher un bouton absent.
+            journal.warning(
+                "⚠ Ici, le circuit « %s » ne peut pas suivre circuits.yaml : il demande %s, "
+                "absent de la page « Rôles ».",
+                table,
+                ", ".join(f"« {nom} »" for nom in propose.absents),
+            )
+            continue
+        ecarts.append(f"« {table} »")
     if ecarts:
         journal.warning(
-            "⚠ Ici, un circuit ne suit pas circuits.yaml : %s. Réglez-le aussi dans la page "
-            "« Circuits », ou repartez d'une base neuve (docs/exploitation.md).",
+            "⚠ Ici, un circuit ne suit pas circuits.yaml : %s. Pour lui donner ces étapes : page "
+            "« Circuits », « Comparer ».",
             ", ".join(ecarts),
         )
 
@@ -137,6 +195,77 @@ async def _jamais_regles(session: AsyncSession, tables: Iterable[str]) -> list[s
         )
     )
     return [table for table in voulues if table not in regles]
+
+
+def ranger(regles: Regles) -> Regles:
+    """Met des règles dans un ordre qui ne dépend pas de qui les a écrites, pour les comparer.
+
+    La page renvoie les rôles dans l'ordre de ses cases, et le développeur les écrit dans le sien.
+    L'ordre des étapes compte, et celui des montants d'un même choix aussi : ils restent.
+
+    Args:
+        regles: Les règles.
+
+    Returns:
+        Les mêmes, rangées.
+    """
+    return tuple(
+        replace(
+            tranche,
+            etapes=tuple(
+                replace(
+                    etape,
+                    roles=tuple(sorted(set(etape.roles))),
+                    comptes=tuple(sorted(set(etape.comptes))),
+                )
+                for etape in tranche.etapes
+            ),
+        )
+        for tranche in sorted(regles, key=lambda tranche: tranche.valeur or "")
+    )
+
+
+def _reviendrait_au_meme(passee: Regles, voulues: Regles, encore: Collection[str]) -> bool:
+    """Dit si d'anciennes règles étaient déjà celles que l'application propose.
+
+    Un rôle supprimé, puis créé de nouveau sous le même nom, a une autre clé. L'ancienne vaut donc
+    pour n'importe quel rôle proposé : ces étapes ne sont pas une nouveauté.
+
+    Args:
+        passee: Les anciennes, rangées.
+        voulues: Celles que l'application propose, rangées.
+        encore: Clés des rôles que le client a encore.
+
+    Returns:
+        Vrai si le client les a déjà eues.
+    """
+
+    def suivre(avant: Etape, apres: Etape) -> Etape:
+        """Donne à une ancienne étape les rôles proposés, si les siens peuvent avoir été ceux-là.
+
+        Args:
+            avant: L'ancienne étape.
+            apres: Celle qui est proposée à la même place.
+
+        Returns:
+            L'ancienne étape, à comparer.
+        """
+        restes = {cle for cle in avant.roles if cle in encore}
+        disparus = len(restes) < len(avant.roles)
+        return replace(avant, roles=apres.roles) if disparus and restes < {*apres.roles} else avant
+
+    if len(passee) != len(voulues):
+        return False
+    return voulues == tuple(
+        replace(
+            tranche,
+            etapes=tuple(
+                suivre(etape, voulue.etapes[rang]) if rang < len(voulue.etapes) else etape
+                for rang, etape in enumerate(tranche.etapes)
+            ),
+        )
+        for tranche, voulue in zip(passee, voulues, strict=True)
+    )
 
 
 def _etapes(regles: Regles) -> list[Etape]:

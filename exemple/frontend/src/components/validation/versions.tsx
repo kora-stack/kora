@@ -4,9 +4,9 @@ import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
 import { Fenetre } from "@/components/ui/fenetre";
 import { useLecture } from "@/components/validation/lecture";
+import { EtapesRacontees } from "@/components/validation/resume";
 import type { CircuitDuModule, VersionDuCircuit } from "@/contrats/validation";
 import { montrerMoment } from "@/lib/champs";
-import { nommerLaTranche, raconterLEtape } from "@/lib/validation";
 
 /** Nombre de versions que l'API rend au plus. */
 const MONTREES = 50;
@@ -61,16 +61,7 @@ export function VersionsDuCircuit({
                   {version.suivi.ajoute_par ?? "l'application"}
                 </p>
               )}
-              {version.tranches.map((tranche, place) => (
-                <div key={place}>
-                  <p>{nommerLaTranche(circuit, version.tranches, place)}</p>
-                  <ol className="list-decimal pl-5">
-                    {tranche.etapes.map((etape, numero) => (
-                      <li key={numero}>{raconterLEtape(etape, version.noms, circuit.documents)}</li>
-                    ))}
-                  </ol>
-                </div>
-              ))}
+              <EtapesRacontees circuit={circuit} tranches={version.tranches} noms={version.noms} />
               {rang > 0 && (
                 <Button
                   variant="outline"

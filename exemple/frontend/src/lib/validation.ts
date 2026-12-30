@@ -151,7 +151,8 @@ export function nommerLaTranche(
  * @param documents - Documents que le module peut exiger. Un document retiré depuis garde au moins
  * son nom dans le code.
  * @returns « Comptabilité : Comptable (même équipe) ou Mariam. Document exigé : Devis. Sa propre
- * saisie : jamais ».
+ * saisie : jamais ». Si l'étape a le nom du seul rôle qui valide : « Comptable. Sa propre saisie :
+ * jamais ».
  */
 export function raconterLEtape(
   etape: Etape,
@@ -169,7 +170,10 @@ export function raconterLEtape(
       : SA_SAISIE[etape.sa_saisie].toLowerCase();
   const exige = documents.find(({ valeur }) => valeur === etape.document)?.nom ?? etape.document;
   return [
-    `${etape.nom} : ${enumerer(qui, qui.length)}`,
+    // Une étape porte souvent le nom du rôle qui valide : le redire n'apprendrait rien.
+    qui.length === 1 && qui[0] === etape.nom
+      ? qui[0]
+      : `${etape.nom} : ${enumerer(qui, qui.length)}`,
     exige && `${CHAMPS_D_UNE_ETAPE.document} : ${exige}`,
     `Sa propre saisie : ${regle}`,
   ]

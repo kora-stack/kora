@@ -26,9 +26,10 @@ from app.base.portees import SIENNES, dire_les_limites, sans_limite
 from app.base.tables import creer_table_du_client, limiter
 from app.circuits import attente
 from app.circuits.circuit import Circuit
+from app.circuits.regles import Etape, Tranche
 from app.comptes.modeles import Compte
 from app.droits.catalogue import Droit, DroitMalDeclareError
-from app.droits.modeles import ADMINISTRATEUR, MEMBRE, Equipe, MembreDeLEquipe
+from app.droits.modeles import ADMINISTRATEUR, MEMBRE, ROLES, Equipe, MembreDeLEquipe
 from app.module import Module
 from app.principal import creer_api
 from app.saisie import SaisieRefuseeError
@@ -59,6 +60,7 @@ MODULE = Module("Dépenses", A_PORTEE, APIRouter(), circuit=CIRCUIT)
 VALIDATION = "/api/validation"
 DEMANDES, CIRCUITS = f"{VALIDATION}/demandes", f"{VALIDATION}/circuits"
 ELEMENTS = f"{VALIDATION}/elements/{TABLE}"
+CHEF = ROLES[ADMINISTRATEUR]
 
 
 def etape(nom: str, *comptes: Compte, roles: tuple[str, ...] = (), **champs: Any) -> dict[str, Any]:  # noqa: ANN401
@@ -365,6 +367,7 @@ def test_une_depense_se_regle_s_envoie_et_se_valide(c: Clinique) -> None:
             "version": 0,
             "tranches": [],
             "noms": [],
+            "propose": None,
         }
     ]
     regle = c.regler()
@@ -625,6 +628,63 @@ def test_regler_redemande_le_mot_de_passe(c: Clinique) -> None:
     c.horloge.avancer(timedelta(minutes=20))
     refus = c["mariam"].put(f"{CIRCUITS}/{TABLE}", json={"version": 0, "tranches": []})
     assert (refus.status_code, refus.json()["type"]) == (403, "kora:preuve-necessaire")
+
+
+def proposer(c: Clinique) -> None:
+    """Fait proposer un circuit par l'application, comme une nouvelle version.
+
+    Args:
+        c: La clinique.
+    """
+    c.scene.api.state.circuits_de_depart = {
+        TABLE: (Tranche((Etape("Contrôle", roles=("Caisse",)), Etape("Accord", roles=(CHEF,)))),)
+    }
+
+
+def test_l_application_propose_un_circuit_sans_rien_changer(c: Clinique) -> None:
+    regle = c.regler()
+    assert regle["propose"] is None
+    proposer(c)
+
+    [lu] = c["mariam"].get(CIRCUITS).json()["circuits"]
+
+    propose = lu.pop("propose")
+    assert lu == {nom: valeur for nom, valeur in regle.items() if nom != "propose"}
+    assert (propose["nouveau"], propose["absents"]) == (True, [])
+    assert {decideur["nom"] for decideur in propose["noms"]} == {"Caisse", CHEF}
+    # Qui ne règle pas ce circuit n'en apprend rien.
+    for prenom in ("koffi", "awa"):
+        assert "Contrôle" not in c[prenom].get(CIRCUITS).text
+
+    # Le reprendre est un réglage ordinaire. Un collègue passé entre-temps n'est pas écrasé.
+    depense = c.saisir()
+    demande = c.envoyer("koffi", depense).json()
+    c.regler(tranche(etape("Direction", c.comptes["mariam"])), version=1)
+    voulu = {"version": 1, "tranches": propose["tranches"]}
+    refus = c["mariam"].put(f"{CIRCUITS}/{TABLE}", json=voulu)
+    assert (refus.status_code, refus.json()["type"]) == (409, "kora:modifie-entre-temps")
+    pris = c["mariam"].put(f"{CIRCUITS}/{TABLE}", json={**voulu, "version": 2})
+    assert (pris.status_code, pris.json()["version"], pris.json()["propose"]) == (200, 3, None)
+    # Une demande déjà partie finit avec les étapes qu'elle avait.
+    assert c["awa"].get(f"{DEMANDES}/{demande['id']}").json()["etapes"] == demande["etapes"]
+
+
+def test_ce_qui_est_propose_reste_chez_chaque_client(c: Clinique) -> None:
+    c.regler()
+    c.scene.inscrire("chef@globex.ci", role=ADMINISTRATEUR, client=c.scene.globex)
+    with c.scene.ouvrir("globex", modules=(MODULE,)) as visite:
+        proposer(c)
+        connecter(visite, "chef@globex.ci")
+        proteger(visite, c.horloge)
+        [circuit] = visite.get(CIRCUITS).json()["circuits"]
+        # « Caisse » est un rôle de l'autre client : ici, il manque, et rien ne s'applique.
+        assert circuit["propose"] == {
+            "tranches": [],
+            "noms": [],
+            "nouveau": False,
+            "absents": ["Caisse"],
+        }
+        assert c.caisse not in visite.get(CIRCUITS).text
 
 
 def test_un_reglage_impossible_nomme_sa_place(c: Clinique) -> None:

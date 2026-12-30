@@ -61,6 +61,7 @@ const ADMINISTRATEUR: RoleDuClient = {
   comptes: 1,
   modifiable: false,
   version: 0,
+  propose: null,
 };
 const CAISSE: RoleDuClient = {
   cle: "0198",
@@ -71,6 +72,7 @@ const CAISSE: RoleDuClient = {
   comptes: 0,
   modifiable: true,
   version: 3,
+  propose: null,
 };
 
 /** Trois personnes ne pourraient plus voir les factures. */
@@ -329,7 +331,9 @@ describe("Roles", () => {
     const [derniere, milieu, , premiere] = versions
       .getAllByText(/^Version \d/)
       .map((titre) => titre.closest("li")?.textContent);
-    expect(derniere).toMatch(/aujourd'hui.* par Awa.*Nom : Guichet, puis Caisse.*Ajouté : Voir/);
+    expect(derniere).toMatch(
+      /aujourd'hui.* par Awa.*Nom : Caisse, au lieu de Guichet.*Ajouté : Voir/,
+    );
     expect(milieu).toMatch(/par l'application.*Retiré : ancien \(n'existe plus.*Retiré : Gérer/);
     // Y revenir ne changerait rien.
     expect(premiere).toMatch(/Déjà là.*Identique à celle d'aujourd'hui/);
@@ -349,6 +353,55 @@ describe("Roles", () => {
       limites: [],
       version: 4,
     });
+  });
+
+  it("compare les droits proposés, et prévient si quelqu'un y perd", async () => {
+    const propose = {
+      droits: ["factures.regler", "roles.gerer"],
+      limites: [{ droit: "factures.regler", portee: "siennes" as const }],
+      nouveau: true,
+    };
+    essai.reponses["GET /api/roles"] = json([
+      { ...CAISSE, droits: ["factures.lire", "roles.gerer"], propose },
+    ]);
+    essai.reponses["POST /api/roles/0198/apercu"] = [
+      refus(403, "Un droit vous manque."),
+      json([PERTE]),
+    ];
+    essai.reponses["PUT /api/roles/0198"] = vide;
+    afficher();
+    const caisse = await ligne("Caisse");
+    expect(caisse.getByText(/· l'application propose d'autres droits/)).toBeDefined();
+    caisse.getByRole("button", { name: "Comparer" }).click();
+    const fenetre = within(await screen.findByRole("dialog"));
+    expect(fenetre.getAllByRole("listitem").map((ligne) => ligne.textContent)).toEqual([
+      "Ajouté : Régler une facture, seulement les siens",
+      "Retiré : Voir les factures",
+    ]);
+    // Le navigateur met le curseur sur le premier : une touche Entrée de trop ne donne aucun droit.
+    expect(fenetre.getAllByRole("button")[0]?.textContent).toBe("Ne rien changer");
+    await cliquer("Prendre ces droits");
+    expect((await fenetre.findByRole("alert")).textContent).toBe("Un droit vous manque.");
+    await cliquer("Prendre ces droits");
+    // Trois personnes y perdraient : la page le dit avant d'enregistrer.
+    await cliquer("Changer le rôle");
+    expect(await screen.findByText("Rôle modifié.")).toBeDefined();
+    const { droits, limites } = propose;
+    expect(essai.recues.find(([demande]) => demande.startsWith("PUT"))?.[1]).toEqual({
+      nom: "Caisse",
+      droits,
+      limites,
+      version: 3,
+    });
+  });
+
+  it("dit en petit les droits que le client a déjà écartés", async () => {
+    const propose = { droits: [], limites: [], nouveau: false };
+    essai.reponses["GET /api/roles"] = json([{ ...CAISSE, propose }]);
+    afficher();
+    const caisse = await ligne("Caisse");
+    expect(caisse.getByText(/d'autres droits que les vôtres/)).toBeDefined();
+    expect(caisse.queryByText(/· l'application propose/)).toBeNull();
   });
 
   it("limite un droit à certains éléments, sous sa case", async () => {
@@ -433,7 +486,7 @@ describe("Roles", () => {
     (await ligne("Caisse")).getByRole("button", { name: "Versions" }).click();
     const versions = within(await screen.findByRole("list", { name: "Versions" }));
     expect(
-      versions.getByText("Voir les factures : ceux de son équipe, puis tous les éléments"),
+      versions.getByText("Voir les factures : tous les éléments, au lieu de ceux de son équipe"),
     ).toBeDefined();
     expect(versions.getByText("Gérer les rôles, seulement les siens")).toBeDefined();
     for (const [bouton, limites] of [

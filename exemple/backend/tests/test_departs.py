@@ -18,7 +18,13 @@ from app.base.audit import Trace
 from app.base.connexion import REGLAGE, Base
 from app.base.portees import TOUTES, Limites
 from app.comptes import roles
-from app.comptes.departs import RolePose, poser_les_roles, signaler_les_ecarts
+from app.comptes.departs import (
+    RolePose,
+    RolePropose,
+    comparer_les_roles,
+    poser_les_roles,
+    signaler_les_ecarts,
+)
 from app.droits.catalogue import Catalogue, Droit
 from app.droits.modeles import ROLES, DroitDuRole, Role, VersionDesDroits, VersionDuRole
 from app.principal import creer_api
@@ -213,14 +219,81 @@ async def test_kora_dev_dit_qu_un_role_ne_suit_plus_le_fichier(
         assert await dire(DEPARTS) == ""
 
 
+async def test_ce_qu_une_nouvelle_version_propose_pour_un_role(base_a_jour: Adresses) -> None:
+    acme, globex = (creer_client(base_a_jour, nom) for nom in ("acme", "globex"))
+
+    async def comparer(client: UUID, voulus: Mapping[str, Limites]) -> list[RolePropose]:
+        """Compare les rôles d'un client à ceux de l'application, comme la page « Rôles ».
+
+        Args:
+            client: Le client.
+            voulus: Les rôles de départ.
+
+        Returns:
+            Ce qui est proposé.
+        """
+        async with base.session(client) as session:
+            return [*(await comparer_les_roles(session, catalogue(), voulus)).values()]
+
+    async with ouverte(base_a_jour.application) as base:
+        assert await comparer(acme, DEPARTS) == []
+        await poser(base, acme)
+        await poser(base, globex)
+        assert await comparer(acme, {}) == await comparer(acme, DEPARTS) == []
+
+        # La nouvelle version donne un droit de plus. Celui que l'application n'a pas ne compte pas.
+        plus: Limites = {**DEPARTS["Accueil"], "patients.ajouter": TOUTES}
+        ecrit: Limites = {**plus, "patients.effacer": TOUTES}
+        suivante = {**DEPARTS, "Accueil": ecrit}
+        assert await comparer(acme, suivante) == [RolePropose("Accueil", plus, nouveau=True)]
+
+        # Le client change et renomme le sien : ce qu'il a déjà eu n'est pas nouveau pour lui.
+        async with base.session(acme) as session:
+            await session.execute(
+                sa.update(Role).where(Role.nom == "Accueil").values(nom="Réception")
+            )
+            await session.execute(
+                sa.delete(DroitDuRole).where(DroitDuRole.droit == "patients.modifier")
+            )
+        assert await comparer(acme, DEPARTS) == [
+            RolePropose("Accueil", DEPARTS["Accueil"], nouveau=False)
+        ]
+        # L'autre client n'a rien changé.
+        assert await comparer(globex, DEPARTS) == []
+        # Un module retiré : ses droits restent dans la base, et ne font pas une nouveauté.
+        sans = Catalogue()
+        sans.declarer("Patients", [Droit("patients.lire", "Voir les patients", portee=True)])
+        lus: dict[str, Limites] = {
+            nom: {droit: portee for droit, portee in droits.items() if droit == "patients.lire"}
+            for nom, droits in DEPARTS.items()
+        }
+        async with base.session(globex) as session:
+            assert await comparer_les_roles(session, sans, lus) == {}
+            await session.execute(
+                sa.update(DroitDuRole)
+                .where(DroitDuRole.droit == "patients.lire")
+                .values(portee="equipe")
+            )
+            ecartes = await comparer_les_roles(session, sans, lus)
+            assert ecartes
+            assert not any(propose.nouveau for propose in ecartes.values())
+        # Supprimé : rien n'est proposé à sa place.
+        await supprimer(base, acme, "Réception")
+        assert await comparer(acme, suivante) == []
+
+
 async def test_deux_noms_que_postgresql_confond(base_a_jour: Adresses) -> None:
     acme = creer_client(base_a_jour, "acme")
-    # Le sigma final : deux noms pour kora et pour Python, un seul pour PostgreSQL.
-    grecs: Mapping[str, Limites] = {"ΟΔΟΣ": {}, "οδοσ": {}, "Caisse": {}}
+    # Le sigma final : deux noms pour la commande kora, un seul pour PostgreSQL.
+    grecs: Mapping[str, Limites] = {"ΟΔΟΣ": {}, "οδος": {}, "Caisse": {}}
     async with ouverte(base_a_jour.application) as base:
         crees = await poser(base, acme, grecs)
-        assert crees[-1] == "Caisse"
+        assert crees == ["ΟΔΟΣ", "Caisse"]
         assert await poser(base, acme, grecs) == []
+        async with base.session(acme) as session:
+            # Le second a d'autres droits : il ne compte pas plus ici qu'au moment de les poser.
+            autres: Mapping[str, Limites] = {**grecs, "οδος": {"patients.lire": TOUTES}}
+            assert await comparer_les_roles(session, catalogue(), autres) == {}
 
 
 async def test_deux_applications_ne_posent_rien_en_double(base_a_jour: Adresses) -> None:

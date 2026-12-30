@@ -230,6 +230,9 @@ def creer_api(reglages: Reglages, modules: Sequence[Module] | None = None) -> Fa
     de_depart: Mapping[str, Limites] = departs.ROLES if modules is None else {}
     a_regler: Mapping[str, Regles] = departs.CIRCUITS if modules is None else {}
 
+    # Les pages « Rôles » et « Circuits » les comparent à ceux du client.
+    api.state.roles_de_depart, api.state.circuits_de_depart = de_depart, a_regler
+
     laisses: set[tuple[UUID, str]] = set()
 
     async def accueillir(session: AsyncSession) -> None:

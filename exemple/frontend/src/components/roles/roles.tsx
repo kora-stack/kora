@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePreuve } from "@/components/compte/preuve";
 import { usePersonne } from "@/components/connecte";
 import { Pertes } from "@/components/roles/pertes";
+import { ComparaisonDuRole } from "@/components/roles/proposition";
 import { Versions } from "@/components/roles/versions";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,13 @@ import { Confirmation, Fenetre } from "@/components/ui/fenetre";
 import { Cases, Champ, Formulaire } from "@/components/ui/formulaire";
 import { Blocages } from "@/components/validation/blocages";
 import type { Limite } from "@/contrats/commun";
-import type { DroitPerdu, ModuleDeDroits, RoleDuClient, RoleSaisi } from "@/contrats/roles";
+import type {
+  DroitPerdu,
+  ModuleDeDroits,
+  RoleDuClient,
+  RolePropose,
+  RoleSaisi,
+} from "@/contrats/roles";
 import { envoyer, ErreurApi, lire } from "@/lib/api";
 import { choixDePortees, nommerLaPortee, plusPetite, type Portee, porteeDe } from "@/lib/portees";
 
@@ -30,6 +37,7 @@ type Ouverte =
   | { genre: "saisie"; titre: string; saisi: Saisi; modifie?: RoleDuClient }
   | { genre: "apercu"; role: RoleDuClient; voulu: Saisi; version: number; pertes: DroitPerdu[] }
   | { genre: "versions"; role: RoleDuClient }
+  | { genre: "comparaison"; role: RoleDuClient; propose: RolePropose }
   | { genre: "suppression"; role: RoleDuClient };
 
 /**
@@ -215,6 +223,9 @@ export function Roles() {
               versions={() => {
                 montrer({ genre: "versions", role });
               }}
+              comparer={(propose) => {
+                montrer({ genre: "comparaison", role, propose });
+              }}
               supprimer={() => {
                 montrer({ genre: "suppression", role });
               }}
@@ -295,6 +306,18 @@ export function Roles() {
           role={ouverte.role}
           modules={modules}
           revenir={(voulu, version) => proposer(ouverte.role, voulu, version)}
+          fermer={fermer}
+        />
+      )}
+      {ouverte?.genre === "comparaison" && (
+        <ComparaisonDuRole
+          role={ouverte.role}
+          propose={ouverte.propose}
+          modules={modules}
+          reprendre={() => {
+            const { droits, limites } = ouverte.propose;
+            return proposer(ouverte.role, { nom: ouverte.role.nom, droits, limites });
+          }}
           fermer={fermer}
         />
       )}
@@ -407,6 +430,7 @@ function ChoixDeLaPortee({
  * @param props.copier - Commence un rôle qui a les mêmes droits.
  * @param props.modifier - Ouvre le rôle pour le changer.
  * @param props.versions - Montre ses versions.
+ * @param props.comparer - Montre ce que l'application propose pour lui.
  * @param props.supprimer - Demande à le supprimer.
  * @returns La ligne.
  */
@@ -416,6 +440,7 @@ function Role({
   copier,
   modifier,
   versions,
+  comparer,
   supprimer,
 }: {
   role: RoleDuClient;
@@ -423,8 +448,10 @@ function Role({
   copier: () => void;
   modifier: () => void;
   versions: () => void;
+  comparer: (propose: RolePropose) => void;
   supprimer: () => void;
 }) {
+  const { propose } = role;
   const siens = modules
     .map(({ titre, droits }) => ({
       titre,
@@ -440,6 +467,7 @@ function Role({
             <span className="text-muted-foreground">
               {compter(role.comptes)}
               {role.fourni && " · fourni avec l'application"}
+              {propose?.nouveau && " · l'application propose d'autres droits"}
             </span>
           </span>
           <span aria-hidden="true" className="transition-transform group-open:rotate-90">
@@ -480,6 +508,24 @@ function Role({
             <p className="text-muted-foreground">
               Pour le supprimer, retirez-le d&apos;abord à ceux qui l&apos;ont.
             </p>
+          )}
+          {propose && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className={propose.nouveau ? "font-medium" : "text-muted-foreground"}>
+                {propose.nouveau
+                  ? "Une nouvelle version de l'application propose d'autres droits."
+                  : "L'application propose d'autres droits que les vôtres."}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  comparer(propose);
+                }}
+              >
+                Comparer
+              </Button>
+            </div>
           )}
           <div className="flex flex-wrap gap-2">
             {role.modifiable && (

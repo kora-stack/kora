@@ -6,21 +6,28 @@ import { usePersonne } from "@/components/connecte";
 import { Alerte } from "@/components/ui/alerte";
 import { Button } from "@/components/ui/button";
 import { Blocages } from "@/components/validation/blocages";
+import { ComparaisonDuCircuit, EtapesProposees } from "@/components/validation/proposition";
 import { Remplacants } from "@/components/validation/remplacants";
 import { FenetreDeReglage } from "@/components/validation/reglage";
 import { EtapesDuCircuit } from "@/components/validation/resume";
 import { VersionsDuCircuit } from "@/components/validation/versions";
-import type { CircuitDuModule, Circuits as Reglables, Decideur } from "@/contrats/validation";
+import type {
+  CircuitDuModule,
+  CircuitPropose,
+  Circuits as Reglables,
+  Decideur,
+} from "@/contrats/validation";
 import { ErreurApi, lire } from "@/lib/api";
 
-/** Fenêtre ouverte : le réglage d'un circuit, avec ses règles de départ, ou ses versions. */
+/** Fenêtre ouverte : le réglage d'un circuit, avec ses règles de départ, ses versions, ou ce que l'application propose. */
 type Ouverte =
   | {
       genre: "reglage";
       circuit: CircuitDuModule;
       depart: Pick<CircuitDuModule, "tranches" | "noms">;
     }
-  | { genre: "versions"; circuit: CircuitDuModule };
+  | { genre: "versions"; circuit: CircuitDuModule }
+  | { genre: "comparaison"; circuit: CircuitDuModule; propose: CircuitPropose };
 
 /**
  * Les circuits que la personne peut régler, un par module.
@@ -95,6 +102,18 @@ export function Circuits() {
               <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1 wrap-anywhere">
                 <span className="font-medium">{circuit.titre}</span>
                 <EtapesDuCircuit circuit={circuit} />
+                {circuit.propose && (
+                  <EtapesProposees
+                    titre={circuit.titre}
+                    propose={circuit.propose}
+                    comparer={() => {
+                      setFait(undefined);
+                      if (circuit.propose) {
+                        setOuverte({ genre: "comparaison", circuit, propose: circuit.propose });
+                      }
+                    }}
+                  />
+                )}
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -133,6 +152,18 @@ export function Circuits() {
           depart={ouverte.depart}
           roles={lus.roles}
           fermer={fermer}
+        />
+      )}
+      {ouverte?.genre === "comparaison" && (
+        <ComparaisonDuCircuit
+          circuit={ouverte.circuit}
+          propose={ouverte.propose}
+          reprendre={() => {
+            setOuverte({ genre: "reglage", circuit: ouverte.circuit, depart: ouverte.propose });
+          }}
+          fermer={() => {
+            fermer();
+          }}
         />
       )}
       {ouverte?.genre === "versions" && (

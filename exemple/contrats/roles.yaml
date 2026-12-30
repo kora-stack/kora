@@ -164,7 +164,7 @@ components:
           enum: [fixe, siennes, equipe, toutes]
     RoleDuClient:
       type: object
-      required: [cle, nom, fourni, droits, limites, comptes, modifiable, version]
+      required: [cle, nom, fourni, droits, limites, comptes, modifiable, version, propose]
       additionalProperties: false
       properties:
         cle: { type: string }
@@ -188,6 +188,28 @@ components:
         version:
           description: Numéro de sa dernière version. 0 pour un rôle fourni.
           type: integer
+        propose:
+          description: >-
+            Ce que l'application lui donnerait aujourd'hui, si le client l'acceptait. null si c'est
+            déjà pareil, si elle ne propose rien pour lui, ou si vous ne pouvez pas le modifier.
+          anyOf: [{ $ref: "#/components/schemas/RolePropose" }, { type: "null" }]
+    RolePropose:
+      type: object
+      required: [droits, limites, nouveau]
+      additionalProperties: false
+      properties:
+        droits:
+          description: Tous les droits proposés.
+          type: array
+          items: { type: string }
+        limites:
+          description: Ceux de ces droits qui ne vaudraient pas pour tous les éléments.
+          type: array
+          items: { $ref: "./commun.yaml#/components/schemas/Limite" }
+        nouveau:
+          description: >-
+            Vrai si ce rôle n'a jamais eu ces droits-là. Faux si le client les a eus, puis changés.
+          type: boolean
     RoleSaisi:
       type: object
       required: [nom, droits]

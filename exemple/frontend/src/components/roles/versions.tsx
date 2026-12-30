@@ -12,23 +12,26 @@ import { ErreurApi, lire } from "@/lib/api";
 import { montrerMoment } from "@/lib/champs";
 import { nommerLaPortee, porteeDe } from "@/lib/portees";
 
+/** Ce qui se compare d'un rôle. */
+type Compare = Pick<VersionDuRole, "nom" | "droits" | "limites">;
+
 /** Nombre de versions que l'API rend au plus. */
 const MONTREES = 50;
 
 /**
- * Dit ce qu'une version a changé.
+ * Dit ce qu'une version a changé, ou ce qu'une proposition changerait.
  *
  * @param version - La version.
  * @param avant - Celle d'avant. Absente : c'est la première, ou la plus ancienne montrée.
  * @param nommer - Donne la phrase d'un droit.
  * @returns Une phrase par changement.
  */
-function comparer(
-  version: VersionDuRole,
-  avant: VersionDuRole | undefined,
+export function comparer(
+  version: Compare,
+  avant: Compare | undefined,
   nommer: (droit: string) => string,
 ): string[] {
-  const portee = ({ limites }: VersionDuRole, droit: string) =>
+  const portee = ({ limites }: Compare, droit: string) =>
     nommerLaPortee(porteeDe(limites, droit)).toLowerCase();
   const complet = (droit: string) =>
     version.limites.some((limite) => limite.droit === droit)
@@ -37,12 +40,12 @@ function comparer(
   if (!avant) return version.droits.length > 0 ? version.droits.map(complet) : ["Aucun droit"];
   const gardes = version.droits.filter((droit) => avant.droits.includes(droit));
   return [
-    ...(version.nom === avant.nom ? [] : [`Nom : ${avant.nom}, puis ${version.nom}`]),
+    ...(version.nom === avant.nom ? [] : [`Nom : ${version.nom}, au lieu de ${avant.nom}`]),
     ...version.droits.filter((d) => !avant.droits.includes(d)).map((d) => `Ajouté : ${complet(d)}`),
     ...avant.droits.filter((d) => !version.droits.includes(d)).map((d) => `Retiré : ${nommer(d)}`),
     ...gardes
       .filter((d) => porteeDe(version.limites, d) !== porteeDe(avant.limites, d))
-      .map((d) => `${nommer(d)} : ${portee(avant, d)}, puis ${portee(version, d)}`),
+      .map((d) => `${nommer(d)} : ${portee(version, d)}, au lieu de ${portee(avant, d)}`),
   ];
 }
 

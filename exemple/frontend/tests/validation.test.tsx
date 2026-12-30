@@ -112,6 +112,7 @@ const CIRCUIT: CircuitDuModule = {
     { jusqu_a: "100000", valeur: null, etapes: [CAISSE] },
     { jusqu_a: null, valeur: null, etapes: [CAISSE, DIRECTION] },
   ],
+  propose: null,
   noms: [
     { id: "caisse", nom: "Caisse" },
     { id: "mariam", nom: "Mariam" },
@@ -216,6 +217,8 @@ describe("les mots de la validation", () => {
     expect(raconterLEtape(DIRECTION, CIRCUIT.noms)).toBe(
       "Direction : Mariam. Sa propre saisie : jamais",
     );
+    // L'étape a le nom du seul rôle qui valide : il ne se dit qu'une fois.
+    expect(raconterLEtape(CAISSE, CIRCUIT.noms)).toMatch(/^Caisse\. Sa propre saisie : /);
     const exigeante = { ...DIRECTION, document: "devis" };
     expect(raconterLEtape(exigeante, CIRCUIT.noms, DOCUMENTS)).toBe(
       "Direction : Mariam. Document exigé : Devis. Sa propre saisie : jamais",
@@ -1162,6 +1165,54 @@ describe("Circuits", () => {
         },
       ]);
     });
+  });
+
+  it("compare les étapes proposées, puis les ouvre dans le réglage", async () => {
+    const propose = {
+      tranches: [
+        {
+          jusqu_a: null,
+          valeur: null,
+          etapes: [{ ...CAISSE, nom: "Contrôle", roles: ["membre"], comptes: [] }],
+        },
+      ],
+      noms: [{ id: "membre", nom: "Membre" }],
+      nouveau: true,
+      absents: [],
+    };
+    essai.reponses[CIRCUITS] = circuits({ propose });
+    essai.reponses[REGLER] = json(CIRCUIT);
+    await ouvrir();
+    expect(screen.getByText(/nouvelle version de l'application propose/)).toBeDefined();
+    await cliquer("Comparer Dépenses");
+    const region = (name: string) => within(screen.getByRole("region", { name }));
+    expect(region("Chez vous aujourd'hui").getAllByRole("listitem").length).toBeGreaterThan(0);
+    expect(region("Proposé par l'application").getByText(/^Contrôle : Membre\./)).toBeDefined();
+    // Une personne choisie par le client ne serait plus dans les étapes proposées.
+    expect(screen.getByText(/choisi des personnes vous-même : Mariam/)).toBeDefined();
+    expect(screen.getByText(/déjà envoyé finit avec les étapes d'aujourd'hui/)).toBeDefined();
+    await cliquer("Relire et reprendre ces étapes");
+    expect(envoyes(REGLER)).toEqual([]);
+    await cliquer("Enregistrer");
+    await waitFor(() => {
+      expect(envoyes(REGLER)).toEqual([{ version: CIRCUIT.version, tranches: propose.tranches }]);
+    });
+  });
+
+  it("dit en petit ce que le client a déjà écarté, et quel rôle manque", async () => {
+    const propose = { tranches: CIRCUIT.tranches, noms: [], nouveau: false, absents: [] };
+    essai.reponses[CIRCUITS] = [
+      circuits({ propose }),
+      circuits({ propose: { ...propose, tranches: [], absents: ["Comptable"] } }),
+    ];
+    await ouvrir();
+    expect(screen.getByText(/d'autres étapes que les vôtres/)).toBeDefined();
+    await cliquer("Comparer Dépenses");
+    await cliquer("Ne rien changer");
+    expect(
+      await screen.findByText(/avec le rôle « Comptable », que vous n'avez pas/),
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Comparer Dépenses" })).toBeNull();
   });
 
   it("dit la panne, et que la personne ne règle aucun circuit", async () => {

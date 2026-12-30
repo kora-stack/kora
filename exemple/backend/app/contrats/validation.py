@@ -485,42 +485,25 @@ class Demande(Forme):
     """
 
 
-class CircuitDuModule(Forme):
+class CircuitPropose(Forme):
     model_config = ConfigDict(
         extra='forbid',
     )
-    module: str
-    """
-    À donner aux autres adresses de ce contrat.
-    """
-    titre: str
-    """
-    Nom du module, comme « Dépenses ».
-    """
-    champ: str
-    """
-    Nom du champ qui choisit les étapes, comme « Montant ».
-    """
-    choix: list[Choix] | None
-    """
-    Les valeurs de ce champ. null s'il s'agit d'une somme d'argent.
-    """
-    somme: str | None
-    """
-    Nom de la somme d'argent qui compte en plus du choix, comme « Montant ». Chaque choix a alors ses limites. null si un seul champ choisit les étapes.
-    """
-    documents: list[Choix]
-    """
-    Champs de fichiers qu'une étape peut exiger, comme « Devis ». Un champ réservé à un droit n'y est pas.
-    """
-    version: int
-    """
-    0 si personne ne l'a encore réglé. Rien ne peut alors être envoyé.
-    """
     tranches: list[Tranche]
+    """
+    Vide si un rôle manque.
+    """
     noms: list[Decideur]
     """
-    Nom de chaque rôle et de chaque personne cités dans les étapes.
+    Nom de chaque rôle cité dans ces étapes.
+    """
+    nouveau: bool
+    """
+    Vrai si ce circuit n'a jamais eu ces étapes-là. Faux si le client les a eues, puis changées, ou si un rôle manque.
+    """
+    absents: list[str]
+    """
+    Rôles que ces étapes demandent, et que le client a supprimés.
     """
 
 
@@ -590,6 +573,49 @@ class ElementDansSonCircuit(Forme):
     demandes: list[Demande]
     """
     Ses 20 dernières demandes, la plus récente d'abord.
+    """
+
+
+class CircuitDuModule(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    module: str
+    """
+    À donner aux autres adresses de ce contrat.
+    """
+    titre: str
+    """
+    Nom du module, comme « Dépenses ».
+    """
+    champ: str
+    """
+    Nom du champ qui choisit les étapes, comme « Montant ».
+    """
+    choix: list[Choix] | None
+    """
+    Les valeurs de ce champ. null s'il s'agit d'une somme d'argent.
+    """
+    somme: str | None
+    """
+    Nom de la somme d'argent qui compte en plus du choix, comme « Montant ». Chaque choix a alors ses limites. null si un seul champ choisit les étapes.
+    """
+    documents: list[Choix]
+    """
+    Champs de fichiers qu'une étape peut exiger, comme « Devis ». Un champ réservé à un droit n'y est pas.
+    """
+    version: int
+    """
+    0 si personne ne l'a encore réglé. Rien ne peut alors être envoyé.
+    """
+    tranches: list[Tranche]
+    noms: list[Decideur]
+    """
+    Nom de chaque rôle et de chaque personne cités dans les étapes.
+    """
+    propose: CircuitPropose | None
+    """
+    Les étapes que l'application donnerait aujourd'hui, si le client l'acceptait. null si c'est déjà pareil, ou si elle ne propose rien pour ce module.
     """
 
 

@@ -46,6 +46,29 @@ export type CircuitDuModule = {
      * Nom de chaque rôle et de chaque personne cités dans les étapes.
      */
     noms: Array<Decideur>;
+    /**
+     * Les étapes que l'application donnerait aujourd'hui, si le client l'acceptait. null si c'est déjà pareil, ou si elle ne propose rien pour ce module.
+     */
+    propose: CircuitPropose | null;
+};
+
+export type CircuitPropose = {
+    /**
+     * Vide si un rôle manque.
+     */
+    tranches: Array<Tranche>;
+    /**
+     * Nom de chaque rôle cité dans ces étapes.
+     */
+    noms: Array<Decideur>;
+    /**
+     * Vrai si ce circuit n'a jamais eu ces étapes-là. Faux si le client les a eues, puis changées, ou si un rôle manque.
+     */
+    nouveau: boolean;
+    /**
+     * Rôles que ces étapes demandent, et que le client a supprimés.
+     */
+    absents: Array<string>;
 };
 
 export type Choix = {

@@ -47,32 +47,21 @@ class DroitDuCatalogue(Forme):
     """
 
 
-class RoleDuClient(Forme):
+class RolePropose(Forme):
     model_config = ConfigDict(
         extra='forbid',
     )
-    cle: str
-    nom: str
-    fourni: bool
-    """
-    Il vient avec l'application, et ne se modifie pas.
-    """
     droits: list[str]
+    """
+    Tous les droits proposés.
+    """
     limites: list[commun.Limite]
     """
-    Ceux de ces droits qui ne valent pas pour tous les éléments.
+    Ceux de ces droits qui ne vaudraient pas pour tous les éléments.
     """
-    comptes: int
+    nouveau: bool
     """
-    Personnes qui l'ont, même désactivées.
-    """
-    modifiable: bool
-    """
-    Faux s'il est fourni, ou s'il a un droit que l'on n'a pas.
-    """
-    version: int
-    """
-    Numéro de sa dernière version. 0 pour un rôle fourni.
+    Vrai si ce rôle n'a jamais eu ces droits-là. Faux si le client les a eus, puis changés.
     """
 
 
@@ -187,3 +176,36 @@ class ModuleDeDroits(Forme):
     )
     titre: str
     droits: list[DroitDuCatalogue]
+
+
+class RoleDuClient(Forme):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    cle: str
+    nom: str
+    fourni: bool
+    """
+    Il vient avec l'application, et ne se modifie pas.
+    """
+    droits: list[str]
+    limites: list[commun.Limite]
+    """
+    Ceux de ces droits qui ne valent pas pour tous les éléments.
+    """
+    comptes: int
+    """
+    Personnes qui l'ont, même désactivées.
+    """
+    modifiable: bool
+    """
+    Faux s'il est fourni, ou s'il a un droit que l'on n'a pas.
+    """
+    version: int
+    """
+    Numéro de sa dernière version. 0 pour un rôle fourni.
+    """
+    propose: RolePropose | None
+    """
+    Ce que l'application lui donnerait aujourd'hui, si le client l'acceptait. null si c'est déjà pareil, si elle ne propose rien pour lui, ou si vous ne pouvez pas le modifier.
+    """

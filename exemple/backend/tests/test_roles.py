@@ -22,6 +22,7 @@ from app.base.connexion import Base
 from app.base.portees import Limites
 from app.comptes import roles
 from app.comptes.acces import droit
+from app.comptes.departs import RolePose
 from app.comptes.droits import GERER_LES_COMPTES, GERER_LES_EQUIPES, GERER_LES_ROLES
 from app.droits.catalogue import Droit, declarer
 from app.droits.modeles import (
@@ -34,6 +35,7 @@ from app.droits.modeles import (
 )
 from app.droits.politique import Politique
 from app.erreurs import ProblemeError
+from app.horloge import maintenant
 from app.installable.droits import REGLER as ICONE
 from app.personnes.droits import CHERCHER, EFFACER
 from app.principal import assembler
@@ -152,6 +154,7 @@ def test_creer_modifier_et_supprimer_un_role(scene: Scene, chef: TestClient) -> 
         "comptes": 0,
         "modifiable": True,
         "version": 1,
+        "propose": None,
     }
     assert liste(chef)["Administrateur"]["comptes"] == 1
     assert liste(chef)["Administrateur"]["version"] == 0
@@ -300,6 +303,63 @@ def test_un_role_change_par_un_collegue_ne_s_ecrase_pas(chef: TestClient) -> Non
     # La même demande, refaite après une coupure du réseau, est déjà faite.
     encore = chef.put(adresse, json={"nom": "Caisse", "droits": [LIRE], "version": 1})
     assert encore.status_code == 204
+
+
+def test_l_application_propose_des_droits_sans_rien_changer(scene: Scene) -> None:
+    gerant = scene.faire(lambda base: creer_role(base, scene.acme, "Gérant", GERER_LES_ROLES))
+    siens = scene.faire(lambda base: creer_role(base, scene.acme, "Caisse", REGLER))
+    ailleurs = scene.faire(lambda base: creer_role(base, scene.globex, "Caisse", REGLER))
+
+    async def poser(base: Base) -> None:
+        """Note chez les deux clients que l'application connaît leur rôle « Caisse ».
+
+        Args:
+            base: La base ouverte.
+        """
+        for client, role in ((scene.acme, siens), (scene.globex, ailleurs)):
+            async with base.session(client) as session:
+                session.add(RolePose(nom="Caisse", role_id=UUID(role), pose_le=maintenant()))
+
+    scene.faire(poser)
+    scene.inscrire(CHEF, role=ADMINISTRATEUR)
+    api = avec_des_factures(scene)
+    with ouvrir(scene, api) as visite:
+        connecter(visite, CHEF)
+        assert liste(visite)["Caisse"]["propose"] is None
+        api.state.roles_de_depart = {"Caisse": {LIRE: "siennes", REGLER: "toutes"}}
+
+        lus = visite.get("/api/roles")
+        caisse = liste(visite)["Caisse"]
+
+        assert caisse["droits"] == [REGLER]
+        assert caisse["propose"] == {
+            "droits": [LIRE, REGLER],
+            "limites": [{"droit": LIRE, "portee": "siennes"}],
+            "nouveau": True,
+        }
+        assert ailleurs not in lus.text
+        assert liste(visite)["Gérant"]["propose"] is None
+        # Le reprendre est une modification ordinaire. Un collègue passé avant n'est pas écrasé.
+        adresse = f"/api/roles/{siens}"
+        depuis = caisse["version"]
+        visite.put(adresse, json={"nom": "Caisse", "droits": [], "version": depuis})
+        voulu = {"nom": "Caisse", **caisse["propose"], "version": depuis}
+        del voulu["nouveau"]
+        assert visite.put(adresse, json=voulu).status_code == 409
+        assert visite.put(adresse, json={**voulu, "version": depuis + 1}).status_code == 204
+        assert liste(visite)["Caisse"]["propose"] is None
+    # Un gérant ne règle pas les factures : il ne peut pas modifier ce rôle, et n'en apprend rien.
+    api.state.roles_de_depart = {"Caisse": {REGLER: "toutes"}}
+    scene.inscrire("ada@exemple.ci", role=gerant)
+    with ouvrir(scene, api) as visite:
+        connecter(visite, "ada@exemple.ci")
+        caisse = liste(visite)["Caisse"]
+        assert (caisse["modifiable"], caisse["propose"]) == (False, None)
+    # Qui ne gère pas les rôles n'en apprend rien.
+    scene.inscrire("koffi@exemple.ci", role=siens)
+    with ouvrir(scene, api) as visite:
+        connecter(visite, "koffi@exemple.ci")
+        assert visite.get("/api/roles").status_code == 403
 
 
 def test_la_liste_ne_melange_pas_deux_versions(

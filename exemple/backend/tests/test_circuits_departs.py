@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Mapping
+from dataclasses import replace
 from decimal import Decimal
 from uuid import UUID
 
@@ -16,7 +17,13 @@ from app.base.portees import Limites
 from app.circuits import regles
 from app.circuits.circuit import Circuits, reunir_les_circuits
 from app.circuits.demandes import en_vigueur, regler
-from app.circuits.departs import poser_les_circuits, signaler_les_ecarts
+from app.circuits.departs import (
+    CircuitPropose,
+    comparer_le_circuit,
+    poser_les_circuits,
+    ranger,
+    signaler_les_ecarts,
+)
 from app.circuits.modeles import VersionDuCircuit
 from app.circuits.regles import Etape, Regles, Tranche
 from app.comptes.departs import poser_les_roles
@@ -139,6 +146,84 @@ async def test_un_circuit_deja_regle_reste_celui_du_client(base_a_jour: Adresses
         assert await lire(base, globex) == [(None, [["Administrateur"]])]
 
 
+async def test_ce_qu_une_nouvelle_version_propose_pour_un_circuit(base_a_jour: Adresses) -> None:
+    acme = creer_client(base_a_jour, "acme")
+
+    async def comparer(voulues: Regles = DEPARTS[TABLE]) -> CircuitPropose | None:
+        """Compare le circuit du client à celui de l'application, comme la page « Circuits ».
+
+        Args:
+            voulues: Les règles de départ.
+
+        Returns:
+            Ce qui est proposé.
+        """
+        async with base.session(acme) as session:
+            return await comparer_le_circuit(session, TABLE, voulues)
+
+    async with ouverte(base_a_jour.application) as base:
+        await poser(base, acme)
+        assert await comparer() is None
+
+        nouvelle = await comparer(DEPARTS[TABLE][1:])
+        assert nouvelle is not None
+        assert (nouvelle.nouveau, nouvelle.absents) == (True, ())
+        async with base.session(acme) as session:
+            # Ce qui est proposé s'enregistre tel quel : les rôles y sont déjà ceux du client.
+            await regler(session, CIRCUIT, nouvelle.regles, depuis=1)
+        assert await comparer(DEPARTS[TABLE][1:]) is None
+
+        # Il a déjà eu le premier, puis en a pris un autre : ce n'est pas une nouveauté.
+        ancien = await comparer()
+        assert ancien is not None
+        assert not ancien.nouveau
+
+        await renommer(base, acme, "Direction", None)
+        assert await comparer() == CircuitPropose((), nouveau=False, absents=("Direction",))
+
+
+async def test_ce_que_la_page_renvoie_dans_un_autre_ordre_est_pareil(
+    base_a_jour: Adresses,
+) -> None:
+    acme = creer_client(base_a_jour, "acme")
+    async with ouverte(base_a_jour.application) as base:
+        await poser(base, acme)
+        async with base.session(acme) as session:
+            version = await en_vigueur(session, TABLE)
+            assert version is not None
+            posees = regles.lire(version.regles)
+            # La page range les rôles d'une étape dans l'ordre de ses cases.
+            autrement = tuple(
+                replace(
+                    tranche,
+                    etapes=tuple(replace(e, roles=e.roles[::-1]) for e in tranche.etapes),
+                )
+                for tranche in posees
+            )
+            assert autrement != posees
+            await regler(session, CIRCUIT, autrement, depuis=1)
+            assert await comparer_le_circuit(session, TABLE, DEPARTS[TABLE]) is None
+
+        # Un rôle supprimé, puis créé de nouveau : l'application n'a rien changé pour autant.
+        await renommer(base, acme, "Direction", None)
+        await creer_role(base, acme, "Direction", LIRE)
+        async with base.session(acme) as session:
+            propose = await comparer_le_circuit(session, TABLE, DEPARTS[TABLE])
+            assert propose is not None
+            assert not propose.nouveau
+            plus_court = await comparer_le_circuit(session, TABLE, DEPARTS[TABLE][1:])
+            assert plus_court is not None
+            assert plus_court.nouveau
+
+
+def test_l_ordre_des_choix_ne_compte_pas() -> None:
+    un, deux = (
+        Tranche((Etape("Caisse", roles=("caisse",)),), valeur=valeur)
+        for valeur in ("Voyage", "Materiel")
+    )
+    assert ranger((un, deux)) == ranger((deux, un))
+
+
 async def test_un_role_renomme_ou_du_client_sert_encore(base_a_jour: Adresses) -> None:
     acme, globex = (creer_client(base_a_jour, nom) for nom in ("acme", "globex"))
     async with ouverte(base_a_jour.application) as base:
@@ -248,7 +333,10 @@ async def test_kora_dev_dit_qu_un_circuit_ne_suit_plus_le_fichier(
         assert await dire({}) == ""
         assert f"« {TABLE} »" in await dire({TABLE: DEPARTS[TABLE][1:]})
         await renommer(base, acme, "Direction", None)
-        assert f"« {TABLE} »" in await dire(DEPARTS)
+        # La page n'a alors rien à reprendre.
+        dit = await dire(DEPARTS)
+        assert "il demande « Direction »" in dit
+        assert "« Comparer »" not in dit
 
 
 def test_les_circuits_de_depart_suivent_les_modules() -> None:

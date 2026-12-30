@@ -473,7 +473,7 @@
     "backend/.python-version": "3a55324cbeddc91df012407d051dad08c88624c95a82fbdb856728729fbd14ab",
     "backend/app/reglages.py": "56d1f010642d54ef18dfcef11238584bec571443481bcbdbc8fde21446b41047",
     "backend/pyproject.toml": "66b5e66e79e3fb2c5c35b3f4ff81885710e01d84fbfc82d1beeec39240fe0e82",
-    "backend/tests/test_parcours_installable.py": "4d16a7fc2c9c162a8197b86ffe9558732267676d6ccbe1058311143d689abc10",
+    "backend/tests/test_parcours_installable.py": "df81141d5f438f73ab6d1f5a5429324f138dc51a24f9fa4208c54a2b62c177c8",
     "backend/uv.lock": "5c1797ffea7ea2c657d6e90414c36f5f69d4c75ec76087d8eec90aeeb79f148b",
     "frontend/.prettierignore": "d0b70836c8e34d3ed4acfb34db96581f85de022b64059d6c259b07ea6100a920",
     "frontend/.prettierrc.json": "4e49d3cc4e4f9e9f86d35f84dd8919f2c08d41d6bbcc257bb7efa87c211453b1",

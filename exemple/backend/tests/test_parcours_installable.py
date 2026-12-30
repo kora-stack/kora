@@ -3,9 +3,11 @@
 « kora test --navigateur » les lance.
 """
 
+import asyncio
 import io
 import json
 from collections.abc import Callable
+from threading import Event
 from typing import Any, cast
 
 import pytest
@@ -16,7 +18,7 @@ from starlette.types import Receive, Scope, Send
 
 from app.comptes import connexion
 from app.droits.modeles import ADMINISTRATEUR, MEMBRE
-from app.installable import routes
+from app.installable import routes, veilleur
 from app.installable.choix import Choix
 from tests import navigateur
 from tests.navigateur import Ecran
@@ -60,6 +62,61 @@ def regler(monkeypatch: pytest.MonkeyPatch, choix: Choix) -> None:
     """
     monkeypatch.setattr(connexion, "CHOIX", choix)
     monkeypatch.setattr(routes, "CHOIX", choix)
+
+
+@pytest.fixture
+def rendus(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Note chaque programme que le serveur rend au navigateur.
+
+    Args:
+        monkeypatch: Remet ensuite la vraie fonction.
+
+    Returns:
+        « veilleur » ou « retrait », dans l'ordre des demandes.
+    """
+    faits: list[str] = []
+    ordinaire = veilleur.programme
+
+    def programme(*, installable: bool) -> str:
+        """Note le programme, puis le donne.
+
+        Args:
+            installable: Faux si la fonction est éteinte.
+
+        Returns:
+            Le vrai programme.
+        """
+        faits.append("veilleur" if installable else "retrait")
+        return ordinaire(installable=installable)
+
+    monkeypatch.setattr(veilleur, "programme", programme)
+    return faits
+
+
+# Sans « ready », qui ne répond jamais une fois le veilleur parti. Il peut aussi partir pendant la
+# demande, qui est alors refusée : le contrôle qui suit dit s'il est vraiment parti.
+RELIRE = """async () => {
+    const poses = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(poses.map((pose) => pose.update().catch(() => null)));
+    return poses.length;
+}"""
+
+
+def relire(ecran: Ecran, rendus: list[str]) -> None:
+    """Fait relire son programme au navigateur, jusqu'à ce que le serveur ait rendu « retrait ».
+
+    Une demande se joint à celle qui dure déjà : elle peut donc recevoir le programme d'avant. Rien
+    n'est redemandé ensuite : un retrait lu, mais qui resterait bloqué, doit se voir. S'il n'y a
+    plus de veilleur, elle rend la main tout de suite.
+
+    Args:
+        ecran: Le navigateur.
+        rendus: Ce que le serveur a rendu.
+    """
+    for _ in range(20):
+        if "retrait" in rendus or ecran.page.evaluate(RELIRE) == 0:
+            return
+        ecran.page.wait_for_timeout(500)
 
 
 def test_une_coupure_se_dit_puis_la_page_revient_seule(ecran: Ecran) -> None:
@@ -142,7 +199,7 @@ def test_rien_n_est_garde_sur_l_appareil(ecran: Ecran) -> None:
 
 @pytest.mark.parametrize("par_la_page", [True, False])
 def test_eteinte_elle_ne_laisse_rien(
-    ecran: Ecran, monkeypatch: pytest.MonkeyPatch, *, par_la_page: bool
+    ecran: Ecran, rendus: list[str], monkeypatch: pytest.MonkeyPatch, *, par_la_page: bool
 ) -> None:
     ecran.entrer(MEMBRE)
     ecran.attendre("Se déconnecter")
@@ -154,9 +211,52 @@ def test_eteinte_elle_ne_laisse_rien(
         ecran.attendre("Se déconnecter")
     else:
         # Le navigateur relit le programme de lui-même, sans que la personne se connecte.
-        ecran.page.evaluate("navigator.serviceWorker.ready.then((pose) => pose.update())")
-    assert ecran.page.evaluate(VEILLEURS, 0) == 0
+        relire(ecran, rendus)
+    assert ecran.page.evaluate(VEILLEURS, 0) == 0, f"le serveur a rendu : {rendus}"
     assert ecran.page.evaluate(GARDE)["caches"] == []
+
+
+@pytest.mark.parametrize("par_la_page", [True, False])
+def test_eteinte_pendant_une_lecture_elle_part_quand_meme(
+    ecran: Ecran, rendus: list[str], monkeypatch: pytest.MonkeyPatch, *, par_la_page: bool
+) -> None:
+    ecran.entrer(MEMBRE)
+    ecran.attendre("Se déconnecter")
+    assert ecran.page.evaluate(VEILLEURS, 1) == 1
+    partie, eteinte = Event(), Event()
+
+    class Lente(Response):
+        """Le programme d'avant, que le serveur finit d'envoyer après le changement."""
+
+        async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+            """Envoie la réponse, une fois la fonction éteinte.
+
+            Args:
+                scope: Description de la demande.
+                receive: Fonction qui lit la suite de la demande.
+                send: Fonction qui envoie la réponse.
+            """
+            partie.set()
+            await asyncio.to_thread(eteinte.wait, 10)
+            await super().__call__(scope, receive, send)
+
+    # Les accolades : ces deux demandes partent, et le test n'attend pas leur réponse.
+    demander = "navigator.serviceWorker.ready.then((pose) => { pose.update() })"
+    with monkeypatch.context() as change:
+        change.setattr(routes, "Response", Lente)
+        ecran.page.evaluate(demander)
+        assert partie.wait(10)
+    regler(monkeypatch, Choix(installable=False, menus=()))
+    # Le navigateur la joint à la première : elle reçoit, elle aussi, le programme d'avant.
+    ecran.page.evaluate(demander)
+    eteinte.set()
+    if par_la_page:
+        # C'est ce qui protège la personne : la page suivante retire le veilleur.
+        ecran.recharger()
+        ecran.attendre("Se déconnecter")
+    else:
+        relire(ecran, rendus)
+    assert ecran.page.evaluate(VEILLEURS, 0) == 0, f"le serveur a rendu : {rendus}"
 
 
 def test_le_navigateur_accepte_de_l_installer(ecran: Ecran) -> None:

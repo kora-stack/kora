@@ -70,6 +70,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- `kora test --navigateur` ne s'arrête plus sur le test `test_eteinte_elle_ne_laisse_rien` quand le navigateur relisait déjà le programme de l'application installable au moment où le test l'éteignait. L'application n'avait rien : la page suivante retire ce programme, et un nouveau test le vérifie. `kora upgrade` corrige un projet existant.
 - Sous Windows, `kora test` échouait avec « invalid byte sequence » quand le nom de la personne a un accent, comme `C:\Users\Aïcha`.
 - Avec Google Chrome pour seul navigateur, un parcours livré avec chaque projet échouait, et `kora build` refusait un projet sain.
 - Deux tests des pages livrés avec chaque projet, `alertes-connexion.test.tsx` et `validation.test.tsx`, échouaient parfois sur un poste chargé, sans rien de cassé. `kora upgrade` corrige un projet existant.

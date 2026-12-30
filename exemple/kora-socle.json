@@ -235,7 +235,7 @@
     "backend/tests/test_activite.py": "11a923867817bf15a6cd46f4a2966597246fd292f5d54be38ff00eab1ae4da10",
     "backend/tests/test_administration.py": "b7393b989b39539c40c2149e7fcc54e68c5ee3236a821aab965a6f9a068dad18",
     "backend/tests/test_alertes.py": "63eab9eb79a81668a8b6c092e37f2fbe7416b2f43680a680c610e31166de5907",
-    "backend/tests/test_antivirus.py": "00e2cdb25ada192f9bb9ab298b0f3d506d779e638c8f0d5dc1f0d847883a7052",
+    "backend/tests/test_antivirus.py": "56123ec7a2c4e59d299f189493babdf278385aebc047013e1cdab34badd73063",
     "backend/tests/test_appellation.py": "8b68ae8925dc11d718d5851d84ed365415dd9ceb01c4edeb671ab27af5f37b8a",
     "backend/tests/test_attaques.py": "0b0815de3636b41affd5cb85c13f74567516aa2a13cb74915f3ecb78914154ad",
     "backend/tests/test_attribution.py": "df5cb7fa37d6a92b957e5f904743d770cbdfda9402ea821077af9f8069563492",

@@ -67,6 +67,8 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 
+- `kora test`, `kora verifier` et `kora build` ne s'arrêtent plus, par moments, sur le test `test_un_fichier_occupe_n_a_pas_de_virus` : sur un poste chargé, il comptait aussi les fichiers ouverts par le carnet de diagnostic d'un autre test. L'application n'avait rien. `kora upgrade` corrige un projet existant.
+- La forme d'un numéro qui finit par un exemple, comme `AAAA-0001`, est refusée pour un champ nouveau, avec la forme juste : `AAAA-0000`. Elle donnait 2026-0011, puis 2026-0021. Un module qui l'a déjà continue sans changement.
 - Sur un téléphone, un nom de page très long, comme « Réservations de la salle des fêtes », ne fait plus grandir le menu du bas : il tient en deux lignes et finit par « … ». Le nombre à côté d'un nom, comme « (3) », reste toujours visible. Avec le texte agrandi, le menu ne cache plus le bas de la page. Un lecteur d'écran et la fenêtre « Plus » donnent les noms entiers.
 - `kora test --navigateur`, `kora build` et `kora doctor` ne s'arrêtent plus sur « les pages ne se compilent pas » quand `kora dev` tourne dans un autre terminal : la compilation prenait pour des fautes les types que `kora dev` écrit pour lui. Une vraie faute de type l'arrête toujours. Pour un projet déjà créé : `kora upgrade`.
 - Essayer un circuit dont le nom d'une étape contenait un caractère coupé en deux donnait une erreur au lieu d'un refus. Tous les champs de texte le refusent maintenant.

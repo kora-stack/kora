@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event
+from typing import Any
 
 import pytest
 
@@ -323,13 +324,17 @@ async def test_un_fichier_occupe_n_a_pas_de_virus(
             raise OccupeError(sain)
     # Il se libère le plus souvent en un instant.
     essais = 0
+    autre = sain.with_name("autre")
+    autre.write_bytes(b"ailleurs")
+    ouvrir_vraiment: Any = Path.open
 
-    def ouvrir_au_troisieme(fichier: Path, mode: str) -> io.BytesIO:
-        """Remplace « Path.open ».
+    def ouvrir_au_troisieme(fichier: Path, *reste: Any, **options: Any) -> Any:  # noqa: ANN401
+        """Remplace « Path.open », pour ce fichier seulement.
 
         Args:
             fichier: Le fichier.
-            mode: Façon de l'ouvrir.
+            *reste: La suite des arguments.
+            **options: Les arguments nommés.
 
         Returns:
             Un contenu, à la troisième fois.
@@ -338,13 +343,18 @@ async def test_un_fichier_occupe_n_a_pas_de_virus(
             OccupeError: Les deux premières fois.
         """
         nonlocal essais
-        assert mode == "rb"
+        if fichier != sain:
+            return ouvrir_vraiment(fichier, *reste, **options)
+        assert reste == ("rb",)
         essais += 1
         if essais < 3:
             raise OccupeError(fichier)
         return io.BytesIO()
 
     monkeypatch.setattr(Path, "open", ouvrir_au_troisieme)
+    # Le carnet d'un autre test relit le sien toutes les deux secondes, dans son propre fil.
+    with autre.open("rb") as contenu:
+        assert contenu.read() == b"ailleurs"
     async with Controle(ClamAV(service.adresse), "exige").blocage(sain):
         assert essais == 3
 

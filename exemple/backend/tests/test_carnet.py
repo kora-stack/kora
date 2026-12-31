@@ -330,7 +330,8 @@ def lever(chemin: Path | str, code: str) -> Exception:
     """Exécute du code comme s'il venait d'un fichier, et rend l'erreur qu'il lève.
 
     Args:
-        chemin: Le fichier.
+        chemin: Le fichier. Hors du vrai projet : la mesure de la couverture chercherait un fichier
+            de ``app`` qui n'existe pas, et afficherait un avertissement à chaque « kora test ».
         code: Le code, dont la fonction « agir » est appelée.
 
     Returns:
@@ -343,9 +344,9 @@ def lever(chemin: Path | str, code: str) -> Exception:
     return attrapee.value
 
 
-def test_montre_la_ligne_du_module_plutot_que_celle_du_socle() -> None:
-    socle_ = RACINE / "backend/app/base/connexion.py"
-    module_ = RACINE / "backend/app/modules/ordonnances/impression.py"
+def test_montre_la_ligne_du_module_plutot_que_celle_du_socle(tmp_path: Path) -> None:
+    socle_ = tmp_path / "backend/app/base/connexion.py"
+    module_ = tmp_path / "backend/app/modules/ordonnances/impression.py"
     interne = compile("def agir():\n    {}['x']\n", str(socle_), "exec")
     espace: dict[str, Any] = {}
     exec(interne, espace)  # noqa: S102
@@ -355,7 +356,7 @@ def test_montre_la_ligne_du_module_plutot_que_celle_du_socle() -> None:
 
     with pytest.raises(KeyError) as attrapee:
         dedans["imprimer"](espace["agir"])
-    dit = raconter(attrapee.value, RACINE)
+    dit = raconter(attrapee.value, tmp_path)
 
     assert dit["code.file.path"] == "backend/app/modules/ordonnances/impression.py"
     assert (dit["code.line.number"], dit["code.function.name"]) == (2, "imprimer")
@@ -434,14 +435,14 @@ def test_ne_montre_jamais_ou_le_serveur_range_ses_programmes(tmp_path: Path) -> 
     assert dit["lignes"][-1]["code.file.path"] == "fournisseur/envoi.py"
 
 
-def test_une_erreur_sans_fin_garde_vingt_lignes() -> None:
-    chemin = RACINE / "backend/app/modules/boucle.py"
-    dit = raconter(lever(chemin, "def agir():\n    agir()\n"), RACINE)
+def test_une_erreur_sans_fin_garde_vingt_lignes(tmp_path: Path) -> None:
+    chemin = tmp_path / "backend/app/modules/boucle.py"
+    dit = raconter(lever(chemin, "def agir():\n    agir()\n"), tmp_path)
     assert dit["exception.type"] == "RecursionError"
     assert len(dit["lignes"]) == 20
 
 
-def test_la_premiere_cause_est_gardee_sans_son_message() -> None:
+def test_la_premiere_cause_est_gardee_sans_son_message(tmp_path: Path) -> None:
     code = (
         "def agir():\n"
         "    try:\n"
@@ -449,7 +450,7 @@ def test_la_premiere_cause_est_gardee_sans_son_message() -> None:
         "    except KeyError as e:\n"
         "        raise ValueError('Awa') from e\n"
     )
-    dit = raconter(lever(RACINE / "backend/app/modules/tarifs.py", code), RACINE)
+    dit = raconter(lever(tmp_path / "backend/app/modules/tarifs.py", code), tmp_path)
     assert dit["exception.type"] == "ValueError"
     assert dit["cause"]["exception.type"] == "KeyError"
     assert dit["cause"]["code.line.number"] == 3

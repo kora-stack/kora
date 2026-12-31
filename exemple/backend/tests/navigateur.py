@@ -673,25 +673,29 @@ def ecran(scene: Scene, tmp_path: Path, request: pytest.FixtureRequest) -> Itera
     donnees.mkdir()
     application = creer(replace(scene.reglages, front=PAGES, donnees=donnees))
     defauts: list[str] = []
-    with _servir(application, tmp_path) as port, sync_playwright() as playwright:
-        try:
-            _, navigateur = ouvrir(playwright)
-        except NavigateurAbsentError as erreur:
-            pytest.fail(f"{erreur} ; lancez « kora test --navigateur ».", pytrace=False)
-        with navigateur:
-            page = navigateur.new_page(
+    try:
+        with (
+            _servir(application, tmp_path) as port,
+            sync_playwright() as playwright,
+            ouvrir(playwright) as (_, navigateur),
+        ):
+            # Un contexte, et non « new_page » : un parcours peut ainsi ouvrir un second onglet.
+            contexte = navigateur.new_context(
                 base_url=f"https://acme.exemple.ci:{port}",
                 locale="fr-FR",
                 timezone_id="UTC",
                 # Le certificat ne sert qu'à ce test : personne ne le connaît.
                 ignore_https_errors=True,
             )
+            page = contexte.new_page()
             page.set_default_timeout(ATTENTE)
             _surveiller(page, defauts)
             yield Ecran(page, scene)
             if request.node.stash.get(ECHEC, False):
                 CAPTURES.mkdir(exist_ok=True)
                 page.screenshot(path=_image(request.node), full_page=True)
+    except NavigateurAbsentError as erreur:
+        pytest.fail(f"{erreur} ; lancez « kora test --navigateur ».", pytrace=False)
     if defauts:
         pytest.fail("La page a rencontré des erreurs : " + " ; ".join(defauts), pytrace=False)
 

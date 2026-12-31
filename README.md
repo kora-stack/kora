@@ -1,4 +1,4 @@
-<!-- version : 0.1.0-canary.20261231.828 -->
+<!-- version : 0.1.0-alpha.4 -->
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="brand/logo-complet-fond-sombre.svg">
@@ -12,7 +12,7 @@ Kora Stack crée une application web complète, la teste, puis la livre en un se
 
 L'application créée réunit une API FastAPI, des pages Next.js et une base PostgreSQL où les données de chaque client sont séparées. Les comptes, les rôles et les droits sont déjà là.
 
-> **Version d'essai.** Cette version, dite « canary », sert à découvrir Kora Stack. Elle peut contenir des défauts et changer sans prévenir. Elle est fournie sans garantie, et nous déconseillons de l'utiliser en production.
+> **Version d'essai.** Cette version sert à découvrir Kora Stack. Elle peut contenir des défauts et changer sans prévenir. Elle est fournie sans garantie, et nous déconseillons de l'utiliser en production.
 
 ## Ce que Kora Stack fait à votre place
 
@@ -53,11 +53,11 @@ Ce que vous changez à la main dans le code, vous l'écrivez encore vous-même.
 
 ## Comment Kora Stack est vérifié
 
-Une version n'est publiée que si **tous ses tests réussissent**. Celle-ci en a **5 096** :
+Une version n'est publiée que si **tous ses tests réussissent**. Celle-ci en a **5 113** :
 
 | Partie | Tests |
 | --- | --- |
-| La commande `kora`, et l'installation chez le client | 2 776 |
+| La commande `kora`, et l'installation chez le client | 2 793 |
 | Le serveur des applications créées | 1 756 |
 | Les pages des applications créées | 564 |
 
@@ -77,13 +77,13 @@ Ces tests réduisent les risques, sans les supprimer. Aucune société extérieu
 
 ## Télécharger
 
-Version `0.1.0-canary.20261231.828`, pour les machines Intel et AMD 64 bits :
+Version `0.1.0-alpha.4`, pour les machines Intel et AMD 64 bits :
 
 | Système | Fichier |
 | --- | --- |
-| Linux | [kora-0.1.0-canary.20261231.828-linux-amd64.tar.gz](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.828/kora-0.1.0-canary.20261231.828-linux-amd64.tar.gz) |
-| Windows | [kora-0.1.0-canary.20261231.828-windows-amd64.zip](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.828/kora-0.1.0-canary.20261231.828-windows-amd64.zip) |
-| Sommes de contrôle | [SHA256SUMS](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.828/SHA256SUMS) |
+| Linux | [kora-0.1.0-alpha.4-linux-amd64.tar.gz](https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.4/kora-0.1.0-alpha.4-linux-amd64.tar.gz) |
+| Windows | [kora-0.1.0-alpha.4-windows-amd64.zip](https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.4/kora-0.1.0-alpha.4-windows-amd64.zip) |
+| Sommes de contrôle | [SHA256SUMS](https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.4/SHA256SUMS) |
 
 Dans la page d'une version, ne prenez pas « Source code », que GitHub ajoute : ce fichier ne contient pas le programme.
 
@@ -94,11 +94,11 @@ Ce qui change est dans le [journal des changements](CHANGELOG.md). Les versions 
 Ces commandes téléchargent les deux fichiers, les contrôlent et installent `kora` dans votre dossier personnel. Elles s'arrêtent à la première erreur :
 
 ```bash
-curl -fLO https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.828/kora-0.1.0-canary.20261231.828-linux-amd64.tar.gz &&
-curl -fL -o SHA256SUMS https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.828/SHA256SUMS &&
+curl -fLO https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.4/kora-0.1.0-alpha.4-linux-amd64.tar.gz &&
+curl -fL -o SHA256SUMS https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.4/SHA256SUMS &&
 sha256sum --check --ignore-missing SHA256SUMS &&
 mkdir -p ~/.local/share &&
-tar -xzf kora-0.1.0-canary.20261231.828-linux-amd64.tar.gz -C ~/.local/share &&
+tar -xzf kora-0.1.0-alpha.4-linux-amd64.tar.gz -C ~/.local/share &&
 export PATH="$HOME/.local/share/kora:$PATH" &&
 kora version
 ```
@@ -110,9 +110,9 @@ kora version
 Dans PowerShell, depuis le dossier où vous avez téléchargé l'archive et `SHA256SUMS` :
 
 ```powershell
-Get-FileHash kora-0.1.0-canary.20261231.828-windows-amd64.zip
+Get-FileHash kora-0.1.0-alpha.4-windows-amd64.zip
 Get-Content SHA256SUMS
-Expand-Archive kora-0.1.0-canary.20261231.828-windows-amd64.zip "$env:LocalAppData\Programs"
+Expand-Archive kora-0.1.0-alpha.4-windows-amd64.zip "$env:LocalAppData\Programs"
 $ancien = [Environment]::GetEnvironmentVariable("Path", "User")
 [Environment]::SetEnvironmentVariable("Path", "$env:LocalAppData\Programs\kora;$ancien", "User")
 ```

@@ -10,7 +10,7 @@ body:
     attributes:
       label: Version
       description: Ce que répond « kora version ».
-      placeholder: kora 0.1.0-canary.20261225.312
+      placeholder: kora 0.1.0-alpha.4
     validations:
       required: true
   - type: dropdown

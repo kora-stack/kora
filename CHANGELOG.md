@@ -2,9 +2,9 @@
 
 Tout ce qui change dans Kora Stack pour celui qui s'en sert, du plus récent au plus ancien. Pour l'essentiel, avec des exemples, lisez la page « Nouveautés » du manuel : `kora docs nouveautes`.
 
-Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Pendant les versions d'essai, chaque changement est publié dès qu'il est prêt : les titres ci-dessous sont donc des étapes, et non des numéros de version.
+Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Une version nommée, comme 0.1.0-alpha.4, a son numéro et sa date. Les « étapes » d'avant n'ont pas été publiées à part : leurs changements sont sortis un à un, dans les versions canary, et 0.1.0-alpha.4 les contient tous.
 
-## Alpha.4, en préparation
+## 0.1.0-alpha.4, 31 décembre 2026
 
 ### Ajouté
 
@@ -69,6 +69,11 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Pour vos pages, `nomDe` et `sousLeNom` (`@/lib/personnes`) nomment une personne, même invitée et encore sans nom. Côté API, `Compte.appellation` fait de même. `usePersonne().compte` donne aussi `id`, qui ne change jamais, au contraire de l'adresse. Un test à vous qui écrit une session à la main doit y ajouter cet `id`.
 - Pendant les tests, `kora verifier`, `kora report`, `kora build` et `kora release` montrent une barre de progression : « Tests de l'API ███████░░░ 71 %, 2 912 sur 4 087 », avec le temps passé. Hors d'un terminal, une phrase s'écrit toutes les dix minutes. La sortie de `--json` ne change pas.
 
+### Changé
+
+- Kora publie maintenant des versions nommées. `kora update` donne à une version nommée la suivante, et jamais une canary. À une canary, il donne la version nommée sortie après elle, sinon la canary la plus récente.
+- `kora upgrade` et `kora doctor` savent laquelle est sortie la première, d'une version nommée et d'une canary du même numéro.
+
 ### Corrigé
 
 - **Pages blanches d'une application compilée sous Windows.** Un clic sur un menu pouvait ouvrir une page blanche, surtout un clic rapide : Next.js y donne à des fichiers un autre nom que celui que la page demande. `kora build`, `kora release`, `kora verifier` et `kora test --navigateur` corrigent maintenant ces noms. Un projet compilé sous Linux n'avait rien. **Pour un projet déjà créé, `kora update` ne suffit pas : lancez aussi `kora upgrade`,** puis livrez une nouvelle version. Sans cela, `kora build` refuse sous Windows, et le dit.
@@ -113,7 +118,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Baisser le nombre de fichiers d'un champ ne bloque plus les éléments qui en ont déjà davantage. Ils les gardent, sans pouvoir en ajouter.
 - Avec un choix multiple et un champ de fichiers dans le même module, un test livré échouait.
 
-## Alpha.3, en préparation
+## Étape alpha.3, décembre 2026
 
 ### Ajouté
 
@@ -238,7 +243,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Les tests de panne d'une application ne prennent plus une base un peu lente pour une panne : sur un poste chargé, `kora test` pouvait échouer sans raison. `PAUSE`, entre deux essais, est à part d'`ATTENTE`, le temps laissé à une connexion (`app/base/connexion.py`).
 - Le manuel ne laisse plus croire qu'une clé de service, comme celle d'un envoi de SMS, arrive à une application installée, ni que l'exemple « noter l'envoi » d'une facture envoie un e-mail. L'exemple de relance compte les jours à l'heure du lieu.
 
-## Alpha.2, en préparation
+## Étape alpha.2, décembre 2026
 
 ### Ajouté
 
@@ -296,7 +301,7 @@ Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Sous Windows, dans un projet neuf, `kora test --navigateur` ne reste plus figé après un parcours.
 - Une fiche garde son auteur et ses dates même si une requête de l'application se fait passer pour une migration. Dans un projet déjà créé, la correction arrive avec le prochain module ajouté. L'application refuse aussi un compte qui peut créer des tables temporaires ; celui que Kora prépare ne le peut pas.
 
-## Alpha.1, en préparation
+## Étape alpha.1, décembre 2026
 
 ### Ajouté
 

@@ -31,7 +31,9 @@ jobs:
   api:
     name: API
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Un projet neuf finit bien avant. Un gros projet peut demander plus d'une heure sans que rien n'y
+    # soit bloqué : ce minuteur n'arrête qu'un travail qui ne finirait jamais.
+    timeout-minutes: 180
     defaults:
       run:
         working-directory: backend
@@ -84,14 +86,17 @@ jobs:
         run: uv run python -m outils.base_de_test 4 >>"$GITHUB_ENV"
 
       # Quatre à la fois, chacun avec sa base : changez les deux nombres ensemble.
-      # Comprend les frontières entre modules, et 70 % de couverture par module.
+      # Comprend les frontières entre modules, et 70 % de couverture par module. Un test bloqué depuis
+      # vingt minutes arrête tout, et son nom est écrit : sinon, il tiendrait jusqu'au minuteur.
       - name: Lancer les tests
+        env:
+          PYTEST_ADDOPTS: -o faulthandler_timeout=1200 -o faulthandler_exit_on_timeout=true
         run: uv run pytest -n 4 --dist worksteal --max-worker-restart 0
 
   pages:
     name: Pages
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: frontend
@@ -147,7 +152,7 @@ jobs:
   parcours:
     name: Parcours
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: backend
@@ -202,6 +207,8 @@ jobs:
 
       # Avec Google Chrome, que GitHub installe sur ses machines : rien n'est téléchargé.
       - name: Suivre les parcours dans un navigateur
+        env:
+          PYTEST_ADDOPTS: -o faulthandler_timeout=1200 -o faulthandler_exit_on_timeout=true
         run: uv run pytest --navigateur --no-cov
 
       - name: Garder l'image des écrans en échec

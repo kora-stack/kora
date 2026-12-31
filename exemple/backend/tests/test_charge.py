@@ -198,6 +198,50 @@ def test_une_periode_se_recopie_sans_en_chevaucher_une_autre(scene: Scene) -> No
     scene.faire(remplir_la_liste)
 
 
+def test_les_dates_d_un_element_avancent_ensemble(scene: Scene) -> None:
+    """Un jour unique change d'une copie à l'autre, et le retour doit rester après lui."""
+    creer_factures(scene.adresses)
+    for ajout in (
+        "add column jour date",
+        "add column retour date",
+        "add column depart time",
+        "add column vu timestamptz",
+        "add constraint retour_apres check (retour >= jour)",
+    ):
+        executer(scene.adresses, f"alter table factures_de_test {ajout}")
+    jouer(
+        scene.adresses,
+        lambda: suivre_les_changements("factures_de_test"),
+        lambda: ajouter_une_corbeille("factures_de_test"),
+        lambda: rendre_unique("factures_de_test", "jour"),
+    )
+
+    async def remplir_la_liste(base: Base) -> None:
+        """Recopie une tournée de deux jours, puis compare ses dates.
+
+        Args:
+            base: La base ouverte.
+        """
+        element = await ajouter(base, scene.acme)
+        partir = (
+            "update factures_de_test set jour = '2027-03-12', retour = '2027-03-14',"
+            " depart = '23:30', vu = '2027-03-12 08:00+00' where id = :id"
+        )
+        async with base.session(scene.acme) as session:
+            await session.execute(sa.text(partir), {"id": element})
+        await recopier(base, scene.acme, element, nombre=2000)
+        async with base.session(scene.acme) as session:
+            vues = await session.execute(
+                sa.text(
+                    "select count(distinct jour), max(retour - jour), min(retour - jour),"
+                    " count(distinct depart), count(distinct vu) from factures_de_test"
+                )
+            )
+            assert tuple(vues.one()) == (2001, 2, 2, 1, 1)
+
+    scene.faire(remplir_la_liste)
+
+
 def test_un_element_se_recopie_meme_si_les_droits_se_limitent(scene: Scene) -> None:
     """Un module montre à chacun ses éléments, et en cache un champ : la copie voit tout."""
     creer_factures(scene.adresses)
@@ -252,6 +296,36 @@ def lecture(chemin: str, *parametres: dict[str, Any]) -> Lecture:
         La lecture.
     """
     return Lecture("Essai", Operation("x", "GET", chemin, {"parameters": list(parametres)}))
+
+
+@pytest.mark.parametrize("obligatoire", [False, True])
+def test_un_arbre_se_mesure_par_le_haut(scene: Scene, *, obligatoire: bool) -> None:
+    """L'exemple d'un identifiant ne désigne personne : l'étage dessous serait vide."""
+
+    def ouvrir_un_etage(sous: UUID | None = None) -> list[int]:
+        """Rend un étage, vide sous un élément que personne ne connaît.
+
+        Args:
+            sous: L'élément ouvert.
+
+        Returns:
+            Des éléments.
+        """
+        return [] if sous else [1]
+
+    sous = {"name": "sous", "in": "query", "schema": {"type": "string", "format": "uuid"}}
+    scene.inscrire()
+    with scene.ouvrir(
+        ajouter=lambda api: api.add_api_route(
+            "/api/etage", ouvrir_un_etage, dependencies=[connecte()]
+        )
+    ) as visite:
+        connecter(visite)
+        dites = list(regarder(visite, lecture("/api/etage", sous | {"required": obligatoire})))
+    # Obligatoire, il reste : la liste est vide, et cela se dit.
+    assert [(genre, "vide" in phrase) for genre, phrase in dites] == (
+        [(NON_MESUREE, True)] if obligatoire else []
+    )
 
 
 def test_une_liste_lente_est_nommee(scene: Scene, monkeypatch: pytest.MonkeyPatch) -> None:

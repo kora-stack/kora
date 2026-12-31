@@ -22,7 +22,9 @@ jobs:
   rapport:
     name: Rapport
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Tous les tests s'y suivent : un gros projet demande des heures. « kora report » arrête lui-même des
+    # tests bloqués, bien avant ; GitHub, lui, n'accorde jamais plus de six heures.
+    timeout-minutes: 350
     steps:
       - name: Récupérer le code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

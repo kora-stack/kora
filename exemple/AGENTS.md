@@ -172,7 +172,7 @@ kora build                         # contrôler le projet, puis fabriquer les pa
 kora release                       # publier une version pour les clients : seulement si on te le demande
 ```
 
-`kora verifier --json` prend quelques minutes, bien plus sur un petit poste : donne-lui un délai d'au moins vingt minutes, ou lance-la en arrière-plan. Coupée avant la fin, elle ne prouve rien. `reussi` dit si tout est bon.
+`kora verifier --json` prend quelques minutes, et plus d'une heure pour un gros projet sur un petit poste : lance-la en arrière-plan, ou sans délai. Elle arrête elle-même des tests bloqués. Coupée avant la fin, elle ne prouve rien. `reussi` dit si tout est bon.
 
 `kora build` fait les mêmes contrôles, demande le même délai, et refuse de livrer s'ils échouent. N'emploie `--sans-verifier` que si on te le demande.
 

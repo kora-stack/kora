@@ -10,7 +10,7 @@ lignes lues, lui, est le même partout : il montre la page qui sera lente chez l
 
 import time
 from collections import Counter
-from collections.abc import Generator, Iterator
+from collections.abc import Generator, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, replace
@@ -108,6 +108,13 @@ VARIER = {
 """Comment changer une valeur unique d'une ligne à l'autre, selon la famille de son genre dans
 PostgreSQL : texte, nombre, date. La minute est pour une heure seule, qu'un jour ne change pas.
 Aucun champ ne peut s'appeler « kora rang »."""
+
+DATES = ("date", "timestamp without time zone")
+"""Genres des dates d'une saisie. Celles de Kora, comme « ajoute_le », ont un fuseau."""
+
+PATIENCE = "5min"
+"""Temps laissé à PostgreSQL pour les copies. Une règle regardée ligne par ligne, comme celle des
+périodes, dépasse sur un poste occupé les trente secondes d'une demande ordinaire."""
 
 
 class RemplissageError(Exception):
@@ -287,7 +294,7 @@ async def recopier(
             if await session.scalar(sa.text(present), {"id": element}) is None:
                 continue
             colonnes = await session.execute(sa.text(COLONNES), {"table": f"public.{citer(table)}"})
-            valeurs = {citer(c.nom): _valeur(c) for c in colonnes}
+            valeurs = _valeurs(colonnes.all())
             copie = (
                 f"insert into {citer(table)} ({', '.join(valeurs)})"  # noqa: S608
                 f" select {', '.join(valeurs.values())}"
@@ -298,6 +305,7 @@ async def recopier(
             # copies de la liste ont déjà.
             debut = 2 * nombre if jetee else 1
             rangs = {"debut": debut, "fin": debut + nombre - 1}
+            await session.execute(sa.text(f"set local statement_timeout = '{PATIENCE}'"))
             try:
                 await session.execute(sa.text(copie), rangs | {"id": element})
                 if jetee:
@@ -317,11 +325,32 @@ async def recopier(
     raise RemplissageError("aucune table ne contient l'élément ajouté")
 
 
-def _valeur(colonne: Any) -> str:  # noqa: ANN401
+def _valeurs(colonnes: Sequence[Any]) -> dict[str, str]:
+    """Écrit les valeurs d'une copie.
+
+    Si une date change d'une copie à l'autre, toutes celles de la saisie avancent d'autant : une
+    tournée garde son retour après son départ, comme sa table l'exige. Une heure seule n'avance
+    pas avec elles, car elle repasserait par minuit.
+
+    Args:
+        colonnes: Les lignes de COLONNES.
+
+    Returns:
+        Un morceau de SQL pour chaque colonne, dont le nom est entre guillemets.
+    """
+    avancent = any(c.unique and c.genre in DATES for c in colonnes)
+    return {
+        citer(c.nom): _valeur(c, varie=c.unique or (avancent and c.genre in DATES))
+        for c in colonnes
+    }
+
+
+def _valeur(colonne: Any, *, varie: bool) -> str:  # noqa: ANN401
     """Écrit la valeur d'une colonne dans une copie.
 
     Args:
         colonne: Une ligne de COLONNES.
+        varie: Vrai si elle change d'une copie à l'autre.
 
     Returns:
         Un morceau de SQL.
@@ -329,7 +358,7 @@ def _valeur(colonne: Any) -> str:  # noqa: ANN401
     nom = citer(colonne.nom)
     if colonne.nom == "id":
         return "gen_random_uuid()"
-    if colonne.nom == "tenant_id" or not colonne.unique or colonne.famille not in VARIER:
+    if colonne.nom == "tenant_id" or not varie or colonne.famille not in VARIER:
         return nom
     return f"cast({VARIER[colonne.famille].format(nom)} as {colonne.genre})"
 
@@ -417,7 +446,7 @@ def regarder(
     Yields:
         PEINE ou NON_MESUREE, et une phrase, pour chaque demande qui n'est pas juste.
     """
-    simple = ordinaire(lecture.operation)
+    simple = _sans_viser(lecture.operation)
     cas = {"": simple} | {
         f", en cherchant dans « {nom} »": replace(
             simple, parametres={**simple.parametres, nom: texte}
@@ -459,6 +488,30 @@ def regarder(
             defauts.append(f"répond en {f'{duree:.1f}'.replace('.', ',')} s")
         if defauts:
             yield PEINE, f"{nom}, {', '.join(defauts)}"
+
+
+def _sans_viser(operation: Operation) -> Demande:
+    """Prépare la demande d'une liste entière, sans les paramètres qui désignent un élément.
+
+    L'exemple d'un identifiant ne désigne personne : l'étage de l'arbre « sous » lui serait vide, et
+    ne mesurerait rien.
+
+    Args:
+        operation: La route.
+
+    Returns:
+        La demande. Un identifiant obligatoire y reste.
+    """
+    demande = ordinaire(operation)
+    vises = {
+        parametre["name"]
+        for contrat, parametre in lire_les_parametres(operation)
+        if parametre["in"] == "query"
+        and not parametre.get("required")
+        and suivre(contrat, parametre.get("schema", {}))[1].get("format") == "uuid"
+    }
+    gardes = {nom: valeur for nom, valeur in demande.parametres.items() if nom not in vises}
+    return replace(demande, parametres=gardes)
 
 
 def _vide(reponse: Response) -> bool:

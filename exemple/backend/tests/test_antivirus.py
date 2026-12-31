@@ -7,13 +7,14 @@ import json
 import logging
 import marshal
 import os
+import socket
 import sys
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event
-from typing import Any
+from typing import Any, override
 
 import pytest
 
@@ -25,6 +26,7 @@ from app.fichiers.antivirus import (
     ClamAV,
     Controle,
     NonLuError,
+    Prise,
     Systeme,
     Veille,
     VirusError,
@@ -125,6 +127,183 @@ async def test_ce_qui_n_est_pas_lu_en_entier_est_refuse(
         with pytest.raises(NonLuError) as refus:
             await controle.controler(sain)
         assert "StreamMaxLength" in refus.value.cause
+
+
+class Lent(io.BytesIO):
+    """Un contenu dont la suite n'arrive qu'après un événement.
+
+    Attributes:
+        demandee: Réglé quand la suite est demandée.
+    """
+
+    def __init__(self, suite: Event) -> None:
+        """Prépare deux morceaux de 20 000 octets.
+
+        Args:
+            suite: Ce que le second attend.
+        """
+        super().__init__(bytes(40_000))
+        self.demandee = Event()
+        self._suite = suite
+
+    def read(self, _taille: int | None = -1, /) -> bytes:
+        """Lit un morceau.
+
+        Args:
+            _taille: Sans effet : un morceau a toujours la même.
+
+        Returns:
+            Le morceau.
+        """
+        if self.tell():
+            self.demandee.set()
+            assert self._suite.wait(10)
+        return super().read(20_000)
+
+
+@pytest.fixture
+def prises(monkeypatch: pytest.MonkeyPatch) -> list[Prise]:
+    """Retient chaque connexion ouverte vers ClamAV.
+
+    Args:
+        monkeypatch: Le montage de pytest.
+
+    Returns:
+        Les connexions, dans l'ordre.
+    """
+    ouvertes: list[Prise] = []
+
+    class Suivie(Prise):
+        """Une connexion qui s'inscrit."""
+
+        def __init__(self, famille: int, genre: int, protocole: int) -> None:
+            """Ouvre la connexion et la retient.
+
+            Args:
+                famille: IPv4 ou IPv6.
+                genre: Le genre de connexion.
+                protocole: Le protocole.
+            """
+            super().__init__(famille, genre, protocole)
+            ouvertes.append(self)
+
+    monkeypatch.setattr(antivirus, "Prise", Suivie)
+    return ouvertes
+
+
+async def fermees(prises: list[Prise]) -> bool:
+    """Attend, deux secondes au plus, que des connexions se ferment : asyncio le fait juste après.
+
+    Args:
+        prises: Les connexions.
+
+    Returns:
+        Vrai si toutes le sont, et s'il y en a eu.
+    """
+    for _ in range(200):
+        if prises and all(prise.fileno() == -1 for prise in prises):
+            return True
+        await asyncio.sleep(0.01)
+    return False
+
+
+async def test_chaque_adresse_est_essayee(
+    service: FauxClamAV, prises: list[Prise], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Un nom comme « localhost » en donne plusieurs. IPv6 peut être coupé sur le serveur : créer la
+    # connexion échoue alors déjà. Et ClamAV peut n'écouter que sur l'une d'elles.
+    adresses = [(65_000, ("::1", 1)), (socket.AF_INET, ("127.0.0.1", 1))]
+
+    async def donner(*_: object, **__: object) -> list[tuple[int, int, int, str, Any]]:
+        """Remplace la recherche du nom.
+
+        Args:
+            *_: Le nom et le port, sans effet ici.
+            **__: Le genre de connexion, sans effet ici.
+
+        Returns:
+            Les adresses, comme « getaddrinfo ».
+        """
+        return [(famille, socket.SOCK_STREAM, 0, "", adresse) for famille, adresse in adresses]
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", donner)
+    clamav = ClamAV("localhost:3310")
+    with pytest.raises(AntivirusMuetError, match="ne répond pas sur"):
+        await clamav.chercher(io.BytesIO(b"sain"))
+    adresses.append((socket.AF_INET, ("127.0.0.1", service.server_address[1])))
+    assert await clamav.chercher(io.BytesIO(b"sain")) is None
+    assert await fermees(prises)
+
+
+async def test_une_connexion_coupee_se_ferme_quand_meme(
+    service: FauxClamAV, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ouvertes: list[Prise] = []
+
+    class Coupee(Prise):
+        """Une connexion dont le système refuse la fin, comme après une coupure.
+
+        Après une vraie coupure, Windows ne refuse que de temps en temps, selon l'instant. Un sens
+        qui n'existe pas donne le même refus à coup sûr, sur tous les systèmes.
+        """
+
+        @override
+        def shutdown(self, how: int, /) -> None:
+            """Demande une fin que le système refuse.
+
+            Args:
+                how: Le sens à fermer, remplacé.
+            """
+            ouvertes.append(self)
+            super().shutdown(99)
+
+        @override
+        def close(self) -> None:
+            """Ferme. Hors de Windows, asyncio n'appelle pas « shutdown » : c'est fait ici."""
+            if not ouvertes:
+                self.shutdown(socket.SHUT_RDWR)
+            super().close()
+
+    monkeypatch.setattr(antivirus, "Prise", Coupee)
+    service.limite = 1
+    with pytest.raises(NonLuError):
+        await ClamAV(service.adresse).chercher(io.BytesIO(b"trop grand"))
+    assert await fermees(ouvertes)
+
+
+async def test_la_connexion_se_ferme_dans_tous_les_cas(
+    service: FauxClamAV, prises: list[Prise]
+) -> None:
+    clamav = ClamAV(service.adresse)
+    assert await clamav.chercher(io.BytesIO(b"sain")) is None
+    assert await clamav.chercher(io.BytesIO(VIRUS)) == "Essai.Virus"
+    service.limite = 1
+    with pytest.raises(NonLuError):
+        await clamav.chercher(io.BytesIO(b"trop grand"))
+    with pytest.raises(AntivirusMuetError):
+        await ClamAV("127.0.0.1:1").chercher(io.BytesIO(b"sain"))
+    assert len(prises) == 4
+    assert await fermees(prises)
+
+    # La personne ferme sa page pendant l'envoi.
+    suite = Event()
+    contenu = Lent(suite)
+    envoi = asyncio.create_task(clamav.chercher(contenu))
+    assert await asyncio.to_thread(contenu.demandee.wait, 10)
+    envoi.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await envoi
+    suite.set()
+    assert len(prises) == 5
+    assert await fermees(prises)
+
+
+def test_seule_l_erreur_de_la_fermeture_est_ignoree() -> None:
+    # Une connexion jamais ouverte refuse tout, comme une connexion coupée.
+    with Prise() as prise:
+        prise.shutdown(socket.SHUT_RDWR)
+        with pytest.raises(OSError):  # noqa: PT011
+            prise.send(b"suite")
 
 
 async def test_un_antivirus_qui_cache_ses_limites_n_est_pas_cru(

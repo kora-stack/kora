@@ -31,6 +31,10 @@ DELAI = 60.0
 class Application:
     """« python -m app », lancé dans une copie du projet.
 
+    Elle a sa propre console sous Windows. « start_new_session » n'y fait rien : ces groupes
+    n'existent que sous Linux et macOS. Or uvicorn, pour recharger, y envoie Ctrl+C à toute la
+    console. Les tests, « kora » et le terminal le recevraient aussi, et s'arrêteraient.
+
     Attributes:
         port: Port libre donné à l'application.
         sortie: Tout ce que l'application a écrit jusqu'ici.
@@ -65,6 +69,8 @@ class Application:
             },
             # Un groupe à part, pour atteindre aussi le processus de l'application.
             start_new_session=True,
+            # Et une console à part, sous Windows : voir la classe.
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,

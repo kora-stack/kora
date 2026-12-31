@@ -20,6 +20,7 @@ import errno
 import io
 import json
 import logging
+import socket
 import struct
 import sys
 import time
@@ -30,7 +31,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
-from typing import BinaryIO, Protocol
+from typing import BinaryIO, Protocol, override
 from uuid import uuid4
 
 from app.fichiers.champ import DECLARES
@@ -414,6 +415,25 @@ def _separer(porte: str) -> tuple[str, int] | None:
     return (machine.strip("[]"), int(port)) if deux_points and port.isdecimal() else None
 
 
+class Prise(socket.socket):
+    """Une connexion que l'on peut fermer même si l'autre bout l'a déjà coupée.
+
+    Sous Windows, asyncio appelle « shutdown » avant de fermer. Quand ClamAV a coupé, cet appel
+    échoue, et asyncio ne ferme alors plus rien : une erreur part dans le journal, et la connexion
+    reste ouverte.
+    """
+
+    @override
+    def shutdown(self, how: int, /) -> None:
+        """Annonce la fin à l'autre bout, s'il est encore là.
+
+        Args:
+            how: Le sens à fermer, comme « socket.SHUT_RDWR ».
+        """
+        with contextlib.suppress(OSError):
+            super().shutdown(how)
+
+
 async def _joindre(porte: str) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
     """Ouvre une porte.
 
@@ -427,10 +447,49 @@ async def _joindre(porte: str) -> tuple[asyncio.StreamReader, asyncio.StreamWrit
         OSError: Personne n'y répond, ou cette adresse n'en est pas une.
     """
     if reseau := _separer(porte):
-        return await asyncio.open_connection(*reseau)
+        return await _relier(*reseau)
     if sys.platform == "win32":
         raise OSError("sous Windows, donnez « machine:port »")
     return await asyncio.open_unix_connection(porte)
+
+
+async def _relier(machine: str, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Ouvre une connexion par le réseau, qui se ferme bien même coupée : voir « Prise ».
+
+    Args:
+        machine: Son nom ou son adresse. Un nom peut en donner plusieurs : elles sont essayées
+            l'une après l'autre.
+        port: Son port.
+
+    Returns:
+        De quoi lire et écrire.
+
+    Raises:
+        OSError: Aucune de ses adresses ne répond.
+    """
+    boucle = asyncio.get_running_loop()
+    refus = OSError(f"{machine} n'a pas d'adresse")
+    for famille, genre, protocole, _, adresse in await boucle.getaddrinfo(
+        machine, port, type=socket.SOCK_STREAM
+    ):
+        try:
+            # Échoue déjà ici si le serveur n'a pas ce genre d'adresse, comme IPv6 coupé.
+            prise = Prise(famille, genre, protocole)
+        except OSError as erreur:
+            refus = erreur
+            continue
+        try:
+            prise.setblocking(False)
+            await boucle.sock_connect(prise, adresse)
+            return await asyncio.open_connection(sock=prise)
+        except OSError as erreur:
+            prise.close()
+            refus = erreur
+        except BaseException:
+            # Abandonnée en route : personne d'autre ne la fermerait.
+            prise.close()
+            raise
+    raise refus
 
 
 async def _envoyer(ecriture: asyncio.StreamWriter, contenu: BinaryIO) -> None:

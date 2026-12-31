@@ -1,4 +1,4 @@
-<!-- version : 0.1.0-canary.20261231.806 -->
+<!-- version : 0.1.0-canary.20261231.809 -->
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="brand/logo-complet-fond-sombre.svg">
@@ -14,13 +14,50 @@ L'application créée réunit une API FastAPI, des pages Next.js et une base Pos
 
 > **Version d'essai.** Cette version, dite « canary », sert à découvrir Kora Stack. Elle peut contenir des défauts et changer sans prévenir. Elle est fournie sans garantie, et nous déconseillons de l'utiliser en production.
 
+## Ce que Kora Stack fait à votre place
+
+Certaines tâches sont toujours remises à plus tard : le rapport, la documentation, les tests. Kora Stack s'en charge, dès cette version d'essai.
+
+### Un rapport avec chaque version
+
+Une école demande une preuve avant d'accepter la version 1.4.0 de son application. Une commande l'écrit :
+
+```bash
+kora report --version 1.4.0
+```
+
+<img src="brand/rapport.png" alt="Le haut d'un rapport : « Cette version peut être livrée. Des avertissements restent à lire. », 4327 tests réussis, 15 scénarios du métier tenus sur 15, 98 % du code de l'API parcouru." width="720">
+
+- **Votre client peut le lire :** ce qui change, ce que l'application promet, en phrases françaises, et les tests qui le montrent.
+- **Il ne cache rien.** Un test échoue ? Il écrit que la version n'est pas prête. Un contrôle n'a pas pu se faire ? Il le dit aussi.
+- **Il peut se faire tout seul.** Sur GitHub, posez l'étiquette de la version : le rapport est joint au résultat.
+
+### Une documentation qui naît avec le code
+
+- **Pour votre équipe :** chaque module créé arrive avec sa page, qui dit quel fichier changer pour quoi. Ajoutez un champ avec `kora module champ`, et elle le reçoit aussi.
+- **Pour vos utilisateurs :** l'application a déjà sa page « Aide », qui explique chaque module et chaque champ.
+- **Pour qui reprend le projet :** `kora carte` dessine les modules, les droits et les tables, à partir du code du moment.
+
+Ce que vous changez à la main dans le code, vous l'écrivez encore vous-même.
+
+### Et le reste
+
+| La corvée | Ce que fait Kora Stack |
+| --- | --- |
+| Écrire les premiers tests | Chaque module créé arrive avec les siens |
+| Comprendre une panne chez un client | L'écran donne une référence. Elle mène au fichier et à la ligne |
+| Surveiller les failles après la livraison | Chaque lundi, dans votre dépôt GitHub privé, une fiche dit quoi corriger, avec la commande |
+| Sauvegarder | Chaque nuit, dans un fichier chiffré, que le serveur essaie de remettre une fois par semaine |
+| Savoir qui valide quoi | Un garage fait accepter une grosse réparation par la comptable : quelques lignes dans un fichier |
+| Guider un assistant de code | Le projet arrive avec ses règles, et `kora mcp` lui donne les outils de Kora Stack |
+
 ## Comment Kora Stack est vérifié
 
-Une version n'est publiée que si **tous ses tests réussissent**. Celle-ci en a **5 090** :
+Une version n'est publiée que si **tous ses tests réussissent**. Celle-ci en a **5 091** :
 
 | Partie | Tests |
 | --- | --- |
-| La commande `kora`, et l'installation chez le client | 2 774 |
+| La commande `kora`, et l'installation chez le client | 2 775 |
 | Le serveur des applications créées | 1 752 |
 | Les pages des applications créées | 564 |
 
@@ -40,13 +77,13 @@ Ces tests réduisent les risques, sans les supprimer. Aucune société extérieu
 
 ## Télécharger
 
-Version `0.1.0-canary.20261231.806`, pour les machines Intel et AMD 64 bits :
+Version `0.1.0-canary.20261231.809`, pour les machines Intel et AMD 64 bits :
 
 | Système | Fichier |
 | --- | --- |
-| Linux | [kora-0.1.0-canary.20261231.806-linux-amd64.tar.gz](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.806/kora-0.1.0-canary.20261231.806-linux-amd64.tar.gz) |
-| Windows | [kora-0.1.0-canary.20261231.806-windows-amd64.zip](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.806/kora-0.1.0-canary.20261231.806-windows-amd64.zip) |
-| Sommes de contrôle | [SHA256SUMS](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.806/SHA256SUMS) |
+| Linux | [kora-0.1.0-canary.20261231.809-linux-amd64.tar.gz](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.809/kora-0.1.0-canary.20261231.809-linux-amd64.tar.gz) |
+| Windows | [kora-0.1.0-canary.20261231.809-windows-amd64.zip](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.809/kora-0.1.0-canary.20261231.809-windows-amd64.zip) |
+| Sommes de contrôle | [SHA256SUMS](https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.809/SHA256SUMS) |
 
 Dans la page d'une version, ne prenez pas « Source code », que GitHub ajoute : ce fichier ne contient pas le programme.
 
@@ -57,11 +94,11 @@ Ce qui change est dans le [journal des changements](CHANGELOG.md). Les versions 
 Ces commandes téléchargent les deux fichiers, les contrôlent et installent `kora` dans votre dossier personnel. Elles s'arrêtent à la première erreur :
 
 ```bash
-curl -fLO https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.806/kora-0.1.0-canary.20261231.806-linux-amd64.tar.gz &&
-curl -fL -o SHA256SUMS https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.806/SHA256SUMS &&
+curl -fLO https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.809/kora-0.1.0-canary.20261231.809-linux-amd64.tar.gz &&
+curl -fL -o SHA256SUMS https://github.com/kora-stack/kora/releases/download/v0.1.0-canary.20261231.809/SHA256SUMS &&
 sha256sum --check --ignore-missing SHA256SUMS &&
 mkdir -p ~/.local/share &&
-tar -xzf kora-0.1.0-canary.20261231.806-linux-amd64.tar.gz -C ~/.local/share &&
+tar -xzf kora-0.1.0-canary.20261231.809-linux-amd64.tar.gz -C ~/.local/share &&
 export PATH="$HOME/.local/share/kora:$PATH" &&
 kora version
 ```
@@ -73,9 +110,9 @@ kora version
 Dans PowerShell, depuis le dossier où vous avez téléchargé l'archive et `SHA256SUMS` :
 
 ```powershell
-Get-FileHash kora-0.1.0-canary.20261231.806-windows-amd64.zip
+Get-FileHash kora-0.1.0-canary.20261231.809-windows-amd64.zip
 Get-Content SHA256SUMS
-Expand-Archive kora-0.1.0-canary.20261231.806-windows-amd64.zip "$env:LocalAppData\Programs"
+Expand-Archive kora-0.1.0-canary.20261231.809-windows-amd64.zip "$env:LocalAppData\Programs"
 $ancien = [Environment]::GetEnvironmentVariable("Path", "User")
 [Environment]::SetEnvironmentVariable("Path", "$env:LocalAppData\Programs\kora;$ancien", "User")
 ```
@@ -86,7 +123,7 @@ Si Windows affiche « éditeur inconnu », c'est que ces programmes n'ont pas de
 
 ## Commencer
 
-Il faut aussi [Node.js 24](https://nodejs.org), [pnpm](https://pnpm.io/fr/installation), [uv](https://docs.astral.sh/uv/), [git](https://git-scm.com/downloads), et [Docker](https://docs.docker.com/get-started/get-docker/) ou [PostgreSQL](https://www.postgresql.org/download/).
+Il faut aussi [git](https://git-scm.com/downloads), et [Docker](https://docs.docker.com/get-started/get-docker/) ou [PostgreSQL](https://www.postgresql.org/download/) 16 au moins. S'il manque Node.js, pnpm ou uv, Kora Stack propose de les télécharger.
 
 ```bash
 kora playground

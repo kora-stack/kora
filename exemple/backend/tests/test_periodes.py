@@ -54,7 +54,7 @@ from app.module import Module
 from app.tableur.classeur import Classeur, Colonne
 from app.tableur.entree import EntreeExcel
 from app.tableur.importation import Import
-from tests.donnees import jouer
+from tests.donnees import attendre_en_base, attendre_un_bloque, jouer
 from tests.scene import Scene, connecter
 
 TABLE = "projections_de_test"
@@ -717,14 +717,20 @@ def test_deux_travaux_qui_s_attendent_ne_bloquent_personne(scene: Scene) -> None
 def test_un_import_pris_dans_une_attente_croisee_ne_laisse_rien(
     scene: Scene, awa: TestClient
 ) -> None:
-    """Le fichier prend la salle S et attend la T, que tient quelqu'un qui demande la S."""
+    """Le fichier prend la salle S et attend la T, que tient quelqu'un qui demande la S.
+
+    PostgreSQL cherche une seule fois par attente si elle se croise avec une autre, une seconde
+    après son début (« deadlock_timeout »), et arrête celui qui trouve. L'import doit donc être le
+    dernier à attendre. Pour cela, un troisième travail le retient sur la salle U, entre la S et
+    la T, jusqu'à ce que l'autre ait attendu la S trois fois ce délai, et donc cherché sans rien
+    trouver. Une machine lente allonge le test, sans changer celui qui est arrêté.
+    """
     huit, dix = (datetime.datetime.fromisoformat(soir(h)) for h in ("20:00", "22:00"))
     jour = "12/03/2027"
-    lignes = [(f"Fichier {s}", s, f"{jour} 20:00", f"{jour} 22:00") for s in ("R", "S", "T")]
-    attentes = sa.text("select count(*) from pg_locks where not granted")
+    lignes = [(f"Fichier {s}", s, f"{jour} 20:00", f"{jour} 22:00") for s in ("R", "S", "U", "T")]
 
     async def croiser(base: Base) -> tuple[Response, list[str]]:
-        """Tient la salle T, lance l'import, puis demande la S.
+        """Tient les salles U et T, lance l'import, demande la S, puis rend la U.
 
         Args:
             base: La base ouverte.
@@ -732,19 +738,29 @@ def test_un_import_pris_dans_une_attente_croisee_ne_laisse_rien(
         Returns:
             Ce que l'import répond, et les films enregistrés.
         """
-        async with base.session(scene.acme) as session:
-            session.add(Projection(film="À la page", salle="T", debut=huit, fin=dix))
-            await session.flush()
-            envoi = asyncio.create_task(asyncio.to_thread(envoyer, awa, "import", *lignes))
-            async with asyncio.timeout(20):
-                while not await session.scalar(attentes):  # noqa: ASYNC110
-                    await asyncio.sleep(0.05)
-            # L'import attend le premier : c'est lui que PostgreSQL arrête.
+        async with (
+            base.session(scene.acme) as retenue,
+            base.session(scene.acme) as session,
+            asyncio.TaskGroup() as groupe,
+        ):
+            for travail, salle in ((retenue, "U"), (session, "T")):
+                travail.add(Projection(film="À la page", salle=salle, debut=huit, fin=dix))
+                await travail.flush()
+            autre = await session.scalar(sa.text("select pg_backend_pid()"))
+            envoi = groupe.create_task(asyncio.to_thread(envoyer, awa, "import", *lignes))
+            await attendre_un_bloque(retenue)
             session.add(Projection(film="À la page", salle="S", debut=huit, fin=dix))
-            await session.flush()
-        reponse = await envoi
+            groupe.create_task(session.flush())
+            await attendre_en_base(
+                retenue,
+                "select clock_timestamp() - waitstart"
+                " > 3 * cast(current_setting('deadlock_timeout') as interval)"
+                " from pg_locks where pid = :autre and not granted",
+                autre=autre,
+            )
+            await retenue.rollback()
         async with base.session(scene.acme) as session:
-            return reponse, list(await session.scalars(sa.select(Projection.film)))
+            return envoi.result(), list(await session.scalars(sa.select(Projection.film)))
 
     reponse, films = scene.faire(croiser)
     assert reponse.status_code == 503, reponse.text

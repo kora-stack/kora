@@ -29,6 +29,7 @@ from tests.donnees import (
     Adresses,
     Horloge,
     Relais,
+    attendre_un_bloque,
     creer_compte,
     ouverte,
     par_un_relais,
@@ -838,10 +839,7 @@ async def test_fermer_une_session_pendant_que_le_compte_est_desactive(scene: Sce
             autre = sa.select(SessionOuverte.id).where(SessionOuverte.id == UUID(ouvertes[0]))
             await session.execute(autre.with_for_update())
             demande = groupe.create_task(visite.delete(f"/api/compte/sessions/{ouvertes[0]}"))
-            async with asyncio.timeout(10):
-                attente = sa.text("select count(*) from pg_locks where not granted")
-                while not await session.scalar(attente):
-                    await session.execute(sa.text("select pg_sleep(0.02)"))
+            await attendre_un_bloque(session)
             await sessions.fermer_toutes(session, compte.id)
             await session.commit()
         assert demande.result().status_code == 401

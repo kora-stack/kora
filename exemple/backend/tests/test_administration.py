@@ -30,7 +30,7 @@ from app.installable.droits import REGLER as ICONE
 from app.personnes.droits import CHERCHER, EFFACER
 from app.principal import assembler
 from app.travaux.droits import SUIVRE
-from tests.donnees import Horloge, creer_role, ouverte, socle
+from tests.donnees import Horloge, attendre_un_bloque, creer_role, ouverte, socle
 from tests.scene import EMAIL, MOT_DE_PASSE, Scene, connecter
 
 CHEF = "chef@exemple.ci"
@@ -732,11 +732,7 @@ async def test_un_auteur_desactive_pendant_sa_demande(scene: Scene) -> None:
                 visite.put(f"{ADRESSE}/{koffi.id}/roles", json={"roles": [LECTEUR]})
             )
             # La demande a passé le contrôle de la route, et attend notre travail.
-            async with asyncio.timeout(10):
-                while not await session.scalar(
-                    sa.text("select count(*) from pg_locks where not granted")
-                ):
-                    await session.execute(sa.text("select pg_sleep(0.02)"))
+            await attendre_un_bloque(session)
             await session.execute(sa.update(Compte).where(Compte.id == moi.id).values(actif=False))
             await session.commit()
         assert demande.result().status_code == 401

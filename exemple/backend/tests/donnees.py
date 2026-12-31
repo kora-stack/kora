@@ -572,6 +572,48 @@ async def changer_de_version(session: AsyncSession) -> None:
     )
 
 
+async def attendre_en_base(session: AsyncSession, requete: str, **valeurs: object) -> Any:  # noqa: ANN401
+    """Attend que PostgreSQL réponde autre chose que rien, zéro ou faux, en 20 secondes au plus.
+
+    Args:
+        session: Session qui pose la question. Elle garde ce qu'elle a déjà pris.
+        requete: La question, en SQL. Elle rend une seule valeur.
+        **valeurs: Ce que la question nomme avec « : ».
+
+    Returns:
+        La réponse.
+    """
+    async with asyncio.timeout(20):
+        while not (reponse := await session.scalar(sa.text(requete), valeurs)):
+            await session.execute(sa.text("select pg_sleep(0.02)"))
+    return reponse
+
+
+async def attendre_un_bloque(session: AsyncSession) -> int:
+    """Attend qu'un autre travail soit bloqué par ce que cette session a pris.
+
+    À prendre pour prouver que deux travaux se croisent. Compter les attentes de « pg_locks » ne
+    suffit pas : cette table montre celles de tout le serveur, donc aussi celles des tests que
+    « kora test » mène à côté, dans une autre base.
+
+    Args:
+        session: Session qui a pris la ligne ou la table.
+
+    Returns:
+        Le numéro, dans PostgreSQL, de la connexion bloquée.
+
+    Example:
+        await session.get_one(Compte, cle, with_for_update=True)
+        demande = groupe.create_task(visite.delete(adresse))
+        await attendre_un_bloque(session)
+    """
+    return await attendre_en_base(
+        session,
+        "select pid from pg_locks"
+        " where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)) limit 1",
+    )
+
+
 def par_un_relais(adresse: str, port: int) -> str:
     """Fait passer une adresse par un port de cette machine.
 

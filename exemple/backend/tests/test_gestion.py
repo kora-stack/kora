@@ -13,7 +13,15 @@ from app.comptes.__main__ import executer
 from app.comptes.modeles import Compte
 from app.comptes.sessions import Visiteur
 from app.droits.modeles import ADMINISTRATEUR, LECTEUR, MEMBRE, Role
-from tests.donnees import Adresses, Horloge, creer_client, creer_compte, creer_role, ouverte
+from tests.donnees import (
+    Adresses,
+    Horloge,
+    attendre_un_bloque,
+    creer_client,
+    creer_compte,
+    creer_role,
+    ouverte,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -240,10 +248,7 @@ async def test_inviter_attend_un_role_en_cours_de_suppression(adresses: Adresses
             await gestion.reserver_les_droits(session)
             ordre = ("inviter", EMAIL, "--client", "acme", "--role", "Caisse")
             demande = asyncio.create_task(refus_de(adresses, *ordre))
-            async with asyncio.timeout(10):
-                attente = sa.text("select count(*) from pg_locks where not granted")
-                while not await session.scalar(attente):
-                    await session.execute(sa.text("select pg_sleep(0.02)"))
+            await attendre_un_bloque(session)
             await session.execute(sa.delete(Role))
             await session.commit()
         assert "Rôle « Caisse » inconnu" in await demande

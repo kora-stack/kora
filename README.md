@@ -1,4 +1,4 @@
-<!-- version : 0.1.0-alpha.4 -->
+<!-- version : 0.1.0-alpha.5 -->
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="brand/logo-complet-fond-sombre.svg">
@@ -53,11 +53,11 @@ Ce que vous changez à la main dans le code, vous l'écrivez encore vous-même.
 
 ## Comment Kora Stack est vérifié
 
-Une version n'est publiée que si **tous ses tests réussissent**. Celle-ci en a **5 113** :
+Une version n'est publiée que si **tous ses tests réussissent**. Celle-ci en a **5 279** :
 
 | Partie | Tests |
 | --- | --- |
-| La commande `kora`, et l'installation chez le client | 2 793 |
+| La commande `kora`, et l'installation chez le client | 2 959 |
 | Le serveur des applications créées | 1 756 |
 | Les pages des applications créées | 564 |
 
@@ -77,13 +77,13 @@ Ces tests réduisent les risques, sans les supprimer. Aucune société extérieu
 
 ## Télécharger
 
-Version `0.1.0-alpha.4`, pour les machines Intel et AMD 64 bits :
+Version `0.1.0-alpha.5`, pour les machines Intel et AMD 64 bits :
 
 | Système | Fichier |
 | --- | --- |
-| Linux | [kora-0.1.0-alpha.4-linux-amd64.tar.gz](https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.4/kora-0.1.0-alpha.4-linux-amd64.tar.gz) |
-| Windows | [kora-0.1.0-alpha.4-windows-amd64.zip](https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.4/kora-0.1.0-alpha.4-windows-amd64.zip) |
-| Sommes de contrôle | [SHA256SUMS](https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.4/SHA256SUMS) |
+| Linux | [kora-0.1.0-alpha.5-linux-amd64.tar.gz](https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.5/kora-0.1.0-alpha.5-linux-amd64.tar.gz) |
+| Windows | [kora-0.1.0-alpha.5-windows-amd64.zip](https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.5/kora-0.1.0-alpha.5-windows-amd64.zip) |
+| Sommes de contrôle | [SHA256SUMS](https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.5/SHA256SUMS) |
 
 Dans la page d'une version, ne prenez pas « Source code », que GitHub ajoute : ce fichier ne contient pas le programme.
 
@@ -94,11 +94,11 @@ Ce qui change est dans le [journal des changements](CHANGELOG.md). Les versions 
 Ces commandes téléchargent les deux fichiers, les contrôlent et installent `kora` dans votre dossier personnel. Elles s'arrêtent à la première erreur :
 
 ```bash
-curl -fLO https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.4/kora-0.1.0-alpha.4-linux-amd64.tar.gz &&
-curl -fL -o SHA256SUMS https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.4/SHA256SUMS &&
+curl -fLO https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.5/kora-0.1.0-alpha.5-linux-amd64.tar.gz &&
+curl -fL -o SHA256SUMS https://github.com/kora-stack/kora/releases/download/v0.1.0-alpha.5/SHA256SUMS &&
 sha256sum --check --ignore-missing SHA256SUMS &&
 mkdir -p ~/.local/share &&
-tar -xzf kora-0.1.0-alpha.4-linux-amd64.tar.gz -C ~/.local/share &&
+tar -xzf kora-0.1.0-alpha.5-linux-amd64.tar.gz -C ~/.local/share &&
 export PATH="$HOME/.local/share/kora:$PATH" &&
 kora version
 ```
@@ -110,9 +110,9 @@ kora version
 Dans PowerShell, depuis le dossier où vous avez téléchargé l'archive et `SHA256SUMS` :
 
 ```powershell
-Get-FileHash kora-0.1.0-alpha.4-windows-amd64.zip
+Get-FileHash kora-0.1.0-alpha.5-windows-amd64.zip
 Get-Content SHA256SUMS
-Expand-Archive kora-0.1.0-alpha.4-windows-amd64.zip "$env:LocalAppData\Programs"
+Expand-Archive kora-0.1.0-alpha.5-windows-amd64.zip "$env:LocalAppData\Programs"
 $ancien = [Environment]::GetEnvironmentVariable("Path", "User")
 [Environment]::SetEnvironmentVariable("Path", "$env:LocalAppData\Programs\kora;$ancien", "User")
 ```

@@ -158,6 +158,7 @@ MODULE = Module("Factures", DROITS, routeur)
 
 - Aucun secret dans le code ni dans le dépôt ; configuration hors du code (12-factor), `.env.example` seulement.
 - `.env.example` ne porte aucune valeur : ni secret, ni valeur d'exemple.
+- La clé de l'organisation signe tout ce que les clients reçoivent. Ne lance jamais `kora org cle`, et ne lis jamais le dossier des clés. Demande à la personne de le faire.
 - Fichiers de verrouillage des dépendances obligatoires. Pas de paquet avec une CVE critique.
 
 ## Commandes utiles

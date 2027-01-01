@@ -4,6 +4,52 @@ Tout ce qui change dans Kora Stack pour celui qui s'en sert, du plus récent au 
 
 Le format s'appuie sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Une version nommée, comme 0.1.0-alpha.4, a son numéro et sa date. Les « étapes » d'avant n'ont pas été publiées à part : leurs changements sont sortis un à un, dans les versions canary, et 0.1.0-alpha.4 les contient tous.
 
+## 0.1.0-alpha.5, 1er janvier 2027
+
+### Ajouté
+
+- `kora org new`, dans un terminal, montre la clé de l'organisation en un texte à ranger hors de l'ordinateur, puis demande ses 6 derniers caractères pour confirmer que la copie existe. Entrée remet à plus tard. Avec `--non-interactif` ou `--oui`, dans un tube ou dans une CI, aucune clé n'est montrée.
+- `kora org new` et `kora org cle` ne montrent pas la clé dans un terminal ouvert par Claude Code, Cursor, Gemini CLI ou Qwen Code, et `kora org cle remettre` refuse de l'y lire au clavier. Le terminal intégré d'un éditeur qui a l'extension Claude Code compte aussi. Un autre assistant n'est pas reconnu.
+- `kora org cle` dit où en est la clé sur ce poste, et fait ranger la copie qui manque. `--non-interactif` donne seulement son état.
+- `kora org cle remettre` remet la clé sur un nouvel ordinateur, ou à la place d'un fichier abîmé, à partir du texte rangé. Une faute de copie et la clé d'une autre organisation sont refusées. Le fichier d'avant est gardé à côté.
+- `kora doctor` contrôle la clé : avertissement si personne n'a confirmé en avoir une copie, critique si elle est abîmée ou n'est pas celle de l'organisation. Un poste sans la clé n'a rien à corriger. `kora build` et `kora release` répètent le rappel en une ligne, sans rien bloquer.
+- `kora org new` crée aussi une clé de secours, la seule qui pourra prendre la suite de la première. Elle se range ailleurs, puis s'efface du poste. `kora org cle` la crée pour une organisation qui existe, et `kora-org.yaml` l'annonce : un `kora` plus ancien refuse alors ce fichier. Toute l'équipe a donc besoin de la 0.1.0-alpha.5 : `kora update` la donne.
+- Chaque paquet annonce la clé de secours, et le serveur la retient à l'installation ou à la mise à jour. Ensuite, la première clé ne peut plus la remplacer. Un serveur en alpha.4 reçoit ces paquets comme les autres.
+- `kora org cle secours` remplace une clé de secours détruite, et donne la commande à dicter à chaque client.
+- `kora org cle changer` met la clé de secours à la place d'une clé détruite, égarée ou volée, et en crée une autre à ranger. Une clé de secours vue par quelqu'un n'est jamais mise en service : elle désigne une clé neuve. Coupée au milieu, la commande se reprend. `--raison` sert aux scripts, avec la clé de secours sur l'entrée.
+- Un serveur passe seul à la clé qui prend la suite de celle de secours, quand il cherche une version ou en installe une, et refuse alors l'ancienne. `kora-wrapper update` et la page d'administration le disent. Si c'est arrivé la nuit, le journal du système le garde aussi, sous Linux seulement. Un serveur resté éteint pendant plusieurs changements suit aussi.
+- Chaque nuit, un serveur qui a une adresse des versions vérifie si l'organisation a changé de clé, même si l'alerte « Nouvelle version » est éteinte, et sans rien installer. `versions.verifier_cle`, ou la page d'administration, coupe cette vérification. `kora-wrapper doctor` dit qu'elle est coupée, ou qu'elle échoue depuis plus de 7 jours.
+- `kora release`, après un changement de clé, signe de nouveau les versions d'avant sans les refabriquer. Si l'ancienne clé a pu être vue, ou si ce poste ne sait pas pourquoi elle a changé, il les retire et efface leurs paquets, après l'avoir dit. `promote` et `retirer` attendent cette publication.
+- `kora doctor`, `kora build` et `kora release` reconnaissent un changement de clé coupé et un poste resté à l'ancienne clé, et donnent la commande à lancer. Si la nouvelle clé ne vient pas de la clé de secours notée sur ce poste, ils demandent de reprendre `kora-org.yaml`.
+- `kora-wrapper cle secours --empreinte` fait connaître à un serveur la nouvelle clé de secours, si son empreinte est celle que l'organisation a dictée. Elle répare aussi une clé de secours abîmée.
+- `kora org cle refaire` crée deux nouvelles clés quand les deux sont perdues, dans un terminal seulement. Elle s'arrête si l'une des deux existe encore, et dit quoi faire. Les versions publiées avant ne se reprennent que depuis ce poste ; un autre refuse de publier par-dessus.
+- `kora-wrapper cle changer --empreinte` donne à un serveur une clé que rien ne relie à la sienne, si son empreinte est celle que l'organisation a dictée. Elle sert aussi à un serveur qu'un voleur a pris. `--source` et `--paquet` la prennent sur un serveur sans Internet.
+- `kora build` et `kora release` refusent de signer si la clé de secours de `kora-org.yaml` a été retirée ou changée sans que ce poste le sache, et `kora doctor` le dit en critique.
+- `kora-wrapper doctor` contrôle la clé de secours que connaît le serveur, et `kora-wrapper verify` la reconnaît.
+- `kora new` met le projet dans git : un dépôt sur la branche `main`, et un premier commit au nom du développeur. Rien n'est envoyé, aucun réglage de git ne change, et un dossier déjà dans un dépôt est laissé tel quel. Si git manque, ne connaît pas votre nom ou refuse le commit, le projet est créé quand même, avec les commandes à taper pour finir. Un commit qui attend le mot de passe d'une signature le dit au bout de cinq secondes.
+- `kora org new --essai` crée une organisation d'essai, dont la clé n'est pas à garder. `kora playground` s'en sert.
+- Les règles données aux assistants de code leur interdisent de lancer `kora org cle` et de lire le dossier des clés. `kora upgrade` les apporte à un projet qui existe.
+
+- `kora update` reprend un téléchargement coupé là où il s'était arrêté, au lieu de repartir de zéro. Une coupure courte se rattrape sans relancer la commande, et Ctrl+C garde aussi ce qui est reçu. La somme est toujours contrôlée sur le fichier entier. Votre version d'avant télécharge encore à l'ancienne façon : la reprise sert à partir de la mise à jour suivante.
+
+### Modifié
+
+- `kora doctor`, quand git manque, donne la commande qui l'installe sur ce poste, avec `winget`, `apt` ou `dnf`. `kora doctor`, `kora release` et `kora upgrade` conseillent `git init -b main`, la branche que surveillent les contrôles automatiques.
+- `kora build` et `kora release`, quand la clé manque ou n'est pas la bonne, conseillent `kora org cle remettre`.
+- Sous Linux, une recherche de la nuit qui échoue est dite une fois au journal du système, puis de nouveau seulement si sa raison change. Sous Windows, la tâche de nuit ne garde pas ce qu'elle écrit : `kora-wrapper update --voir` cherche de nouveau et montre la raison. Sur les deux, `kora-wrapper doctor` avertit au bout de 7 jours.
+- `kora-wrapper update --retour`, et le retour après une version qui ne démarre pas, remettent la version, jamais l'ancienne clé de l'organisation.
+- Une application déjà en place ne montre plus l'empreinte de la clé qui a signé une version, ni quand elle est refusée. L'administrateur l'aurait recopiée sans appeler l'organisation. La première installation la montre toujours, et `verify` aussi, avec un avertissement.
+- `kora-wrapper update`, la page d'administration et `kora-wrapper doctor` distinguent une liste signée par une clé inconnue d'une signature fausse, et disent d'appeler l'organisation.
+- Une clé de secours, une liste des versions ou une signature abîmée se dit en français, sans la cause technique en anglais.
+- Quand `kora-org.yaml` annonce une clé que ce poste ne connaît pas, `kora` ne dit plus de la remettre, mais de vérifier de vive voix ou de reprendre le fichier dans git.
+- Sous Linux, un `.deb` signé par une autre clé donne la commande `update` au lieu de refuser seulement. Pendant `dpkg-reconfigure`, l'application est relancée après ce refus.
+- Devant un fichier `kora.yaml` ou `kora-org.yaml` écrit par un Kora plus récent, le refus dit aussi quoi faire quand `kora update` ne propose rien : demander sa version à qui l'a écrit, et la télécharger.
+- `kora update` dit en français pourquoi GitHub n'a pas répondu : pas d'internet, pare-feu, proxy, certificat, date du poste. Un disque plein donne la place à libérer, et garde l'archive déjà téléchargée.
+
+### Corrigé
+
+- **Depuis le 1er janvier 2027, `kora test` échouait sur `test_la_migration_se_defait_et_se_refait`, et `kora build` refusait de livrer.** Ce test, livré avec chaque projet, attendait un numéro de 2026. Il ne dépend plus de l'année. Les numéros de vos applications étaient justes : rien à corriger dans vos données. Pour un projet déjà créé : `kora upgrade`.
+
 ## 0.1.0-alpha.4, 31 décembre 2026
 
 ### Ajouté

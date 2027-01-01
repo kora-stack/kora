@@ -125,6 +125,18 @@ def retirer_le_numero() -> None:
     op.drop_column(TABLE, "numero")
 
 
+def dater_les_fiches() -> None:
+    """Date les fiches de l'heure du test.
+
+    PostgreSQL les date de la vraie, et la migration en tire l'année de leur numéro : sans ce geste,
+    le résultat changerait avec l'année où le test tourne.
+    """
+    op.get_bind().execute(
+        sa.text(f"update {TABLE} set ajoute_le = :heure"),  # noqa: S608
+        {"heure": horloge.maintenant()},
+    )
+
+
 def oublier_les_modules() -> None:
     """Retire la suite de chaque module du projet : les compteurs ne partent qu'après elles."""
     suites = sa.text(
@@ -438,7 +450,7 @@ def test_les_compteurs_et_un_numero_arrivent_ensemble(scene: Scene, horloge: Hor
 def test_la_migration_se_defait_et_se_refait(garage: Scene) -> None:
     """Rien ne reste de la suite, et les fiches retrouvent les mêmes numéros."""
     poser(garage, 2)
-    migrer(garage.adresses, retirer_le_numero)
+    migrer(garage.adresses, retirer_le_numero, dater_les_fiches)
     migrer(garage.adresses, ajouter_le_numero())
     assert poser(garage) == ["2026-0003"]
 
@@ -466,8 +478,12 @@ def test_une_autre_forme_continue_la_suite(garage: Scene) -> None:
 def test_une_migration_remet_un_numero_tel_quel(garage: Scene) -> None:
     """La remise d'un client et la reprise d'un ancien logiciel écrivent des numéros connus."""
     ligne = "insert into {} (tenant_id, id, panne, numero) values ('{}', '{}', 'Freins', {})"
+    annees: list[str] = []
+    lire_l_annee = sa.text("select to_char(now() at time zone 'UTC', 'FMYYYY')")
     migrer(
         garage.adresses,
+        # Lue dans la même transaction : la nuit du 31 décembre, une seconde suffit à en changer.
+        lambda: annees.append(op.get_bind().execute(lire_l_annee).scalar_one()),
         lambda: op.execute(ligne.format(TABLE, garage.acme, uuid7(), "'G-7'")),
         lambda: op.execute(ligne.format(TABLE, garage.acme, uuid7(), "null")),
     )
@@ -479,7 +495,7 @@ def test_une_migration_remet_un_numero_tel_quel(garage: Scene) -> None:
         ][1:],
     )
     # Le jour n'est pas réglé dans une migration : c'est celui de la base.
-    assert lu == [f"{datetime.now(UTC).year}-0001", "G-7"]
+    assert lu == [f"{annees[0]}-0001", "G-7"]
 
 
 def ecrire(scene: Scene, *numeros: str) -> Callable[[], None]:
